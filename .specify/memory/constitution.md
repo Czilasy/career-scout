@@ -279,6 +279,9 @@ Python 业务文件不超过 800 行，Vue 单文件组件不超过 1200 行。�
 - `webui/src/composables/useExecutionPanelCollapse.ts` — 047 US3：真实阶段进度首次出现时收拢 02/03 配置抽屉（边沿一次，写既有 scene 现场）
 - `webui/src/composables/useDiscoveryParallelFlow.ts` — B096 双平台 Flow 草稿、确认、轮询与单线操作状态
 - `webui/src/components/ParallelPlatformProgress.vue` — B096 BOSS/智联独立进度与暂停/继续/停止操作展示
+- webui/result_export.py — 结果 CSV 导出分组与行序列化纯规则：按判定四段（含 mismatch 归一）或 010 两段输出标题、判定列与原因（049）
+- webui/flow_result_summary.py — 单流程整轮结果状态与完整性汇总规则：从各轨 result_status 派生整轮状态、按 conclusion 最坏优先级聚合完整性快照（049）
+- webui/result_feedback_backfill.py — 岗位反馈标记回填共享服务：按画像批量预取收藏/不感兴趣/已投递关系并幂等回填 _marked/_applied（先清旧残留）（049）
 
 ## 文件布局约束
 

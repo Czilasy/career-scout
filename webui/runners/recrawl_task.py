@@ -21,16 +21,13 @@ _RESOLVED_RECRAWL_VERDICTS = ("match", "not_match", "mismatch")
 
 
 def recrawl_target_resolved(update):
-    """本次重抓的岗位是否已拿到结果：抓到 JD，或得到明确判定。
-
-    只带回一句失败原因（既没 JD 也没判定）的岗位不算完成。此前这种岗位被
-    记成已完成，导致任务结论与实际不符。
-    """
+    """verdict 非空时按明确判定为准；verdict 缺失时回退按 JD 非空判断。"""
     if not isinstance(update, dict):
         return False
-    if str(update.get("jd") or "").strip():
-        return True
-    return str(update.get("verdict") or "") in _RESOLVED_RECRAWL_VERDICTS
+    raw_verdict = update.get("verdict")
+    if raw_verdict is not None and str(raw_verdict).strip() != "":
+        return str(raw_verdict).strip() in _RESOLVED_RECRAWL_VERDICTS
+    return bool(str(update.get("jd") or "").strip())
 
 
 def run_recrawl_task(ctx, task_id, job_ids, profile_summary, source_run_id="",

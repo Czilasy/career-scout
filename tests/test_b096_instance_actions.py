@@ -51,6 +51,47 @@ class InstanceActionTests(unittest.TestCase):
         self.assertEqual(next(t for t in current if t["id"] == track["id"])["status"], "running")
         self.assertEqual(next(t for t in current if t["id"] != track["id"])["status"], "queued")
 
+    def test_running_track_with_paused_task_resume_is_not_short_circuited(self):
+        flow, track, run_id = self.seed(status="paused")
+        self.store.update_flow_track(
+            flow["id"], track["platform"], profile_id=self.profile,
+            status="running", stage="ai",
+        )
+        calls = []
+        self.fixture.service.operate_track_callback = lambda *args: calls.append(args) or True
+        response = self.action(flow, track, "resume", expected_run_id=run_id)
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(len(calls), 1)
+
+        still_running_flow = self.store.get_flow(flow["id"], profile_id=self.profile)
+        self.assertEqual(len(calls), 1)
+        self.store.update_screening_run(run_id, status="running")
+        self.store.update_flow_track(
+            flow["id"], track["platform"], profile_id=self.profile,
+            status="running", stage="ai",
+        )
+        resp2 = self.action(flow, track, "resume", expected_run_id=run_id)
+        self.assertEqual(resp2.status_code, 200, resp2.get_json())
+        self.assertEqual(len(calls), 1)
+        self.assertIsNotNone(still_running_flow)
+
+    def test_operate_bound_task_running_track_respects_underlying_task_status(self):
+        flow, track, run_id = self.seed(status="paused")
+        running_track = {**track, "status": "running", "screen_run_id": run_id}
+        continuation = mock.Mock(return_value=SimpleNamespace(status_code=202))
+        ctx = SimpleNamespace(
+            store=self.store,
+            tasks={run_id: {"kind": "ai_screen", "status": "paused"}},
+            lock=threading.RLock(),
+            continue_flow_task=continuation,
+        )
+        operate_bound_task(ctx, "resume", track["platform"], flow, running_track)
+        self.assertEqual(continuation.call_count, 1)
+
+        ctx.tasks[run_id]["status"] = "running"
+        self.assertTrue(operate_bound_task(ctx, "resume", track["platform"], flow, running_track))
+        self.assertEqual(continuation.call_count, 1)
+
     def check_cold_paused_stop(self, kind):
         from webui.flow_api import register_flow_routes
         flow = self.store.create_flow(profile_id=self.profile, selection="all",

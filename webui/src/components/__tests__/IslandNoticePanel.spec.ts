@@ -191,4 +191,41 @@ describe("IslandNoticePanel 037 completed 行（两色现实口径）", () => {
     expect(wrapper.find('[data-testid="island-notice-chips"]').exists()).toBe(false);
     expect(wrapper.get('[data-testid="island-notice-row-completed"]').text()).toContain("匹配 5 · 待确认 2");
   });
+
+  it("049 修复16: 跨轮 completed 标题显示上一轮，当前轮或缺省轮次显示本轮", async () => {
+    const wrapper = mount(IslandNoticePanel, {
+      props: {
+        notices: [makeNotice({ id: "c-old", round: "round-old" })],
+        capsule,
+        currentRoundToken: "round-new",
+      },
+    });
+    expect(wrapper.get('[data-notice-id="c-old"] .notice-title').text()).toBe("上一轮任务已完成");
+    await wrapper.setProps({ currentRoundToken: "round-old" });
+    expect(wrapper.get('[data-notice-id="c-old"] .notice-title').text()).toBe("本轮任务已完成");
+    await wrapper.setProps({ notices: [makeNotice({ id: "c-none", round: undefined })], currentRoundToken: "round-new" });
+    expect(wrapper.get('[data-notice-id="c-none"] .notice-title').text()).toBe("本轮任务已完成");
+  });
+
+  it("049 修复17: 同 kind 按 at 倒序（新在上），不同 kind 仍按 KIND_ORDER 且不设条数上限", () => {
+    const two = mountPanel([
+      makeNotice({ kind: "error", id: "e-old", title: "旧错误", at: 100 }),
+      makeNotice({ kind: "error", id: "e-new", title: "新错误", at: 200 }),
+    ]);
+    const ids = (w: ReturnType<typeof mountPanel>) =>
+      w.findAll('[data-testid^="island-notice-row-"]').map((r) => r.attributes("data-notice-id"));
+    expect(ids(two)).toEqual(["e-new", "e-old"]);
+
+    const many = mountPanel([
+      makeNotice({ kind: "completed", id: "c-last", at: 999999 }),
+      ...Array.from({ length: 35 }, (_, i) => makeNotice({ kind: "interrupt", id: `int-${i}`, at: i + 1 })),
+      makeNotice({ kind: "error", id: "e-first", at: 0 }),
+    ]);
+    const allIds = ids(many);
+    expect(many.findAll('[data-testid="island-notice-row-interrupt"]')).toHaveLength(35);
+    expect(allIds[0]).toBe("e-first");
+    expect(allIds[1]).toBe("int-34");
+    expect(allIds[35]).toBe("int-0");
+    expect(allIds[36]).toBe("c-last");
+  });
 });

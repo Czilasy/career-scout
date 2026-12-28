@@ -2,11 +2,57 @@ import {
   useDiscoveryParallelFlow,
   TRACK_ACTION_OPERATIONS,
   type TrackActionKind,
+  type FlowResultsProjection,
 } from "../useDiscoveryParallelFlow";
+import { registerDiscoveryParallelRecovery } from "../useDiscoveryParallelFlow";
 import { ApiError } from "../../api";
 import { MAPPER_VERSION, resolveMappedValues } from "../../parallelFilterMapping";
 import type { ConditionSnapshotV2 } from "../../types";
-import { ref } from "vue";
+import { defineComponent, ref } from "vue";
+import { flushPromises, mount } from "@vue/test-utils";
+
+describe("初始挂载恢复 Flow 归属传参", () => {
+  it("status=flow 调 restoreRunningTask 传 flowRestore:true，status=empty 不传", async () => {
+    for (const mode of ["flow", "empty"] as const) {
+      const deps = {
+        parallelFlow: {
+          refresh: vi.fn(async () => mode === "flow"
+            ? ({ id: "f-init", profile_id: "p", selection: "all", status: "running", tracks: [] })
+            : null),
+          restore: vi.fn(),
+        },
+        parallelMode: ref(true),
+        requestDraftPlatform: vi.fn(), loadAdvancedSettings: vi.fn(),
+        loadFilterLabels: vi.fn(), loadCityCatalog: vi.fn(),
+        restoreRunningTask: vi.fn(async () => {}), restoreSaved02State: vi.fn(),
+        maybeAutoStartNewRound: vi.fn(), collapseFinishedRoundOnColdStart: vi.fn(),
+        scrapeBusy: ref(false), screenBusy: ref(false), recrawlBusy: ref(false),
+      };
+      const wrapper = mount(defineComponent({
+        setup() {
+          registerDiscoveryParallelRecovery(deps as unknown as Parameters<typeof registerDiscoveryParallelRecovery>[0]);
+          return () => null;
+        },
+      }));
+      await flushPromises();
+      await flushPromises();
+      if (mode === "flow") expect(deps.restoreRunningTask).toHaveBeenCalledWith({ flowRestore: true });
+      else expect(deps.restoreRunningTask).toHaveBeenCalledWith(undefined);
+      wrapper.unmount();
+    }
+  });
+});
+
+describe("FlowResultsProjection 整轮字段", () => {
+  it("承载后端 result_status 与 IntegritySnapshot", () => {
+    const projection: FlowResultsProjection = {
+      result_status: "partial",
+      integrity: { conclusion: "partial", label: "部分完成" },
+    };
+    expect(projection.result_status).toBe("partial");
+    expect(projection.integrity?.conclusion).toBe("partial");
+  });
+});
 
 describe("useDiscoveryParallelFlow", () => {
   it("publishes a refreshed Flow only after its task snapshots arrive", async () => {

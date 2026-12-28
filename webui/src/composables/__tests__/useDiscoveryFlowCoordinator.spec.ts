@@ -1,10 +1,12 @@
 import { effectScope, ref } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { computed } from "vue";
 import { useDiscoveryState } from "../useDiscoveryState";
 import { useDiscoveryParallelFlow } from "../useDiscoveryParallelFlow";
 import { useDiscoverySceneState } from "../useDiscoverySceneState";
 import { useDiscoverySearch } from "../useDiscoverySearch";
 import { useDiscoveryFlowCoordinator } from "../useDiscoveryFlowCoordinator";
+import { flushPromises } from "@vue/test-utils";
 
 function unfinishedAllFlow() {
   return {
@@ -63,6 +65,89 @@ function build() {
   }))!;
   return { state, flow, parallelMode, requestDraftPlatform, notify, coordinator, scope };
 }
+
+describe("useDiscoveryFlowCoordinator 灵动岛轨道事实与新轮清旧成绩", () => {
+  it("把实时轨道投影映射成通用事实写入 state", async () => {
+    const state = useDiscoveryState({ profileId: "profile-guard" }, () => {});
+    const flow = useDiscoveryParallelFlow({ profileId: "profile-guard" });
+    flow.restore({
+      id: "flow-live-island", profile_id: "profile-guard", selection: "all", status: "running",
+      tracks: [{
+        id: "t1", flow_id: "flow-live-island", platform: "boss", status: "running", stage: "screen",
+        screen_run_id: "sr-1", progress: { done: 3, total: 12 },
+      } as never],
+    });
+    const factsSpy = vi.fn();
+    (state as unknown as { setFlowIslandTracks: (v: unknown) => void }).setFlowIslandTracks = factsSpy;
+    const scope = effectScope();
+    scope.run(() => useDiscoveryFlowCoordinator({
+      state, flow, parallelMode: ref(true),
+      results: { loadLatestResult: vi.fn(async () => {}) },
+      sceneStore: useDiscoverySceneState(), profileId: () => "profile-guard",
+      emitIslandNotice: vi.fn(), notify: vi.fn(), requestDraftPlatform: vi.fn(),
+      openOneClick: vi.fn(), resetWorkflow: vi.fn(async () => true),
+      abandonRound: vi.fn(async () => true), maybeAutoStartNewRound: vi.fn(async () => false),
+      restoreWorkflowState: vi.fn(), restoreSaved02State: vi.fn(),
+      loadAdvancedSettings: vi.fn(), loadFilterLabels: vi.fn(), loadCityCatalog: vi.fn(),
+      restoreRunningTask: vi.fn(async () => {}),
+    }));
+    await flushPromises();
+    expect(factsSpy).toHaveBeenCalled();
+    const last = factsSpy.mock.calls.at(-1)?.[0] as Array<Record<string, unknown>>;
+    expect(last[0]).toMatchObject({ status: "running", stage: "screen", hasScreenRun: true, done: 3, total: 12 });
+    scope.stop();
+  });
+
+  it("新并行轮启动成功清掉旧 pipelineResult 与 resultLoaded", async () => {
+    const { state, flow, coordinator, scope } = build();
+    state.pipelineResult.value = { jobs: [{ job_id: "old", verdict: "match" }] } as never;
+    state.resultLoaded.value = true;
+    flow.hasSearchContext = computed(() => true);
+    flow.canStartNewRound = computed(() => true);
+    vi.spyOn(flow, "start").mockResolvedValue(unfinishedAllFlow() as never);
+
+    await coordinator.confirmParallelOneClick({ boss: {}, zhilian: {} });
+
+    expect(state.pipelineResult.value).toBeNull();
+    expect(state.resultLoaded.value).toBe(false);
+    scope.stop();
+  });
+});
+
+describe("useDiscoveryFlowCoordinator 画像切换 Flow 恢复归属", () => {
+  it("画像切换到 flow 时 restoreRunningTask 带 flowRestore:true，empty 时不带", async () => {
+    for (const mode of ["flow", "empty"] as const) {
+      const pid = ref("profile-first");
+      const state = useDiscoveryState({ profileId: "profile-first" }, () => {});
+      const flow = useDiscoveryParallelFlow({ profileId: () => pid.value });
+      const restoreRunningTask = vi.fn(async () => {});
+      vi.spyOn(flow, "refresh").mockImplementation(async () => (
+        mode === "flow" ? (unfinishedAllFlow() as never) : null
+      ));
+      const parallelMode = ref(true);
+      const scope = effectScope();
+      scope.run(() => useDiscoveryFlowCoordinator({
+        state, flow, parallelMode,
+        results: { loadLatestResult: vi.fn(async () => {}) },
+        sceneStore: useDiscoverySceneState(),
+        profileId: () => pid.value,
+        emitIslandNotice: vi.fn(), notify: vi.fn(), requestDraftPlatform: vi.fn(),
+        openOneClick: vi.fn(), resetWorkflow: vi.fn(async () => true),
+        abandonRound: vi.fn(async () => true), maybeAutoStartNewRound: vi.fn(async () => false),
+        restoreWorkflowState: vi.fn(), restoreSaved02State: vi.fn(),
+        loadAdvancedSettings: vi.fn(), loadFilterLabels: vi.fn(), loadCityCatalog: vi.fn(),
+        restoreRunningTask,
+      }));
+      restoreRunningTask.mockClear();
+      pid.value = "profile-second";
+      await flushPromises();
+      await flushPromises();
+      if (mode === "flow") expect(restoreRunningTask).toHaveBeenCalledWith({ flowRestore: true });
+      else expect(restoreRunningTask).toHaveBeenCalledWith(undefined);
+      scope.stop();
+    }
+  });
+});
 
 describe("useDiscoveryFlowCoordinator 未结束切换守卫（SC-009）", () => {
   beforeEach(() => { sessionStorage.clear(); });

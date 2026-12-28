@@ -21,10 +21,10 @@
   --kaleido-cut: polygon(0 9px,9px 0,calc(100% - 12px) 0,100% 9px,100% calc(100% - 7px),calc(100% - 7px) 100%,7px 100%,0 calc(100% - 7px));
   background: #10041d;
 }
-.kaleido-field { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; background: #10041d; }
+.kaleido-field { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; background: #10041d; }
 .kaleido-field canvas { display: block; width: 100%; height: 100%; }
 :root[data-theme="kaleido"] body { background: #10041d; }
-:root[data-theme="kaleido"] .app-shell { position: relative; z-index: 1; background: none; }
+:root[data-theme="kaleido"] .app-shell { position: relative; z-index: auto; background: none; }
 :root[data-theme="kaleido"] .app-header {
   background: #080518ed; border-bottom: 3px solid transparent;
   border-image: linear-gradient(90deg,#15eee0,#862eff,#ff239e,#ff831c,#eaff15) 1;

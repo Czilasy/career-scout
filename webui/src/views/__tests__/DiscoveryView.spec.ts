@@ -72,6 +72,75 @@ describe("DiscoveryView", () => {
     localStorage.clear();
   });
 
+  it("049 修复19: 不感兴趣按钮按平台+轮次隔离，同 platform_job_id 的另一平台岗位不被误标撤销", async () => {
+    const settings = {
+      inter_combo_delay: 10, detail_batch_size: 15, detail_interval: 2, detail_reset_every: 4,
+      detail_batch_cooldown: 5, detail_tab_pool_size: 5, screen_batch_size: 50, screen_concurrency: 5,
+      match_batch_size: 4, match_concurrency: 10,
+    };
+    const twoJobs = [
+      { job_id: "int-b", platform_job_id: "shared-pjid", platform: "boss", title: "甲岗", verdict: "match" },
+      { job_id: "int-z", platform_job_id: "shared-pjid", platform: "zhilian", title: "乙岗", verdict: "match" },
+    ];
+    const profileId = "profile-rej-iso";
+    sessionStorage.setItem(`career-scout-round-epoch:${profileId}`, "round-iso-049");
+    sessionStorage.setItem(`career-scout-workflow:${profileId}`, JSON.stringify({
+      version: 2, unfinished: false, completed: true, activeStep: "results", analysisReady: true,
+      keywords: [{ word: "Python", recommended: false }], selectedKeywords: ["Python"], cityText: "上海",
+      filterValues: { boss: {}, zhilian: {} }, profileSummary: "画像", profileFacts: {},
+      scrapeTaskId: "scrape-iso", screenTaskId: "screen-iso", pausedRunId: "", interruptedRunId: "", recrawlTaskId: "",
+      scrapeCompleted: true, scrapeSnapshot: { status: "completed", progress: {}, logs: [], platform: "boss" },
+      screenSnapshot: { status: "completed", progress: {}, logs: [], platform: "boss" }, recrawlSnapshot: null,
+      pipelineResult: { ok: true, platform: "boss", jobs: twoJobs, dropped: [], total_scraped: 2, total_kept: 2, total_matched: 2, total_dropped: 0 },
+      pipelineResultRunId: "run-iso-049", currentRoundStatus: "screened", resultLoaded: true,
+      resultsPageSeen: true, activeCategory: "matched", resultPlatformFilter: "all", platform: "boss", resultPlatform: "boss",
+    }));
+    localStorage.setItem(`career-scout-workflow:${profileId}:finished`, JSON.stringify({
+      resultsPageSeen: true, finishedPartial: false, platform: "boss", runId: "run-iso-049",
+    }));
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/latest-pipeline-result")) {
+        return response({
+          ok: true, has_result: true, source_run_id: "run-iso-049", platform: "boss",
+          status: "done", result_status: "done", started_at: 1000, finished_at: 2000,
+          result: {
+            jobs: twoJobs.map((j) => ({ ...j })),
+            dropped: [], total_kept: 2, total_dropped: 0, total_scraped: 2, profile_summary: "画像",
+          },
+        });
+      }
+      if (url.includes("/api/pipeline/jobs/reject")) return response({ reject_state: "rejected", job_id: "int-b" });
+      if (url.includes("/api/latest-running-task")) return response(NO_TASK_PAYLOAD);
+      if (url.includes("/api/advanced-settings")) {
+        return response({
+          ok: true, selection: "balanced", settings, last_custom: null,
+          mode_version: null, manual_ranges: {}, config_schema_version: 1,
+        });
+      }
+      return response({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const wrapper = mount(DiscoveryView, { props: { profileId } });
+    await flushPromises();
+
+    const dangerBtn = () => wrapper.get(".job-detail-actions .button.danger");
+    const rows = wrapper.findAll(".job-row");
+    expect(rows.length).toBe(2);
+    expect(dangerBtn().text()).not.toContain("撤销不感兴趣");
+
+    await dangerBtn().trigger("click");
+    await flushPromises();
+    expect(dangerBtn().text()).toContain("撤销不感兴趣");
+
+    await wrapper.findAll(".job-row")[1]!.trigger("click");
+    await flushPromises();
+    expect(dangerBtn().text()).not.toContain("撤销不感兴趣");
+
+    wrapper.unmount();
+    vi.unstubAllGlobals();
+  });
+
   it("B068: refresh keeps the unfinished 02 page state and does not load an old result over a live task", async () => {
     sessionStorage.clear();
     sessionStorage.setItem("career-scout-workflow:profile-b068", JSON.stringify({
@@ -152,6 +221,147 @@ describe("DiscoveryView", () => {
 
     wrapper.unmount();
     vi.unstubAllGlobals();
+  });
+
+  it("has-pending-capsule 类条件与可重抓待确认计数一致", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/flows/current")) return response({ ok: true, flow: null });
+      if (url.includes("/api/latest-running-task")) return response(NO_TASK_PAYLOAD);
+      if (url.includes("/api/latest-pipeline-result")) return response({ ok: true, has_result: false });
+      if (url.includes("/api/filter-labels")) return response({ labels: {} });
+      if (url.includes("/api/options")) return response({ ok: true, platform: "boss", city_mapping_version: 1, cities: [] });
+      if (url.endsWith("/api/advanced-settings")) return response({ ok: true, selection: "balanced", settings: {}, last_custom: null, mode_version: null, manual_ranges: {}, config_schema_version: 1 });
+      return response({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const wrapper = mount(DiscoveryView, { props: { profileId: "profile-pending-class" } });
+    await flushPromises();
+    const setup = (wrapper.vm as unknown as { $: { setupState: Record<string, never> } }).$.setupState;
+    setup.pipelineResult = {
+      platform: "boss", dropped: [],
+      jobs: [{ job_id: "ro-only", platform: "boss", title: "只读待确认", verdict: "uncertain", _result_run_id: "old-run" }],
+    } as never;
+    setup.resultRunIds = { boss: "r-b", zhilian: "" } as never;
+    setup.currentRoundStatus = "screened" as never;
+    setup.resultLoaded = true as never;
+    setup.resultsBootstrapPending = false as never;
+    setup.activeStep = "results" as never;
+    await flushPromises();
+
+    expect(setup.groups && (setup.groups as { uncertain: unknown[] }).uncertain.length).toBe(1);
+    expect(wrapper.get(".results-stage").classes()).not.toContain("has-pending-capsule");
+
+    setup.pipelineResult = {
+      platform: "boss", dropped: [],
+      jobs: [{ job_id: "ok-u", platform: "boss", title: "可重抓", verdict: "uncertain", _result_run_id: "r-b" }],
+    } as never;
+    await flushPromises();
+    expect(wrapper.get(".results-stage").classes()).toContain("has-pending-capsule");
+  });
+
+  it("混合轨保持四类页签并单独标注未筛平台与可用去筛选入口", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/flows/current")) return response({ ok: true, flow: null });
+      if (url.includes("/api/latest-running-task")) return response(NO_TASK_PAYLOAD);
+      if (url.includes("/api/latest-pipeline-result")) return response({ ok: true, has_result: false });
+      if (url.includes("/api/filter-labels")) return response({ labels: {} });
+      if (url.includes("/api/options")) return response({ ok: true, platform: "boss", city_mapping_version: 1, cities: [] });
+      if (url.endsWith("/api/advanced-settings")) return response({ ok: true, selection: "balanced", settings: {}, last_custom: null, mode_version: null, manual_ranges: {}, config_schema_version: 1 });
+      return response({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const wrapper = mount(DiscoveryView, { props: { profileId: "profile-mixed-banner" } });
+    await flushPromises();
+    const setup = (wrapper.vm as unknown as { $: { setupState: Record<string, never> } }).$.setupState;
+    const bossJobs = [
+      { job_id: "bm1", platform: "boss", title: "BOSS匹配", verdict: "match" },
+      { job_id: "bu1", platform: "boss", title: "BOSS待确认", verdict: "uncertain", _result_run_id: "r-b" },
+    ];
+    const zJobs = [
+      { job_id: "z1", platform: "zhilian", title: "未筛1", verdict: "", _result_run_id: "r-z-so" },
+      { job_id: "z2", platform: "zhilian", title: "未筛2", verdict: "", _result_run_id: "r-z-so" },
+    ];
+    setup.pipelineResult = {
+      platform: "boss", jobs: [...bossJobs, ...zJobs], dropped: [],
+      flow_tracks: [
+        { platform: "boss", status: "done", result_status: "done", result_run_id: "r-b", jobs: bossJobs },
+        { platform: "zhilian", status: "done", result_status: "scraped_only", result_run_id: "r-z-so", jobs: zJobs },
+      ],
+    } as never;
+    setup.resultRunIds = { boss: "r-b", zhilian: "r-z-so" } as never;
+    setup.currentRoundStatus = "screened" as never;
+    setup.resultLoaded = true as never;
+    setup.resultsBootstrapPending = false as never;
+    setup.activeStep = "results" as never;
+    await flushPromises();
+
+    expect(wrapper.findAll('.result-tabs [role="tab"]').map((el) => el.text().replace(/\d+$/, ""))).toEqual([
+      "匹配", "不匹配", "待确认", "已筛除",
+    ]);
+    const banner = wrapper.get('[data-testid="mixed-scraped-zhilian"]');
+    expect(banner.text()).toContain("智联待筛选 2");
+    expect(banner.text()).toContain("去筛选");
+    expect(wrapper.find('[data-testid="pending-recrawl-capsule"]').exists()).toBe(true);
+
+    await banner.get("button").trigger("click");
+    await flushPromises();
+    expect(setup.draftPlatform).toBe("zhilian");
+    expect(setup.activeStep).toBe("screen");
+  });
+
+  it("补抓 JD 按钮只对当前可重抓待确认岗位显示（含已有 JD 的待确认）", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/flows/current")) return response({ ok: true, flow: null });
+      if (url.includes("/api/latest-running-task")) return response(NO_TASK_PAYLOAD);
+      if (url.includes("/api/latest-pipeline-result")) return response({ ok: true, has_result: false });
+      if (url.includes("/api/filter-labels")) return response({ labels: {} });
+      if (url.includes("/api/options")) return response({ ok: true, platform: "boss", city_mapping_version: 1, cities: [] });
+      if (url.endsWith("/api/advanced-settings")) return response({ ok: true, selection: "balanced", settings: {}, last_custom: null, mode_version: null, manual_ranges: {}, config_schema_version: 1 });
+      return response({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const wrapper = mount(DiscoveryView, { props: { profileId: "profile-refetch-visible" } });
+    await flushPromises();
+    const setup = (wrapper.vm as unknown as { $: { setupState: Record<string, never> } }).$.setupState;
+    setup.pipelineResult = {
+      platform: "boss",
+      jobs: [
+        { job_id: "ok-u", platform: "boss", title: "可重抓待确认", verdict: "uncertain", jd: "已有 JD", _result_run_id: "r-b" },
+        { job_id: "ro-u", platform: "zhilian", title: "只读待确认", verdict: "uncertain", jd: "", _result_run_id: "ro-z" },
+        { job_id: "so-u", platform: "zhilian", title: "未筛待确认", verdict: "uncertain", jd: "", _result_run_id: "r-z-so" },
+        { job_id: "m-b", platform: "boss", title: "匹配缺JD", verdict: "match", jd: "", _result_run_id: "r-b" },
+      ],
+      dropped: [],
+      flow_tracks: [
+        { platform: "boss", result_run_id: "r-b", result_status: "partial" },
+        { platform: "zhilian", result_run_id: "r-z-so", result_status: "scraped_only" },
+      ],
+    } as never;
+    setup.resultRunIds = { boss: "r-b", zhilian: "r-z-so" } as never;
+    setup.currentRoundStatus = "screened" as never;
+    setup.resultLoaded = true as never;
+    setup.resultsBootstrapPending = false as never;
+    setup.activeStep = "results" as never;
+    setup.activeCategory = "uncertain" as never;
+    await flushPromises();
+
+    const findRefetchButton = () => wrapper.findAll("button").find((b) => b.text().includes("补抓 JD"));
+    await wrapper.findAll('[data-testid="job-row"]')[0].trigger("click");
+    await flushPromises();
+    expect(Boolean(findRefetchButton())).toBe(true);
+
+    await wrapper.findAll('[data-testid="job-row"]')[1].trigger("click");
+    await flushPromises();
+    expect(Boolean(findRefetchButton())).toBe(false);
+
+    setup.activeCategory = "matched" as never;
+    await flushPromises();
+    await wrapper.findAll('[data-testid="job-row"]')[0].trigger("click");
+    await flushPromises();
+    expect(Boolean(findRefetchButton())).toBe(false);
   });
 
   it("hints on the upload step that uploading a resume ends the old round without 开始新一轮", async () => {

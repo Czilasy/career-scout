@@ -159,9 +159,9 @@ describe("resultCountsFromPipeline（036 胶囊结果提取）", () => {
     expect(resultCountsFromPipeline(null)).toEqual({ matched: 0, pending: 0 });
   });
 
-  it("按 verdict 统计 matched 与 pending（待确认，与结果页 partitionPipelineResult 同源）", () => {
-    // mismatch 与 uncertain 同属结果页「待确认」tab（discovery.ts partitionPipelineResult），
-    // 胶囊 pending 必须与之一致（SC-009）。
+  it("按 verdict 统计 matched 与 pending（mismatch 按历史别名归入不匹配）", () => {
+    // 依据 049 FR-022：store_pipeline_results.py:47-49 与 task_continue_results.py:45-46
+    // 均把 mismatch 当 not_match 历史别名，因此 pending 由 2 改为 1。
     const result = {
       ok: true,
       jobs: [
@@ -172,7 +172,7 @@ describe("resultCountsFromPipeline（036 胶囊结果提取）", () => {
         { verdict: "mismatch" },
       ],
     } as never;
-    expect(resultCountsFromPipeline(result as never)).toEqual({ matched: 2, pending: 2 });
+    expect(resultCountsFromPipeline(result as never)).toEqual({ matched: 2, pending: 1 });
   });
 
   it("无 jobs 字段 → 全 0", () => {
@@ -181,6 +181,130 @@ describe("resultCountsFromPipeline（036 胶囊结果提取）", () => {
 
   it("jobs 非数组 → 全 0", () => {
     expect(resultCountsFromPipeline({ ok: true, jobs: "bad" } as never)).toEqual({ matched: 0, pending: 0 });
+  });
+});
+
+describe("isRecrawlableJob 与可重抓计数（049 FR-003）", () => {
+  it("只统计归属当前结果轮、位于待确认桶且非未筛轨的岗位", () => {
+    const state = useDiscoveryState({ profileId: "recrawlable-state" }, () => {});
+    const good = { job_id: "g", platform: "boss", verdict: "uncertain", _result_run_id: "r-b" } as never;
+    const payload = {
+      jobs: [
+        good,
+        { job_id: "ro", platform: "zhilian", verdict: "uncertain", _result_run_id: "readonly-z" },
+        { job_id: "m", platform: "boss", verdict: "match", _result_run_id: "r-b" },
+        { job_id: "so", platform: "zhilian", verdict: "uncertain", _result_run_id: "r-z-so" },
+      ],
+      flow_tracks: [
+        { platform: "boss", result_run_id: "r-b", result_status: "partial" },
+        { platform: "zhilian", result_run_id: "r-z-so", result_status: "scraped_only" },
+      ],
+    };
+    state.pipelineResult.value = payload as never;
+    state.resultRunIds.value = { boss: "r-b", zhilian: "r-z-so" };
+    state.currentRoundStatus.value = "screened";
+
+    const helper = (state as unknown as { isRecrawlableJob?: (job: never) => boolean }).isRecrawlableJob;
+    expect(typeof helper).toBe("function");
+    expect(helper!(good as never)).toBe(true);
+    expect(helper!(payload.jobs[1] as never)).toBe(false);
+    expect(helper!(payload.jobs[2] as never)).toBe(false);
+    expect(helper!(payload.jobs[3] as never)).toBe(false);
+    expect(state.recrawlableUncertainCount.value).toBe(1);
+    expect(state.uncertainByPlatform.value).toEqual({ boss: 1, zhilian: 0 });
+  });
+});
+
+describe("roundStatusPayload 灵动岛 Flow 实时轨道聚合（049 FR-004）", () => {
+  const fact = (o: Record<string, unknown> = {}) => ({
+    status: "running", stage: "scrape", hasScreenRun: false, done: 0, total: null, message: "", ...o,
+  });
+  const setterOf = (state: ReturnType<typeof useDiscoveryState>) => {
+    const setter = (state as unknown as { setFlowIslandTracks?: (items: unknown[]) => void }).setFlowIslandTracks;
+    expect(typeof setter).toBe("function");
+    return setter!;
+  };
+
+  it("活跃轨聚合进度、总量未知只显完成量、筛选阶段优先 phase", () => {
+    const state = useDiscoveryState({ profileId: "agg-1" }, () => {});
+    const setTracks = setterOf(state);
+    setTracks([fact({ status: "done", stage: "done", done: 10, total: 10 }), fact({ status: "running", stage: "screen", done: 4, total: 10 })]);
+    let payload = state.roundStatusPayload.value!;
+    expect(payload.capsule.state).toBe("running");
+    if (payload.capsule.state === "running") {
+      expect(payload.capsule.progress).toMatchObject({ phase: "screening", done: 4, total: 10 });
+      expect(payload.phase).toBe("screening");
+    }
+    setTracks([fact({ status: "done", done: 10, total: 10 }), fact({ status: "running", stage: "scrape", done: 5, total: null })]);
+    payload = state.roundStatusPayload.value!;
+    if (payload.capsule.state === "running") {
+      expect(payload.capsule.progress.phase).toBe("scraping");
+      expect(payload.capsule.progress.done).toBe(5);
+      expect(payload.capsule.progress.total).toBeUndefined();
+    } else throw new Error("expected running");
+  });
+
+  it("failed/paused 不被活跃兄弟轨吞掉，failed 优先且 stuckAt 按阶段与 hasScreenRun 判定", () => {
+    const state = useDiscoveryState({ profileId: "att-1" }, () => {});
+    const setTracks = setterOf(state);
+    const running = fact({ status: "running", stage: "screen" });
+    setTracks([fact({ status: "paused", stage: "screen", message: "P" }), running]);
+    expect(state.roundStatusPayload.value?.capsule).toMatchObject({ state: "attention", attention: { kind: "paused" } });
+
+    setTracks([fact({ status: "paused", stage: "screen" }), fact({ status: "failed", stage: "scrape", message: "抓取炸了" }), running]);
+    let p = state.roundStatusPayload.value!;
+    expect(p.capsule).toMatchObject({ state: "attention", attention: { kind: "error", message: "抓取炸了" } });
+    expect(p.stuckAt).toBe("scrape");
+
+    for (const [stage, hasScreenRun, expected] of [
+      ["screen", false, "screen"], ["ai", false, "screen"], ["", true, "screen"], ["", false, "scrape"],
+    ] as const) {
+      setTracks([fact({ status: "failed", stage, hasScreenRun, message: "F" }), running]);
+      expect(state.roundStatusPayload.value?.stuckAt).toBe(expected);
+    }
+  });
+
+  it("049 审查修复: flowIslandTracks 全轨终态且整轮未筛时 phase=scraped、计数为待筛选 N 而非匹配/待确认", () => {
+    const state = useDiscoveryState({ profileId: "comp-scraped" }, () => {});
+    state.resultLoaded.value = true;
+    state.currentRoundStatus.value = "scraped_only";
+    state.pipelineResult.value = {
+      ok: true, platform: "boss",
+      jobs: [
+        { job_id: "s1", platform: "boss", verdict: "" },
+        { job_id: "s2", platform: "boss", verdict: "" },
+        { job_id: "s3", platform: "boss", verdict: "uncertain" },
+      ],
+      dropped: [], total_scraped: 3,
+    };
+    setterOf(state)([
+      fact({ status: "done", stage: "done" }),
+      fact({ status: "done", stage: "done" }),
+    ]);
+    const p = state.roundStatusPayload.value!;
+    expect(p.phase).toBe("scraped");
+    expect(p.capsule.state).toBe("completed");
+    if (p.capsule.state === "completed") {
+      expect(p.capsule.results).toEqual({ matched: 3, pending: 0 });
+    }
+  });
+
+  it("全部终态且无异常才 completed，计数按当前平台筛选后结果", () => {
+    const state = useDiscoveryState({ profileId: "comp-1" }, () => {});
+    const setTracks = setterOf(state);
+    state.resultLoaded.value = true;
+    state.pipelineResult.value = {
+      jobs: [
+        { job_id: "b1", platform: "boss", verdict: "match" },
+        { job_id: "b2", platform: "boss", verdict: "uncertain" },
+        { job_id: "z1", platform: "zhilian", verdict: "match" },
+      ], dropped: [],
+    } as never;
+    state.resultPlatformFilter.value = "boss";
+    setTracks([fact({ status: "done" }), fact({ status: "done" })]);
+    const capsule = state.roundStatusPayload.value?.capsule;
+    expect(capsule?.state).toBe("completed");
+    if (capsule?.state === "completed") expect(capsule.results).toEqual({ matched: 1, pending: 1 });
   });
 });
 

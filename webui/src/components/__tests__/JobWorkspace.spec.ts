@@ -82,6 +82,18 @@ describe("JobWorkspace company insight buttons (B058/B065)", () => {
     expect(wrapper.get(".jd-content").attributes("data-platform")).toBe("zhilian");
   });
 
+  it("把历史 mismatch 显示为不匹配徽章", () => {
+    const wrapper = mount(JobWorkspace, {
+      props: {
+        jobs: [job({ verdict: "mismatch" as JobItem["verdict"], verdict_reason: "经验不符" })],
+        emptyMessage: "暂无岗位",
+      },
+    });
+    const badge = wrapper.get(".verdict-line .status-pill");
+    expect(badge.text()).toBe("不匹配");
+    expect(badge.attributes("data-verdict")).toBe("not_match");
+  });
+
   it("hides soft requirements for a not-matched job", () => {
     const wrapper = mount(JobWorkspace, {
       props: {

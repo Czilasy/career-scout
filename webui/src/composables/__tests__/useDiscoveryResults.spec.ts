@@ -102,6 +102,29 @@ describe("useDiscoveryResults latest platform identity", () => {
     expect(document.documentElement.getAttribute("data-platform")).toBe("zhilian");
   });
 
+  it("does not let background loadLatestResult overwrite history round status while historyMode is on", async () => {
+    const latest = result("boss", "boss-scraped-latest");
+    apiRequestMock.mockImplementation(async () => latest);
+    const state = useDiscoveryState({ profileId: "platform-result-test" }, () => {});
+    const results = useDiscoveryResults(state, makeDeps());
+
+    await results.loadLatestResult();
+    expect(state.currentRoundStatus.value).toBe("scraped_only");
+
+    state.historyRound.value = { runId: "history-run", platform: "boss", status: "done", jobCount: 2090 };
+    state.currentRoundStatus.value = "screened";
+    const historyResultBefore = state.pipelineResult.value;
+    const historyRunIdBefore = state.pipelineResultRunId.value;
+
+    await results.loadLatestResult();
+
+    expect(state.historyMode.value).toBe(true);
+    expect(state.currentRoundStatus.value).toBe("screened");
+    expect(state.isScrapedOnly.value).toBe(false);
+    expect(state.pipelineResult.value).toBe(historyResultBefore);
+    expect(state.pipelineResultRunId.value).toBe(historyRunIdBefore);
+  });
+
   it("loads current Flow results without falling back to another platform or round", async () => {
     const currentFlowId = ref("flow-current");
     apiRequestMock.mockResolvedValue({
@@ -1234,7 +1257,8 @@ describe("useDiscoveryResults Flow export and result sources", () => {
       },
     });
     const state = useDiscoveryState({ profileId: "flow-export-test" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps(), ref("flow-export"));
+    const deps = makeDeps();
+    const results = useDiscoveryResults(state, deps, ref("flow-export"));
     await results.loadLatestResult();
 
     const fetchMock = vi.fn(async () => new Response("title\n", {
@@ -1250,7 +1274,185 @@ describe("useDiscoveryResults Flow export and result sources", () => {
       "/api/pipeline-result/export.csv?run_ids=result-boss,result-zhilian&profile_id=platform-result-test",
       expect.anything(),
     );
+    expect(deps.notify).toHaveBeenCalledWith("已导出匹配/不匹配分组 CSV", "success", { kind: "export" });
     vi.unstubAllGlobals();
+  });
+
+  it("049 修复12: 收藏与取消收藏提示携带业务 kind=interest 供事件级去重", async () => {
+    apiRequestMock.mockResolvedValue({ ok: true });
+    const state = useDiscoveryState({ profileId: "platform-result-test" }, () => {});
+    const deps = makeDeps();
+    const results = useDiscoveryResults(state, deps);
+    const job = { job_id: "job-interest-049", platform: "boss" as const, title: "测试岗位" };
+
+    await results.toggleInterest(job);
+    await results.toggleInterest(job);
+
+    expect(apiRequestMock.mock.calls.some(([url]) => String(url) === "/api/pipeline/jobs/interest/cancel")).toBe(true);
+    expect(deps.notify).toHaveBeenNthCalledWith(1, "已收藏", "success", { kind: "interest" });
+    expect(deps.notify).toHaveBeenNthCalledWith(2, "已取消收藏", "info", { kind: "interest" });
+  });
+
+  it("049 修复19: isJobRejectedMarked 按平台+轮次+jobId 复合键隔离并在收藏联动时按复合键删除", async () => {
+    apiRequestMock.mockResolvedValue({ ok: true });
+    const state = useDiscoveryState({ profileId: "platform-result-test" }, () => {});
+    const results = useDiscoveryResults(state, makeDeps());
+    const fn = (results as unknown as { isJobRejectedMarked?: (j: Record<string, unknown>) => boolean }).isJobRejectedMarked;
+    expect(typeof fn).toBe("function");
+
+    const jobA: Record<string, unknown> = {
+      job_id: "shared-job-1", platform_job_id: "shared-job-1",
+      platform: "boss", title: "岗位A", _result_run_id: "run-A1",
+    };
+    await results.toggleRejected(jobA as never);
+    expect(state.rejectedIds.value instanceof Set).toBe(true);
+    expect(state.rejectedIds.value.size).toBe(1);
+    expect(fn!(jobA)).toBe(true);
+    expect(fn!({ ...jobA, platform: "zhilian" })).toBe(false);
+    expect(fn!({ ...jobA, _result_run_id: "run-A2" })).toBe(false);
+    expect(state.rejectedIds.value.has("shared-job-1")).toBe(false);
+
+    // 标记收藏联动删除不感兴趣本地标记，也必须按同一复合键删除。
+    await results.toggleInterest({ ...jobA, _marked: "rejected" } as never);
+    expect(fn!({ ...jobA, _marked: "interested" })).toBe(false);
+    expect(state.rejectedIds.value.size).toBe(0);
+  });
+
+  it("049 修复19: loadLatestResult / enterHistoryRound / returnToLatest 均重置 rejectedIds 为新空 Set", async () => {
+    const latestPayload = {
+      ok: true, has_result: true, source_run_id: "run-reset-1", platform: "boss",
+      status: "done", result_status: "done", started_at: 1, finished_at: 2,
+      result: {
+        jobs: [{ job_id: "r1", platform: "boss", verdict: "match" }],
+        dropped: [], total_scraped: 1, total_kept: 1,
+      },
+    };
+    apiRequestMock.mockImplementation(async (url: string) =>
+      String(url).includes("/api/latest-pipeline-result") ? latestPayload : { ok: true });
+    const state = useDiscoveryState({ profileId: "platform-result-test" }, () => {});
+    const results = useDiscoveryResults(state, makeDeps());
+
+    const firstSet = new Set(["boss::old::x"]);
+    state.rejectedIds.value = firstSet;
+    await results.loadLatestResult();
+    expect(state.rejectedIds.value.size).toBe(0);
+    expect(state.rejectedIds.value).not.toBe(firstSet);
+
+    const detail = {
+      ok: true, has_result: true, source_run_id: "hist-reset-1", platform: "boss", status: "done",
+      result: { jobs: [{ job_id: "h1", platform: "boss", verdict: "match" }], dropped: [] },
+    };
+    state.rejectedIds.value = new Set(["boss::old::y"]);
+    results.enterHistoryRound(detail as never);
+    expect(state.rejectedIds.value.size).toBe(0);
+    expect(state.historyMode.value).toBe(true);
+
+    state.rejectedIds.value = new Set(["boss::hist::y"]);
+    const okStep = await results.returnToLatest();
+    expect(okStep).toBe("results");
+    expect(state.rejectedIds.value.size).toBe(0);
+
+    results.enterHistoryRound({ ...detail, source_run_id: "hist-reset-2" } as never);
+    state.rejectedIds.value = new Set(["boss::hist::z"]);
+    apiRequestMock.mockImplementation(async () => ({ ok: true, has_result: false }));
+    const emptyStep = await results.returnToLatest();
+    expect(emptyStep).toBe("upload");
+    expect(state.rejectedIds.value.size).toBe(0);
+  });
+
+  it("049 审查修复: 单平台筛选无对应结果 run_id 时不发导出请求（禁止退化为全局最新串平台 CSV）", async () => {
+    const state = useDiscoveryState({ profileId: "platform-result-test" }, () => {});
+    state.resultLoaded.value = true;
+    state.resultRunIds.value = { boss: "r-boss", zhilian: "" };
+    state.pipelineResultRunId.value = "r-boss";
+    state.resultPlatformFilter.value = "zhilian";
+    state.pipelineResult.value = {
+      ok: true, platform: "boss",
+      jobs: [{ job_id: "b1", platform: "boss", verdict: "match" }], dropped: [],
+    };
+    const deps = makeDeps();
+    const results = useDiscoveryResults(state, deps);
+    const fetchMock = vi.fn(async () => new Response("title\n", {
+      status: 200, headers: { "Content-Disposition": "attachment; filename=x.csv" },
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      await results.exportResultCsv();
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(deps.notify).toHaveBeenCalledWith(expect.any(String), "warning");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("exports only the selected platform run_id without run_ids or platform conflict", async () => {
+    apiRequestMock.mockResolvedValue({
+      ok: true,
+      results: {
+        flow_id: "flow-single-export",
+        selection: "all",
+        status: "done",
+        tracks: [
+          { platform: "boss", status: "done", result_run_id: "result-boss", jobs: [{ platform: "boss", job_id: "b1", verdict: "match" }] },
+          { platform: "zhilian", status: "done", result_run_id: "result-zhilian", jobs: [{ platform: "zhilian", job_id: "z1", verdict: "match" }] },
+        ],
+      },
+    });
+    const state = useDiscoveryState({ profileId: "single-export-test" }, () => {});
+    const results = useDiscoveryResults(state, makeDeps(), ref("flow-single-export"));
+    await results.loadLatestResult();
+    results.onResultPlatformFilterChange("boss");
+
+    const fetchMock = vi.fn(async () => new Response("title\n", {
+      status: 200,
+      headers: { "Content-Disposition": "attachment; filename=career_scout_jobs_boss.csv" },
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("URL", { createObjectURL: vi.fn(() => "blob:csv"), revokeObjectURL: vi.fn() });
+    try {
+      await results.exportResultCsv();
+      const url = String((fetchMock.mock.calls as unknown as Array<[string]>)[0]?.[0] || "");
+      expect(url).toContain("run_id=result-boss");
+      expect(url).not.toContain("run_ids=");
+      expect(url).not.toContain("platform=");
+      expect(url).not.toContain("missing_tracks=");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("computes missing_tracks from the filtered display set only", async () => {
+    apiRequestMock.mockResolvedValue({
+      ok: true,
+      results: {
+        flow_id: "flow-filtered-missing",
+        selection: "all",
+        status: "partial",
+        tracks: [
+          { platform: "boss", status: "done", result_run_id: "result-boss", jobs: [{ platform: "boss", job_id: "b1" }] },
+          { platform: "zhilian", status: "failed", result_run_id: null, jobs: [{ platform: "zhilian", job_id: "z1" }] },
+        ],
+      },
+    });
+    const state = useDiscoveryState({ profileId: "filtered-missing-test" }, () => {});
+    const results = useDiscoveryResults(state, makeDeps(), ref("flow-filtered-missing"));
+    await results.loadLatestResult();
+    results.onResultPlatformFilterChange("boss");
+
+    const fetchMock = vi.fn(async () => new Response("title\n", {
+      status: 200,
+      headers: { "Content-Disposition": "attachment; filename=career_scout_jobs_boss.csv" },
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("URL", { createObjectURL: vi.fn(() => "blob:csv"), revokeObjectURL: vi.fn() });
+    try {
+      await results.exportResultCsv();
+      const url = String((fetchMock.mock.calls as unknown as Array<[string]>)[0]?.[0] || "");
+      expect(url).toContain("run_id=result-boss");
+      expect(url).not.toContain("missing_tracks=");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("keeps a failed Track's screen run as its own recrawl source", async () => {
@@ -1299,9 +1501,10 @@ describe("useDiscoveryResults Flow export and result sources", () => {
     });
     const state = useDiscoveryState({ profileId: "flow-result-status-test" }, () => {});
     const results = useDiscoveryResults(state, makeDeps(), ref("flow-result-status"));
-    const fetched = await results.fetchMergedLatestResult();
+    const outcome = await results.fetchMergedLatestResult();
 
-    expect(fetched?.platformResultStatuses).toEqual({ boss: "partial", zhilian: "missing" });
+    expect(outcome.kind).toBe("ok");
+    if (outcome.kind === "ok") expect(outcome.value.platformResultStatuses).toEqual({ boss: "partial", zhilian: "missing" });
   });
 
   it("does not promote a missing result round to the completed 03 panel", async () => {
@@ -1321,6 +1524,61 @@ describe("useDiscoveryResults Flow export and result sources", () => {
     expect(state.screenSnapshot.value?.status).not.toBe("completed");
   });
 
+  it("reads whole-flow result_status and integrity instead of one track representative", async () => {
+    apiRequestMock.mockImplementation(async (url: string) => {
+      if (url.includes("/api/task-state/")) return { total: 2 };
+      return {
+        ok: true,
+        results: {
+          flow_id: "flow-whole-status",
+          selection: "all",
+          status: "partial",
+          result_status: "partial",
+          integrity: { conclusion: "partial", label: "部分完成" },
+          tracks: [
+            { platform: "boss", status: "done", result_status: "done", result_run_id: "r-boss", scrape_run_id: "sc-b", screen_run_id: "sr-b", jobs: [], dropped: [] },
+            { platform: "zhilian", status: "done", result_status: "scraped_only", result_run_id: "r-zl", scrape_run_id: "sc-z", screen_run_id: "sr-z", jobs: [], dropped: [] },
+          ],
+        },
+      };
+    });
+    const state = useDiscoveryState({ profileId: "whole-status-test" }, () => {});
+    const results = useDiscoveryResults(state, makeDeps(), ref("flow-whole-status"));
+    await results.loadLatestResult();
+
+    expect(state.screenSnapshot.value?.status).toBe("completed_with_pending");
+    expect(state.screenSnapshot.value?.integrity?.conclusion).toBe("partial");
+    expect(state.scrapeSnapshot.value?.integrity?.conclusion).toBe("partial");
+    expect(state.pipelineResult.value?.integrity?.conclusion).toBe("partial");
+  });
+
+  it("syncRestoredRoundCounts writes task-state integrity back when round has none", async () => {
+    apiRequestMock.mockImplementation(async (url: string) => {
+      if (url.includes("/api/task-state/")) {
+        return { total: 4, integrity: { conclusion: "interrupted", label: "任务已中断" } };
+      }
+      return {
+        ok: true,
+        results: {
+          flow_id: "flow-restored-integrity",
+          selection: "all",
+          status: "partial",
+          result_status: "partial",
+          integrity: null,
+          tracks: [
+            { platform: "boss", status: "done", result_status: "partial", result_run_id: "r-boss2", scrape_run_id: "sc-b2", screen_run_id: "sr-b2", jobs: [], dropped: [] },
+          ],
+        },
+      };
+    });
+    const state = useDiscoveryState({ profileId: "restored-integrity-test" }, () => {});
+    const results = useDiscoveryResults(state, makeDeps(), ref("flow-restored-integrity"));
+    await results.loadLatestResult();
+
+    expect(state.screenSnapshot.value?.integrity?.conclusion).toBe("interrupted");
+    expect(state.scrapeSnapshot.value?.integrity?.conclusion).toBe("interrupted");
+  });
+
   it("falls back to unknown when the payload has no result_status", async () => {
     apiRequestMock.mockResolvedValue({
       ok: true,
@@ -1333,9 +1591,200 @@ describe("useDiscoveryResults Flow export and result sources", () => {
     });
     const state = useDiscoveryState({ profileId: "flow-result-status-missing-test" }, () => {});
     const results = useDiscoveryResults(state, makeDeps(), ref("flow-result-status-missing"));
-    const fetched = await results.fetchMergedLatestResult();
+    const outcome = await results.fetchMergedLatestResult();
 
-    expect(fetched?.platformResultStatuses).toEqual({ boss: "unknown" });
+    expect(outcome.kind).toBe("ok");
+    if (outcome.kind === "ok") expect(outcome.value.platformResultStatuses).toEqual({ boss: "unknown" });
+  });
+
+  it("混合轨保持四类分桶并拆出未筛重抓计数，全轨未筛才走单一待筛选", async () => {
+    const tracks = [
+      { platform: "boss", status: "done", result_status: "done", result_run_id: "r-b-mix", jobs: [
+        { job_id: "bm", platform: "boss", verdict: "match" },
+        { job_id: "bu", platform: "boss", verdict: "uncertain" },
+      ], dropped: [] },
+      { platform: "zhilian", status: "done", result_status: "scraped_only", result_run_id: "r-z-so", jobs: [
+        { job_id: "z1", platform: "zhilian", verdict: "" },
+        { job_id: "z2", platform: "zhilian", verdict: "" },
+      ], dropped: [] },
+    ];
+    apiRequestMock.mockResolvedValue({
+      ok: true,
+      results: {
+        flow_id: "flow-mixed-so", selection: "all", status: "partial",
+        result_status: "partial", tracks,
+      },
+    });
+    const state = useDiscoveryState({ profileId: "mixed-so-test" }, () => {});
+    const results = useDiscoveryResults(state, makeDeps(), ref("flow-mixed-so"));
+    await results.loadLatestResult();
+
+    const stateWithMixed = state as unknown as { mixedScrapedTracks?: { value: Array<{ platform: string; count: number }> } };
+    expect(state.isScrapedOnly.value).toBe(false);
+    expect(state.resultTabs.value.map((tab) => tab.label)).toEqual(["匹配", "不匹配", "待确认", "已筛除"]);
+    expect(state.groups.value.matched).toHaveLength(1);
+    expect(state.groups.value.uncertain).toHaveLength(3);
+    expect(state.recrawlableUncertainCount.value).toBe(1);
+    expect(state.uncertainByPlatform.value).toEqual({ boss: 1, zhilian: 0 });
+    expect(stateWithMixed.mixedScrapedTracks?.value).toEqual([{ platform: "zhilian", count: 2 }]);
+
+    apiRequestMock.mockResolvedValue({
+      ok: true,
+      results: {
+        flow_id: "flow-all-so", selection: "all", status: "done",
+        result_status: "scraped_only",
+        tracks: [
+          { platform: "boss", status: "done", result_status: "scraped_only", result_run_id: "r-b-so2", jobs: [{ job_id: "b1", verdict: "" }] },
+          { platform: "zhilian", status: "done", result_status: "scraped_only", result_run_id: "r-z-so2", jobs: [{ job_id: "z9", verdict: "" }] },
+        ],
+      },
+    });
+    const allState = useDiscoveryState({ profileId: "all-so-test" }, () => {});
+    await useDiscoveryResults(allState, makeDeps(), ref("flow-all-so")).loadLatestResult();
+    expect(allState.isScrapedOnly.value).toBe(true);
+    expect(allState.resultTabs.value.map((tab) => tab.label)).toEqual(["待筛选"]);
+  });
+
+  it("retryJd 同步兜底把 uncertain 如实提示为待确认而非不匹配", async () => {
+    const state = useDiscoveryState({ profileId: "retry-jd-verdict" }, () => {});
+    const deps = makeDeps();
+    const results = useDiscoveryResults(state, deps, ref(null));
+    const job = { job_id: "j-unc", platform: "boss", verdict: "uncertain", _result_run_id: "r-unc" } as never;
+    apiRequestMock.mockResolvedValueOnce({
+      jd: "补到新 JD", verdict: "uncertain", verdict_reason: "仍需人工确认",
+    });
+    await results.retryJd(job);
+
+    const messages = (deps.notify as ReturnType<typeof vi.fn>).mock.calls.map((call) => String(call[0]));
+    expect(messages.some((m) => m.includes("AI 判定：待确认"))).toBe(true);
+    expect(messages.some((m) => m.includes("AI 判定：不匹配"))).toBe(false);
+  });
+
+  it("fetchMergedLatestResult 区分 empty / failed / stale / ok 四类返回", async () => {
+    const state = useDiscoveryState({ profileId: "four-outcomes" }, () => {});
+    const deps = makeDeps();
+    const results = useDiscoveryResults(state, deps, ref(null));
+    const kindOf = (o: unknown) => (o && typeof o === "object" ? (o as { kind?: string }).kind : undefined);
+
+    apiRequestMock.mockResolvedValueOnce({ ok: true, has_result: false });
+    expect(kindOf(await results.fetchMergedLatestResult())).toBe("empty");
+
+    apiRequestMock.mockRejectedValueOnce(new Error("network down"));
+    expect(kindOf(await results.fetchMergedLatestResult())).toBe("failed");
+
+    state.screenBusy.value = true;
+    apiRequestMock.mockResolvedValueOnce({ ok: true, has_result: true, platform: "boss", result: { jobs: [] } });
+    expect(kindOf(await results.fetchMergedLatestResult())).toBe("stale");
+    state.screenBusy.value = false;
+
+    apiRequestMock.mockImplementationOnce(async () => {
+      state.workflowEpoch.value += 1;
+      return { ok: true, has_result: false };
+    });
+    expect(kindOf(await results.fetchMergedLatestResult())).toBe("stale");
+
+    apiRequestMock.mockResolvedValueOnce({
+      ok: true, has_result: true, source_run_id: "r1", platform: "unknown-platform",
+      result: { jobs: [], dropped: [] },
+    });
+    expect(kindOf(await results.fetchMergedLatestResult())).toBe("stale");
+
+    apiRequestMock.mockResolvedValueOnce({
+      ok: true, has_result: true, source_run_id: "r-ok", platform: "boss", status: "completed",
+      result: { jobs: [{ job_id: "j1", platform: "boss", verdict: "match" }], dropped: [] },
+    });
+    const okOutcome = await results.fetchMergedLatestResult();
+    expect(kindOf(okOutcome)).toBe("ok");
+    if (okOutcome && (okOutcome as { kind?: string }).kind === "ok") {
+      expect((okOutcome as unknown as { value: { merged: { jobs: unknown[] } } }).value.merged.jobs).toHaveLength(1);
+    }
+
+    const staleFlow = useDiscoveryResults(
+      useDiscoveryState({ profileId: "flow-stale" }, () => {}), makeDeps(), ref("flow-a"),
+      vi.fn(async () => null),
+    );
+    expect(kindOf(await staleFlow.fetchMergedLatestResult())).toBe("stale");
+  });
+
+  it("returnToLatest 请求失败与主动作废保留历史现场，真实无结果才落 01", async () => {
+    const detail = {
+      ok: true, has_result: true, source_run_id: "hist-r", platform: "boss", status: "partial",
+      result: { ok: true, jobs: [{ job_id: "hj1", platform: "boss", verdict: "uncertain", title: "历史待确认" }], dropped: [] },
+    } as never;
+
+    // failed：请求异常保留现场且不清空
+    const s1 = useDiscoveryState({ profileId: "return-failed" }, () => {});
+    const d1 = makeDeps();
+    const r1 = useDiscoveryResults(s1, d1, ref(null));
+    r1.enterHistoryRound(detail);
+    const prevStep = s1.activeStep.value;
+    apiRequestMock.mockRejectedValueOnce(new Error("500 boom"));
+    await r1.returnToLatest();
+    expect(s1.historyMode.value).toBe(true);
+    expect(s1.activeStep.value).toBe(prevStep);
+    expect(s1.pipelineResult.value?.jobs?.[0]?.job_id).toBe("hj1");
+    expect((d1.notify as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(0);
+
+    // stale：请求期间代次变化静默保持现场，不弹新错误
+    const s2 = useDiscoveryState({ profileId: "return-stale" }, () => {});
+    const d2 = makeDeps();
+    const r2 = useDiscoveryResults(s2, d2, ref(null));
+    r2.enterHistoryRound(detail);
+    (d2.notify as ReturnType<typeof vi.fn>).mockClear();
+    apiRequestMock.mockImplementationOnce(async () => {
+      s2.workflowEpoch.value += 1;
+      return { ok: true, has_result: false };
+    });
+    await r2.returnToLatest();
+    expect(s2.historyMode.value).toBe(true);
+    expect(s2.pipelineResult.value?.jobs?.[0]?.job_id).toBe("hj1");
+    expect(d2.notify).not.toHaveBeenCalled();
+
+    // empty：真实无结果走既有清空落 01
+    apiRequestMock.mockResolvedValueOnce({ ok: true, has_result: false });
+    const step = await r2.returnToLatest();
+    expect(step).toBe("upload");
+    expect(s2.historyMode.value).toBe(false);
+    expect(s2.pipelineResult.value).toBeNull();
+  });
+
+  it("returnToLatest 成功恢复双平台 resultRunIds 并重抓/导出可用", async () => {
+    const flowPayload = {
+      flow_id: "flow-return-ok", selection: "all", status: "done", result_status: "done",
+      tracks: [
+        { platform: "boss", status: "done", result_status: "done", result_run_id: "rb-ok", jobs: [{ job_id: "bu1", platform: "boss", verdict: "uncertain" }], dropped: [] },
+        { platform: "zhilian", status: "done", result_status: "done", result_run_id: "rz-ok", jobs: [{ job_id: "zm1", platform: "zhilian", verdict: "match" }], dropped: [] },
+      ],
+    };
+    apiRequestMock.mockResolvedValue({ total: 1 });
+    const state = useDiscoveryState({ profileId: "return-ok-profile" }, () => {});
+    const results = useDiscoveryResults(
+      state, makeDeps(), ref("flow-return-ok"), vi.fn(async () => flowPayload),
+    );
+    results.enterHistoryRound({
+      ok: true, has_result: true, source_run_id: "hist-old", platform: "boss", status: "partial",
+      result: { ok: true, jobs: [{ job_id: "old-h", platform: "boss", verdict: "uncertain" }], dropped: [] },
+    } as never);
+
+    const landed = await results.returnToLatest();
+    expect(landed).toBe("results");
+    expect(state.historyMode.value).toBe(false);
+    expect(state.resultRunIds.value).toEqual({ boss: "rb-ok", zhilian: "rz-ok" });
+    expect(state.recrawlableUncertainCount.value).toBe(1);
+
+    let exportUrl = "";
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      exportUrl = String(input);
+      return new Response("title\n", { status: 200, headers: { "Content-Disposition": "attachment; filename=x.csv" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("URL", { createObjectURL: vi.fn(() => "blob:x"), revokeObjectURL: vi.fn() });
+    try {
+      await results.exportResultCsv();
+      expect(exportUrl).toContain("run_ids=rb-ok,rz-ok");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("clears the sibling result source when loading a single-platform latest result", async () => {

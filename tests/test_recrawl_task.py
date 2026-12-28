@@ -210,6 +210,13 @@ class RecrawlTargetResolvedTests(unittest.TestCase):
         self.assertTrue(recrawl_target_resolved({"verdict": "not_match"}))
         self.assertTrue(recrawl_target_resolved({"verdict": "mismatch"}))
 
+    def test_explicit_uncertain_verdict_wins_over_jd_but_blank_falls_back(self):
+        self.assertFalse(recrawl_target_resolved({"jd": "非空 JD", "verdict": "uncertain"}))
+        self.assertTrue(recrawl_target_resolved({"jd": "非空 JD", "verdict": ""}))
+        self.assertTrue(recrawl_target_resolved({"jd": "非空 JD", "verdict": None}))
+        self.assertTrue(recrawl_target_resolved({"jd": "非空 JD"}))
+        self.assertFalse(recrawl_target_resolved({"jd": "", "verdict": "  "}))
+
     def test_reason_only_or_uncertain_is_not_resolved(self):
         self.assertFalse(recrawl_target_resolved(None))
         self.assertFalse(recrawl_target_resolved({}))
@@ -315,7 +322,7 @@ class RecrawlBatchSignalTests(unittest.TestCase):
 class RecrawlOutcomeScopeTests(unittest.TestCase):
     """B098：本次重抓的成败只看本次目标，不被整轮其他待确认岗位拖成失败。"""
 
-    def _run(self, jobs, job_ids, detail_jobs):
+    def _run(self, jobs, job_ids, detail_jobs, verdict="match"):
         task_id = "recrawl-outcome"
         ctx = _FakeCtx(jobs, task_id)
         writes = []
@@ -325,7 +332,7 @@ class RecrawlOutcomeScopeTests(unittest.TestCase):
             return {
                 "verdicts": {
                     str(j.get("job_id")): {
-                        "verdict": "match", "reason": "OK", "caveats": [],
+                        "verdict": verdict, "reason": "OK", "caveats": [],
                     }
                     for j in chunk
                 }
@@ -371,6 +378,19 @@ class RecrawlOutcomeScopeTests(unittest.TestCase):
         self.assertEqual(task["status"], "partial")
         self.assertEqual(writes[-1].get("status"), "partial")
         self.assertIn("1 个岗位待确认", str((task.get("progress") or {}).get("message") or ""))
+
+    def test_jd_with_uncertain_verdict_is_partial_not_fake_success(self):
+        jobs = [{"job_id": "J1", "jd": "", "source_url": TARGET_URL}]
+        ctx, writes = self._run(
+            jobs, ["J1"],
+            detail_jobs=[{"job_id": "J1", "jd": "补到的新 JD"}],
+            verdict="uncertain",
+        )
+        task = ctx.tasks["recrawl-outcome"]
+        self.assertEqual(task["status"], "partial")
+        self.assertEqual(writes[-1].get("status"), "partial")
+        message = str((task.get("progress") or {}).get("message") or "")
+        self.assertIn("重抓完成，但仍有 1 个岗位待确认", message)
 
 
 class RecrawlActivityFactTests(unittest.TestCase):

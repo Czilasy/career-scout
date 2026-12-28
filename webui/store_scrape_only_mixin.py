@@ -35,6 +35,7 @@ class ScrapeOnlyStoreMixin:
         scrape_task_id: str = "",
         started_at=None,
         finished_at=None,
+        created_at=None,
         execution_config=None,
         platform: str = "",
         profile_summary: str = "",
@@ -50,6 +51,7 @@ class ScrapeOnlyStoreMixin:
         now = _now()
         started_at = _to_iso_timestamp(started_at)
         finished_at = _to_iso_timestamp(finished_at) or now
+        created_at = _to_iso_timestamp(created_at) or started_at or now
         jobs = result.get("jobs") or []
         platform = str(platform or script_params.get("platform") or result.get("platform") or "boss")
         execution_json = {"execution_config": execution_config or {}}
@@ -83,7 +85,7 @@ class ScrapeOnlyStoreMixin:
                     _STATUS_SCRAPED_ONLY,
                     len(jobs),
                     0, 0, 0, 0,
-                    now, now, started_at, finished_at,
+                    created_at, now, started_at, finished_at,
                     json.dumps(script_params, ensure_ascii=False),
                     json.dumps(execution_json, ensure_ascii=False),
                     str(profile_summary or ""),

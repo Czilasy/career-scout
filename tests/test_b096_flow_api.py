@@ -375,6 +375,92 @@ class B096FlowApiTests(unittest.TestCase):
         text = response.get_data(as_text=True)
         self.assertIn("BOSS 岗位", text)
         self.assertIn("智联岗位", text)
+        self.assertIn("已筛除：", text)
+
+        single = client.get(f"/api/pipeline-result/export.csv?run_id={first}&platform=boss")
+        self.assertEqual(single.status_code, 200)
+        self.assertIn("BOSS 岗位", single.get_data(as_text=True))
+        self.assertNotIn("智联岗位", single.get_data(as_text=True))
+
+        from webui.result_rounds import save_scraped_only_round
+        scraped = save_scraped_only_round(
+            self.store,
+            [{"job_id": "raw-1", "platform_job_id": "raw-1", "title": "未筛轨岗", "job_link": "https://example.com/r1"}],
+            platform="zhilian", scrape_task_id="scrape-flow-export-1",
+        )
+        scraped_resp = client.get(
+            f"/api/pipeline-result/export.csv?run_ids={scraped['run_id']}"
+        )
+        self.assertEqual(scraped_resp.status_code, 200)
+        self.assertIn("未筛轨岗", scraped_resp.get_data(as_text=True))
+
+    def test_flow_results_endpoint_exposes_round_result_status_and_integrity(self):
+        flow = self.store.create_flow(
+            profile_id=self.profile_id, selection="boss",
+            start_key="api-round-summary", confirmed_filters={"boss": {}},
+        )
+        track = flow["tracks"][0]
+        snapshot_id = self.store.save_pipeline_result(
+            {"jobs": [{"job_id": "s-1", "platform_job_id": "s-1", "title": "岗", "verdict": "match"}], "dropped": []},
+            {"platform": "boss"}, status="done",
+            execution_params={"platform": "boss", "flow_id": flow["id"], "track_id": track["id"]},
+            profile_id=self.profile_id,
+        )
+        self.store.update_flow_track(
+            flow["id"], "boss", profile_id=self.profile_id,
+            status="done", stage="complete", result_run_id=snapshot_id,
+        )
+        response = self.client.get(
+            f"/api/flows/{flow['id']}/results?profile_id={self.profile_id}"
+        )
+        self.assertEqual(response.status_code, 200)
+        results = response.get_json()["results"]
+        self.assertEqual(results.get("result_status"), "done")
+        self.assertIsInstance(results["integrity"], dict)
+        self.assertIn("conclusion", results["integrity"])
+
+    def test_flow_results_backfills_job_feedback_marks_and_clears_cancelled(self):
+        url = "https://www.zhipin.com/job_detail/flow-fb-001.html"
+        up = self.store.upsert_job(
+            platform="boss", platform_job_id="flow-fb-001", canonical_url=url,
+            title="Flow 收藏岗", company="示例公司", salary="20K", location="上海", jd="Python",
+        )
+        self.store.mark_screening_interest(self.profile_id, up["job_id"])
+        flow = self.store.create_flow(
+            profile_id=self.profile_id, selection="boss",
+            start_key="flow-fb-marks", confirmed_filters={"boss": {}},
+        )
+        track = flow["tracks"][0]
+        snapshot_id = self.store.save_pipeline_result(
+            {
+                "jobs": [{
+                    "job_id": "flow-fb-001", "platform_job_id": "flow-fb-001",
+                    "platform": "boss", "title": "Flow 收藏岗", "verdict": "match",
+                    "source_url": url, "canonical_url": url,
+                }],
+                "dropped": [],
+            },
+            {"platform": "boss"}, status="done",
+            execution_params={"platform": "boss", "flow_id": flow["id"], "track_id": track["id"]},
+            profile_id=self.profile_id,
+        )
+        self.store.update_flow_track(
+            flow["id"], "boss", profile_id=self.profile_id,
+            status="done", stage="complete", result_run_id=snapshot_id,
+        )
+        resp = self.client.get(f"/api/flows/{flow['id']}/results?profile_id={self.profile_id}")
+        self.assertEqual(resp.status_code, 200)
+        body = resp.get_json()["results"]
+        self.assertEqual(body["jobs"][0].get("_marked"), "interested")
+        boss_track = next(t for t in body["tracks"] if t["platform"] == "boss")
+        self.assertEqual(boss_track["jobs"][0].get("_marked"), "interested")
+
+        self.store.cancel_screening_interest(self.profile_id, up["job_id"])
+        again = self.client.get(f"/api/flows/{flow['id']}/results?profile_id={self.profile_id}")
+        self.assertEqual(again.status_code, 200)
+        body2 = again.get_json()["results"]
+        self.assertNotIn("_marked", body2["jobs"][0])
+        self.assertNotIn("_marked", next(t for t in body2["tracks"] if t["platform"] == "boss")["jobs"][0])
 
     def test_pipeline_export_csv_rejects_a_foreign_profile(self):
         run_id = self.store.save_pipeline_result(

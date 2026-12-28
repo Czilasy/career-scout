@@ -59,6 +59,39 @@ describe("useIslandNotices — 状态跃迁派生通知", () => {
     expect(api.notices.value[0].detail).toBe("待筛选 42");
   });
 
+  it("049 修复15: 降级结论与未筛降级时面板 completed 详情与共享结论文案同源，正常完成与正常未筛不变", () => {
+    for (const [conclusion, label] of [["partial", "部分完成"], ["unverifiable", "无法确认"]] as const) {
+      const status = ref<CapsuleStatusPayload | null>(
+        makeStatus({ state: "running", platform: "boss", progress: { phase: "scraping", done: 1, total: 10 } }),
+      );
+      const api = createIslandNotices(status);
+      status.value = makeStatus(
+        { state: "completed", platform: "boss", results: { matched: 5, pending: 2 } },
+        { phase: "judged", integrity: { conclusion, label, evidence_complete: false, primary_reason: "证据不足", revision: 1 } },
+      );
+      expect(api.notices.value[0].detail).toBe(label);
+    }
+
+    const scraped = ref<CapsuleStatusPayload | null>(
+      makeStatus({ state: "running", platform: "boss", progress: { phase: "scraping", done: 1, total: 10 } }, { phase: "scraping" }),
+    );
+    const scrapedApi = createIslandNotices(scraped);
+    scraped.value = makeStatus(
+      { state: "completed", platform: "boss", results: { matched: 42, pending: 0 } },
+      { phase: "scraped", integrity: { conclusion: "unverifiable", label: "无法确认是否完成", evidence_complete: false, primary_reason: "x", revision: 1 } },
+    );
+    expect(scrapedApi.notices.value[0].detail).toBe("无法确认");
+    scraped.value = makeStatus(
+      { state: "running", platform: "boss", progress: { phase: "scraping", done: 1, total: 10 } },
+      { phase: "scraping" },
+    );
+    scraped.value = makeStatus(
+      { state: "completed", platform: "boss", results: { matched: 42, pending: 0 } },
+      { phase: "scraped", integrity: { conclusion: "succeeded", label: "完整成功", evidence_complete: true, primary_reason: "", revision: 1 } },
+    );
+    expect(scrapedApi.notices.value.at(-1)?.detail).toBe("待筛选 42");
+  });
+
   it("→attention/error：派生错误通知", () => {
     const status = ref<CapsuleStatusPayload | null>(
       makeStatus({ state: "running", platform: "boss", progress: { phase: "scraping", done: 5 } }),
@@ -134,6 +167,29 @@ describe("useIslandNotices — 状态跃迁派生通知", () => {
     });
     expect(api.unreadCount.value).toBe(0);
     expect(api.notices.value).toHaveLength(1);
+  });
+
+  it("historyMode=true 且 scope=platform 时不派生状态跃迁，historyMode=false 后恢复", () => {
+    const status = ref<CapsuleStatusPayload | null>(
+      makeStatus({ state: "running", platform: "boss", progress: { phase: "scraping", done: 1, total: 5 } }, { scope: "boss", historyMode: true }),
+    );
+    const { notices } = createIslandNotices(status);
+    status.value = makeStatus(
+      { state: "completed", platform: "boss", results: { matched: 5, pending: 0 } },
+      { scope: "boss", historyMode: true },
+    );
+    expect(notices.value).toHaveLength(0);
+
+    status.value = makeStatus(
+      { state: "running", platform: "boss", progress: { phase: "scraping", done: 3, total: 5 } },
+      { scope: "boss", historyMode: false },
+    );
+    status.value = makeStatus(
+      { state: "completed", platform: "boss", results: { matched: 5, pending: 0 } },
+      { scope: "boss", historyMode: false },
+    );
+    expect(notices.value).toHaveLength(1);
+    expect(notices.value[0].kind).toBe("completed");
   });
 
   it("scope=history（浏览历史轮）：completed 只展示不派生通知（复审 A3）", () => {
@@ -244,6 +300,53 @@ describe("useIslandNotices — 状态跃迁派生通知", () => {
     expect(api.notices.value).toHaveLength(3);
     expect(api.unreadCount.value).toBe(3);
     expect(api.notices.value.map((n) => n.id)).toEqual(["int-1", "int-2", "int-3"]);
+  });
+
+  it("仅非 idle→idle 跃迁清池，连续 idle→idle 重算不清池不丢未读", () => {
+    const status = ref<CapsuleStatusPayload | null>(
+      makeStatus({ state: "running", platform: "boss", progress: { phase: "scraping", done: 1 } }, { scope: "boss" }),
+    );
+    const api = createIslandNotices(status);
+    status.value = makeStatus({ state: "idle", platform: "boss" }, { scope: "boss" });
+    api.pushNotice({ id: "idle-unread", title: "切平台前的提醒", target: "none" });
+    expect(api.unreadCount.value).toBe(1);
+
+    status.value = makeStatus({ state: "idle", platform: "zhilian" }, { scope: "all" });
+    status.value = makeStatus({ state: "idle", platform: "boss" }, { scope: "boss" });
+    expect(api.notices.value).toHaveLength(1);
+    expect(api.unreadCount.value).toBe(1);
+
+    status.value = makeStatus({ state: "running", platform: "boss", progress: { phase: "scraping", done: 2 } }, { scope: "boss" });
+    api.markAllRead();
+    api.pushNotice({ id: "to-idle-clear", title: "将被下次非idle→idle清除", target: "results" });
+    status.value = makeStatus({ state: "idle", platform: "boss" }, { scope: "boss" });
+    expect(api.notices.value).toHaveLength(0);
+  });
+
+  it("离开 attention 再进同 kind 同文案重置未读，持续 attention 不重复刷未读且旧行不删", () => {
+    const status = ref<CapsuleStatusPayload | null>(
+      makeStatus({ state: "running", platform: "boss", progress: { phase: "scraping", done: 1 } }),
+    );
+    const api = createIslandNotices(status);
+    const enterError = () => {
+      status.value = makeStatus({ state: "attention", platform: "boss", attention: { kind: "error", message: "网络断连" } });
+    };
+    enterError();
+    expect(api.unreadCount.value).toBe(1);
+    api.markAllRead();
+    expect(api.unreadCount.value).toBe(0);
+
+    // 同一连续 attention 内重算同文案不复活未读。
+    enterError();
+    expect(api.unreadCount.value).toBe(0);
+
+    // 恢复 running：旧 error 行保留不自动删；再次进入同文案故障重新未读。
+    status.value = makeStatus({ state: "running", platform: "boss", progress: { phase: "scraping", done: 2 } });
+    expect(api.notices.value.filter((n) => n.kind === "error")).toHaveLength(1);
+    enterError();
+    expect(api.notices.value.filter((n) => n.kind === "error")).toHaveLength(1);
+    expect(api.unreadCount.value).toBe(1);
+    expect(api.notices.value.find((n) => n.kind === "error")?.read).toBe(false);
   });
 
   it("进入 idle 清空通知池（任务被重置）", () => {
@@ -462,6 +565,55 @@ describe("useIslandNotices — 暂停族行标题与事实一致", () => {
     expect(row.title).toContain("已暂停");
     expect(row.title).not.toContain("已中断");
     expect(row.detail).toContain("已暂停");
+  });
+
+  it("049 修复16: 导出 currentRoundToken 并与传入轮次 ref 同步", () => {
+    const status = ref<CapsuleStatusPayload | null>(
+      makeStatus({ state: "idle", platform: "boss" }),
+    );
+    const round = ref("round-token-1");
+    const api = createIslandNotices(status, round);
+    expect(api.currentRoundToken?.value).toBe("round-token-1");
+    round.value = "round-token-2";
+    expect(api.currentRoundToken?.value).toBe("round-token-2");
+  });
+
+  it("049 修复18: createNotice 统一工厂补齐 kind/target/round，pushNotice 与 sinkInterrupt 同口径", () => {
+    const status = ref<CapsuleStatusPayload | null>(
+      makeStatus({ state: "idle", platform: "boss" }),
+    );
+    const round = ref("round-factory-1");
+    const api = createIslandNotices(status, round);
+    expect(typeof api.createNotice).toBe("function");
+
+    const pure = api.createNotice({ title: "纯提示", kind: "notice" });
+    expect(pure.kind).toBe("notice");
+    expect(pure.target).toBe("none");
+    expect(pure.round).toBe("round-factory-1");
+    expect(pure.read).toBe(false);
+    expect(typeof pure.at).toBe("number");
+
+    const explicit = api.createNotice({
+      id: "x-1", title: "保留显式字段", kind: "interrupt", target: "reminders", round: "round-explicit", read: true,
+    });
+    expect(explicit.round).toBe("round-explicit");
+    expect(explicit.target).toBe("reminders");
+    expect(explicit.read).toBe(true);
+
+    // pushNotice / sinkInterrupt 入池行同样带齐显式 round 字段
+    api.sinkInterrupt({ id: "s-1", kind: "interrupt", title: "沉入", target: "task" });
+    const sunk = api.notices.value.find((n) => n.id === "s-1");
+    expect(sunk?.round).toBe("round-factory-1");
+    expect("round" in (sunk ?? {})).toBe(true);
+
+    // completed 状态跃迁保持 read:true 直达结果页，并经同一工厂带轮次
+    round.value = "round-factory-2";
+    status.value = makeStatus({ state: "running", platform: "boss", progress: { phase: "scraping", done: 1, total: 5 } });
+    status.value = makeStatus({ state: "completed", platform: "boss", results: { matched: 4, pending: 1 } });
+    const done = api.notices.value.find((n) => n.kind === "completed");
+    expect(done?.read).toBe(true);
+    expect(done?.target).toBe("results");
+    expect(done?.round).toBe("round-factory-2");
   });
 });
 

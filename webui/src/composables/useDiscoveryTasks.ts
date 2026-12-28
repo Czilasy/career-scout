@@ -1,6 +1,6 @@
 // 021 B8 T027：DiscoveryView tasks 动作层（自 DiscoveryView.vue script 原样搬运，函数体零改动，跨域引用经 deps 调用时解析）。
 // 031 B8：deps 形参类型 = discoveryDeps.ts 的 TasksNeeds（跨域依赖契约）。
-import type { Ref } from "vue";
+import { nextTick, type Ref } from "vue";
 import type { DiscoveryState } from "./useDiscoveryState";
 import { resetResultRunIds } from "./discoveryResultSource";
 import type { TasksNeeds } from "./discoveryDeps";
@@ -42,7 +42,7 @@ import {
   X,
 } from "@lucide/vue";
 import { hasLiveTaskState, hasUnfinishedRound, MODE_DEFAULT_PAGES } from "./useDiscoveryState";
-import type { MergedLatestResult, TaskSnapshot } from "./useDiscoveryState";
+import type { TaskSnapshot } from "./useDiscoveryState";
 import { setThemePlatform } from "./useTheme";
 import { useDiscoverySceneState } from "./useDiscoverySceneState";
 import type { SceneIdentity } from "../types";
@@ -65,7 +65,7 @@ function hasCleanupFailure(data: CleanupActionResponse): boolean {
 // completed_with_pending/partial 仍有待确认岗位，scraped_only 也只是抓取完成。
 const FULLY_COMPLETED_TASK_STATUSES = new Set(["done", "completed", "succeeded"]);
 export function useDiscoveryTasks(state: DiscoveryState, deps: TasksNeeds) {
-  const { COMPLETED_TASK_STATUSES, POLL_BASE_DELAY, POLL_MAX_DELAY, POLL_MAX_RETRIES, activeCategory, activeStep, activeTaskRestored, advancedSettings, aiConsent, analysisReady, appliedResumePlatforms, autoScreenArmed, autoScreenFields, autoScreenProfile, cancelBusy, cityText, currentRoundStatus, customCity, customKeyword, draftPlatform, executionSelection, filterValues, finishedPartial, groups, historyBackToLatest, historyMode, historyRound, historyStore, interruptedRunId, isScrapedOnly, taskCompletedToast, keywords, locationDraft, oneClickOpen, pausedRunId, pausingScreen, pipelineBusy, pipelineResult, pipelineResultRunId, pollRetryCount, pollTimer, profileError, profileFacts, profileId, profileSummary, recrawlBusy, recrawlPlatformGuide, recrawlRetryCount, recrawlSnapshot, recrawlTaskId, rejectedIds, restoredTaskHint, resultLoaded, resultPlatformFilter, resultRunIds, resultsBootstrapPending, resultsPageSeen, resumeAnalysis, resumeAnalysisLandOnReturn, resumeAnalysisPhase, resumeAnalysisReset, schemaLoader, scopePreview, scopePreviewBusy, scrapeActionBusy, scrapeBusy, scrapeCompleted, scrapeSnapshot, scrapeTaskId, screenBusy, screenPanelOpen, screenSnapshot, screenTaskId, selectedFile, selectedKeywords, uncertainByPlatform, unfinishedWorkflowRestored, workflowEpoch } = state;
+  const { COMPLETED_TASK_STATUSES, POLL_BASE_DELAY, POLL_MAX_DELAY, POLL_MAX_RETRIES, activeCategory, activeStep, activeTaskRestored, advancedSettings, aiConsent, analysisReady, appliedResumePlatforms, autoScreenArmed, autoScreenFields, autoScreenProfile, cancelBusy, cityText, currentRoundStatus, customCity, customKeyword, draftPlatform, executionSelection, filterValues, finishedPartial, groups, historyBackToLatest, historyMode, historyRound, historyStore, interruptedRunId, isRecrawlableJob, isScrapedOnly, taskCompletedToast, keywords, locationDraft, oneClickOpen, pausedRunId, pausingScreen, pipelineBusy, pipelineResult, pipelineResultRunId, pollRetryCount, pollTimer, profileError, profileFacts, profileId, profileSummary, recrawlBusy, recrawlPlatformGuide, recrawlRetryCount, recrawlSnapshot, recrawlTaskId, rejectedIds, restoredTaskHint, resultLoaded, resultPlatformFilter, resultRunIds, resultsBootstrapPending, resultsPageSeen, resumeAnalysis, resumeAnalysisLandOnReturn, resumeAnalysisPhase, resumeAnalysisReset, schemaLoader, scopePreview, scopePreviewBusy, scrapeActionBusy, scrapeBusy, scrapeCompleted, scrapeSnapshot, scrapeTaskId, screenBusy, screenPanelOpen, screenSnapshot, screenTaskId, selectedFile, selectedKeywords, uncertainByPlatform, unfinishedWorkflowRestored, workflowEpoch } = state;
   const navigateStep = (step: string, options?: Parameters<DiscoveryState["navigateStep"]>[1]) => state.navigateStep(step, options);
   const { platformState } = state;
   const sceneStore = useDiscoverySceneState();
@@ -180,6 +180,9 @@ async function pollTask(taskId: string, kind: "scrape" | "screen") {
       const hasJobs = typeof data.scraped_count === "number" ? data.scraped_count > 0 : true;
       const flowOwnedScrape = kind === "scrape"
         && deps.isFlowOwnedScrapeTask?.(taskId) === true;
+      const flowOwnedScreen = kind === "screen"
+        && ((deps.getFlowTaskIds?.() || []).includes(taskId)
+          || (state.flowOwnership.value && taskId === screenTaskId.value));
       const shouldAutoScreen = kind === "scrape"
         && !flowOwnedScrape
         && (autoScreenArmed.value || data.auto_screen === true)
@@ -222,12 +225,18 @@ async function pollTask(taskId: string, kind: "scrape" | "screen") {
       } else {
         screenBusy.value = false;
         pausingScreen.value = false;
+        if (flowOwnedScreen) {
+          await deps.refreshFlowOwnership?.();
+          if (roundEpoch !== workflowEpoch.value) return;
+          await deps.loadLatestResult({ preservePresentation: true });
+          return;
+        }
         // 实时路径与刷新路径统一：任务完成后拉当前画像的全局最新轮。
-        const fetched = await deps.fetchMergedLatestResult();
+        const outcome = await deps.fetchMergedLatestResult(), fetched = outcome.kind === "ok" ? outcome.value : null;
         if (roundEpoch !== workflowEpoch.value) return;
         if (fetched) {
           deps.setPipelineResult(fetched.merged);
-          currentRoundStatus.value = fetched.newer.data.status === "scraped_only" ? "scraped_only" : "screened";
+          currentRoundStatus.value = fetched.newer.data.result_status === "scraped_only" ? "scraped_only" : "screened";
           if (isScrapedOnly.value) {
             activeCategory.value = "matched";
             // 任务接口可能返回的是上一份筛选快照；结果接口确认本轮
@@ -269,12 +278,6 @@ async function pollTask(taskId: string, kind: "scrape" | "screen") {
         } else {
           navigateStep("results", { source: "system" });
         }
-        deps.notify(
-          data.status === "completed_with_pending"
-            ? "部分完成，部分结果可能缺失"
-            : "AI 筛选完成",
-          data.status === "completed_with_pending" ? "warning" : "success",
-        );
       }
       return;
     }
@@ -290,6 +293,7 @@ async function pollTask(taskId: string, kind: "scrape" | "screen") {
       return;
     }
     if (data.status === "paused") {
+      // 049 FR-012：暂停跃迁由状态层统一出通知，动作层只保留状态清理与副作用。
       pollRetryCount.value = 0;
       if (kind === "scrape") {
         scrapeBusy.value = false;
@@ -302,7 +306,6 @@ async function pollTask(taskId: string, kind: "scrape" | "screen") {
         pausedRunId.value = taskId;
         void deps.loadLatestResult();
       }
-      deps.notify(data.error || "任务已暂停，请处理后点继续", "warning");
       return;
     }
     if (data.status === "failed") {
@@ -317,7 +320,6 @@ async function pollTask(taskId: string, kind: "scrape" | "screen") {
         interruptedRunId.value = "";
       }
       if (kind === "screen") pausingScreen.value = false;
-      deps.notify(data.error || "任务执行失败", "error");
       // D7：任务因未登录失败时给出账号级登录引导。
       if (kind === "scrape" && deps.isLoginErrorCode(data.pause_info?.error_code)) {
         void deps.showLoginGuide(data.platform || draftPlatform.value);
@@ -408,7 +410,8 @@ function retryMergeUpgrade(taskId: string, attempt: number, roundEpoch = workflo
   const delay = Math.min(POLL_BASE_DELAY * 2 ** attempt, POLL_MAX_DELAY);
   pollTimer.value = window.setTimeout(() => {
     pollTimer.value = undefined;
-    void deps.fetchMergedLatestResult().then((fetched: MergedLatestResult | null) => {
+    void deps.fetchMergedLatestResult().then((outcome) => {
+      const fetched = outcome.kind === "ok" ? outcome.value : null;
       if (roundEpoch !== workflowEpoch.value) return;
       if (!fetched) {
         retryMergeUpgrade(taskId, attempt + 1, roundEpoch);
@@ -417,7 +420,7 @@ function retryMergeUpgrade(taskId: string, attempt: number, roundEpoch = workflo
       // 应用前复查：期间开始新任务则丢弃这次补拉结果。
       if (roundEpoch !== workflowEpoch.value || screenTaskId.value !== taskId || scrapeBusy.value || screenBusy.value || recrawlBusy.value) return;
       deps.setPipelineResult(fetched.merged);
-      currentRoundStatus.value = fetched.newer.data.status === "scraped_only" ? "scraped_only" : "screened";
+      currentRoundStatus.value = fetched.newer.data.result_status === "scraped_only" ? "scraped_only" : "screened";
       if (isScrapedOnly.value) activeCategory.value = "matched";
     });
   }, delay);
@@ -771,12 +774,8 @@ async function recrawlUncertain(platformOverride?: "boss" | "zhilian") {
   }
   // B096 V3 SC-007: only jobs owned by a real result round can be re-crawled.
   // A legacy failed Track without a result snapshot stays read-only.
-  const uncertainJobs = groups.value.uncertain
-    .filter((job) => job.platform === filter)
-    .filter((job) => {
-      const owner = String(job._result_run_id || "").trim();
-      return Boolean(owner) && owner === String(resultRunIds.value[filter] || "");
-    });
+  const uncertainJobs = (pipelineResult.value?.jobs || groups.value.uncertain)
+    .filter((job) => job.platform === filter && isRecrawlableJob(job));
   const uncertainRunIds = [...new Set(uncertainJobs
     .map((job) => String(job._result_run_id || "").trim())
     .filter(Boolean))];
@@ -906,13 +905,18 @@ async function pollRecrawl(taskId: string, roundEpoch = workflowEpoch.value) {
       recrawlBusy.value = false;
       const updates = (data.result as unknown as { updates?: Record<string, unknown> } | undefined)?.updates;
       if (updates) mergeRecrawlUpdates(updates as Record<string, unknown>);
-      const fetched = await deps.fetchMergedLatestResult();
+      const outcome = await deps.fetchMergedLatestResult(), fetched = outcome.kind === "ok" ? outcome.value : null;
       if (roundEpoch !== workflowEpoch.value) return;
-      if (fetched) {
+      if (historyMode.value && historyRound.value?.runId) {
+        const keepCategory = activeCategory.value;
+        await deps.openHistoryRound?.(historyRound.value.runId);
+        await nextTick();
+        if (historyMode.value) activeCategory.value = keepCategory;
+      } else if (fetched) {
         // 最新结果请求可能先于重抓写回完成，不能让旧快照把本次已确认的
         // 判定和风险标记盖掉；把本次任务返回的更新再合到新快照上。
         if (updates) applyRecrawlUpdates(fetched.merged, updates as Record<string, unknown>);
-        deps.setPipelineResult(fetched.merged);
+        deps.setPipelineResult(fetched.merged, { preservePresentation: true });
       }
       deps.notify(
         data.status === "completed_with_pending" || data.status === "partial"
@@ -1053,7 +1057,7 @@ async function maybeAutoStartNewRound(): Promise<boolean> {
       resultsBootstrapPending.value = false;
       return false;
     }
-    const fetched = await deps.fetchMergedLatestResult();
+    const outcome = await deps.fetchMergedLatestResult(), fetched = outcome.kind === "ok" ? outcome.value : null;
     if (!isCurrentRecovery()) return false;
     if (fetched) {
       await deps.loadLatestResult();
@@ -1078,7 +1082,7 @@ async function maybeAutoStartNewRound(): Promise<boolean> {
   }
   // 无进行中任务（或已完成终态）：查最新历史轮（只查不设，不糊脸）
   try {
-    const fetched = await deps.fetchMergedLatestResult();
+    const outcome = await deps.fetchMergedLatestResult(), fetched = outcome.kind === "ok" ? outcome.value : null;
     if (!isCurrentRecovery()) return false;
     if (!fetched) return false;  // 无历史轮（全新用户）→ 保持干净 01 页
     // 025 B078：任一平台最新轮为未完成态（暂停/中断/已抓未筛选/未知）→
@@ -1097,10 +1101,11 @@ async function maybeAutoStartNewRound(): Promise<boolean> {
     // 已提醒过：不自动接回（岛不提醒、页面也不落）；首次：标记并推岛一行字。
     const newerData = (fetched.newer?.data ?? {}) as {
       status?: string;
+      result_status?: string;
       notice_sent?: boolean;
       source_run_id?: string;
     };
-    if (String(newerData.status || "") === "scraped_only") {
+    if (String(newerData.result_status || newerData.status || "") === "scraped_only") {
       if (newerData.notice_sent) return false;
       const noticeRunId = String(newerData.source_run_id || "");
       try {

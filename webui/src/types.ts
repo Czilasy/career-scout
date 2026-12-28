@@ -494,9 +494,14 @@ export interface SearchPackageWithConditions extends SearchPackage {
   conditions?: ConditionSnapshotV2 | null;
 }
 // ---------------------------------------------------------------------------
+export type NoticeTarget = "task" | "results" | "attention" | "reminders" | "none";
+
 export interface Notice {
   message: string;
   tone: "info" | "success" | "warning" | "error";
+  target?: NoticeTarget;
+  kind?: string;
+  round?: string | number | null;
 }
 
 // ---------------------------------------------------------------------------

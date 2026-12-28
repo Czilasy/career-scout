@@ -14,13 +14,13 @@
 //   onSinkInterrupt 回调），并回 lane 0。
 // - sticky interrupt：仅内部防御路径不自动回，等 dismissActive()。
 // - reset()：清队列+清 timer+回 lane 0（跨 profile 切换调）。
-// - badgeCount = interruptQueue 长度（pill 上未沉入 panel 的打断数）；
-//   pill 总未读 = notices.unreadCount + badgeCount（DynamicIsland 组合）。
+// - badgeCount = 内部未沉入打断队列项数，不再叠加到界面角标；
+//   界面角标统一等于 notices.unreadCount（DynamicIsland 只读面板未读）。
 // - 不发请求；不动后端；不修改 useDiscoveryState。
 // ---------------------------------------------------------------------------
 import { computed, ref, type ComputedRef, type Ref } from "vue";
 import type { CapsuleStatusPayload, DynamicIslandState } from "./useDiscoveryState";
-import type { IslandPhase, Platform } from "../types";
+import type { IslandPhase, NoticeTarget, Platform } from "../types";
 
 export type { IslandPhase } from "../types";
 
@@ -45,7 +45,7 @@ export interface IslandInterruptContent {
   tone: "warning" | "error";
   /** 037：沉入 panel 后行点击直达目标（缺省 "task"；投递提醒给 "reminders"
    *  开提醒抽屉——复审 P2-8：打断行目标按打断类型语义分流，不再一律 task）。 */
-  target?: "task" | "results" | "attention" | "reminders";
+  target?: NoticeTarget;
 }
 
 /** carousel 一格：main 渲染 IslandLiveState，interrupt 渲染 IslandInterruptContent。 */
@@ -61,13 +61,14 @@ export interface IslandCarouselApi {
   /** 0=主流程，1+=打断队列位置。computed（不可直接 set）。 */
   activeLaneIndex: ComputedRef<number>;
   lanes: ComputedRef<IslandLane[]>;
-  /** pill 上未沉入 panel 的打断数（= interruptQueue 长度）。 */
+  /** 内部未沉入打断队列项数（不再叠加到胶囊未读角标）。 */
   badgeCount: ComputedRef<number>;
   /** 主流程 live state（直接读 roundStatus，永不冻结）。 */
   mainLaneState: ComputedRef<IslandLiveState>;
   pushInterrupt(lane: Omit<IslandLane, "id" | "type">): void;
   dismissActive(): void;
   reset(): void;
+  clearInterruptQueue(): void;
 }
 
 let interruptSeq = 0;
@@ -210,14 +211,16 @@ export function useIslandCarousel(
   }
 
   /** 跨 profile 切换：清队列、清 timer、回 lane 0。 */
-  function reset(): void {
-    for (const timer of timers.values()) {
-      clearTimeout(timer);
-    }
+  function clearInterruptQueue(): void {
+    for (const timer of timers.values()) clearTimeout(timer);
     timers.clear();
     interruptQueue.value = [];
     activeInterruptId.value = null;
   }
 
-  return { activeLaneIndex, lanes, badgeCount, mainLaneState, pushInterrupt, dismissActive, reset };
+  function reset(): void {
+    clearInterruptQueue();
+  }
+
+  return { activeLaneIndex, lanes, badgeCount, mainLaneState, pushInterrupt, dismissActive, reset, clearInterruptQueue };
 }

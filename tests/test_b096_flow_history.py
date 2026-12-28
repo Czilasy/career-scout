@@ -120,6 +120,58 @@ class B096FlowHistoryTests(unittest.TestCase):
         self.assertIsNotNone(first_archived)
         self.assertIsNone(second_archived)
 
+    def test_archive_flow_also_archives_own_derived_unbound_scraped_only(self):
+        from webui.result_rounds import save_scraped_only_round
+
+        flow_a = self.store.create_flow(
+            profile_id=self.profile_id, selection="boss", start_key="history-free-a",
+            confirmed_filters={"boss": {}},
+        )
+        bound_a = self._snapshot(flow_a, "boss", "bound-a")
+        scrape_a = self.store.create_screening_run(
+            "scrape-free-a", profile_id=self.profile_id,
+            execution_params={"platform": "boss", "flow_id": flow_a["id"]},
+        )["id"]
+        self.store.bind_flow_track_runs(
+            flow_a["id"], "boss", profile_id=self.profile_id, scrape_run_id=scrape_a,
+        )
+        free_a = save_scraped_only_round(
+            self.store, [{"job_id": "fa-1", "platform_job_id": "fa-1", "title": "游离未筛"}],
+            platform="boss", scrape_task_id=scrape_a,
+        )["run_id"]
+
+        flow_b = self.store.create_flow(
+            profile_id=self.profile_id, selection="zhilian", start_key="history-free-b",
+            confirmed_filters={"zhilian": {}},
+        )
+        scrape_b = self.store.create_screening_run(
+            "scrape-free-b", profile_id=self.profile_id,
+            execution_params={"platform": "zhilian", "flow_id": flow_b["id"]},
+        )["id"]
+        self.store.bind_flow_track_runs(
+            flow_b["id"], "zhilian", profile_id=self.profile_id, scrape_run_id=scrape_b,
+        )
+        free_b = save_scraped_only_round(
+            self.store, [{"job_id": "fb-1", "platform_job_id": "fb-1", "title": "他流程游离"}],
+            platform="zhilian", scrape_task_id=scrape_b,
+        )["run_id"]
+
+        archived = ResultHistoryService(self.store).archive_flow(flow_a["id"], self.profile_id)
+
+        self.assertIn(bound_a, archived)
+        self.assertIn(free_a, archived)
+        with self.store._connection() as conn:
+            flags = {
+                row["id"]: row["archived_at"]
+                for row in conn.execute(
+                    "SELECT id, archived_at FROM screening_runs WHERE id IN (?, ?, ?)",
+                    (bound_a, free_a, free_b),
+                ).fetchall()
+            }
+        self.assertIsNotNone(flags[bound_a])
+        self.assertIsNotNone(flags[free_a])
+        self.assertIsNone(flags[free_b])
+
     def test_flow_history_http_projection_and_flow_scoped_archive(self):
         flow = self.store.create_flow(
             profile_id=self.profile_id, selection="boss", start_key="history-http-1",

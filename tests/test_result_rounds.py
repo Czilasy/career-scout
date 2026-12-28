@@ -145,6 +145,24 @@ class SaveFinishedRoundTests(unittest.TestCase):
         self.assertIn(finish_id, run_ids)
         self.assertIn(outcome["run_id"], run_ids)
 
+    def test_scraped_only_dedup_covers_all_visible_round_types(self):
+        for index, status in enumerate(("done", "partial")):
+            scrape_id = f"dedup-visible-src-{index}"
+            first_id = save_finished_round(
+                self.store, _result(("match",) if status == "done" else ("uncertain",)),
+                _script_params(), scrape_task_id=scrape_id, status=status, platform=PLATFORM,
+            )
+            self.assertIsNotNone(first_id)
+            before_ids = {row["id"] for row in self.store.list_history_rounds(PLATFORM)}
+            outcome = save_scraped_only_round(
+                self.store, [_match_job("raw-1", verdict="")],
+                platform=PLATFORM, scrape_task_id=scrape_id,
+            )
+            after_ids = {row["id"] for row in self.store.list_history_rounds(PLATFORM)}
+            self.assertEqual(after_ids, before_ids, f"{status} 可见轮已存在时不应新增未筛轮")
+            self.assertEqual(outcome["run_id"], first_id)
+            self.assertTrue(outcome["saved"])
+
     def test_same_flow_second_finish_upgrades_not_duplicates(self):
         first_id = save_finished_round(
             self.store, _result(("match",)), _script_params(),

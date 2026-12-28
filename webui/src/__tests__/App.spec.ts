@@ -1,6 +1,7 @@
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import App from "../App.vue";
 import DiscoveryView from "../views/DiscoveryView.vue";
+import DynamicIsland from "../components/DynamicIsland.vue";
 import { expectedBackendBuildHash, resetSessionStateForTests } from "../api";
 import { toggleTheme } from "../composables/useTheme";
 
@@ -229,21 +230,43 @@ describe("App", () => {
   });
 
   it("037 复审: 同一条提示短时间内重复到达只播报一次（灵动岛不再出现重复行）", async () => {
-    const wrapper = mount(App);
-    await flushPromises();
-    const view = wrapper.findComponent(DiscoveryView);
+    vi.useFakeTimers();
+    try {
+      const wrapper = mount(App);
+      await flushPromises();
+      const view = wrapper.findComponent(DiscoveryView);
+      view.vm.$emit("notify", { message: "重复提示" });
+      view.vm.$emit("notify", { message: "重复提示" });
+      await flushPromises();
+      // 依据 049 FR-011 / 037 FR-005：角标 = 面板未读，未沉入打断不计角标。
+      expect(wrapper.find('[data-testid="island-unread"]').exists()).toBe(false);
+      await vi.advanceTimersByTimeAsync(2200);
+      await flushPromises();
+      expect(wrapper.get('[data-testid="island-unread"]').text()).toBe("1");
+      view.vm.$emit("notify", { message: "不同提示" });
+      await vi.advanceTimersByTimeAsync(2200);
+      await flushPromises();
+      expect(wrapper.get('[data-testid="island-unread"]').text()).toBe("2");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
-    // 暂停现场：点暂停后的即时对账 + 轮询下一拍会各发一次同样的任务错误。
-    const message = "已暂停：本轮已完成 1 个组合，断点已保存；点「继续」接着抓";
-    view.vm.$emit("notify", { message, tone: "warning" } as never);
-    view.vm.$emit("notify", { message, tone: "warning" } as never);
-    await flushPromises();
-    expect(wrapper.get('[data-testid="island-unread"]').text()).toBe("1");
-
-    // 不同内容的提示照旧逐条播报，不被去重吞掉。
-    view.vm.$emit("notify", { message: "已停止抓取，结果已保存", tone: "success" } as never);
-    await flushPromises();
-    expect(wrapper.get('[data-testid="island-unread"]').text()).toBe("2");
+  it("049 修复12: 同文案不同 kind 在 10 秒内不互吞，同 kind 同轮次重复提示去重", async () => {
+    vi.useFakeTimers();
+    try {
+      const wrapper = mount(App);
+      await flushPromises();
+      const view = wrapper.findComponent(DiscoveryView);
+      view.vm.$emit("notify", { message: "操作已完成", tone: "success", kind: "interest", target: "none", round: "r1" });
+      view.vm.$emit("notify", { message: "操作已完成", tone: "success", kind: "export", target: "none", round: "r1" });
+      view.vm.$emit("notify", { message: "操作已完成", tone: "success", kind: "interest", target: "none", round: "r1" });
+      await vi.advanceTimersByTimeAsync(2200);
+      await flushPromises();
+      expect(wrapper.get('[data-testid="island-unread"]').text()).toBe("2");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("037: island panel and top drawers are mutually exclusive", async () => {
@@ -680,7 +703,9 @@ describe("App", () => {
     expect(wrapper.find(".fav-card-remove").exists()).toBe(false);
     // 037 复审：取消收藏成功提示进灵动岛打断队列，不再走 notice-bar 浮窗。
     expect(wrapper.find(".notice-bar").exists()).toBe(false);
-    expect(wrapper.get('[data-testid="island-unread"]').text()).toBe("1");
+    // 依据 049 FR-011 / 037 FR-005：角标 = 面板未读，未沉入打断不计角标。
+    expect(wrapper.find('[data-testid="island-unread"]').exists()).toBe(false);
+    expect(wrapper.text()).toContain("已取消收藏");
   });
 
   it("closes the drawer on profile switch and drops stale count responses from the old profile", async () => {    const pendingCounts: Array<{ url: string; resolve: (value: Response) => void }> = [];
@@ -981,7 +1006,8 @@ describe("App", () => {
     // NoticeBar 不渲染（warning 被 showNotice 分流到 carousel pushInterrupt）。
     expect(wrapper.find(".notice-bar").exists()).toBe(false);
     // carousel 收到打断：badgeCount=1，pill 角标 = notices 未读(0) + badge(1) = 1。
-    expect(wrapper.get('[data-testid="island-unread"]').text()).toBe("1");
+    // 依据 049 FR-011 / 037 FR-005：角标 = 面板未读，未沉入打断不计角标。
+    expect(wrapper.find('[data-testid="island-unread"]').exists()).toBe(false);
   });
 
   it("037: error notice 折进 island 打断队列", async () => {
@@ -993,7 +1019,8 @@ describe("App", () => {
     await flushPromises();
 
     expect(wrapper.find(".notice-bar").exists()).toBe(false);
-    expect(wrapper.get('[data-testid="island-unread"]').text()).toBe("1");
+    // 依据 049 FR-011 / 037 FR-005：角标 = 面板未读，未沉入打断不计角标。
+    expect(wrapper.find('[data-testid="island-unread"]').exists()).toBe(false);
   });
 
   it("037 复审：info/success notice 也融入 island 打断队列（不再保留 NoticeBar 浮窗）", async () => {
@@ -1007,7 +1034,8 @@ describe("App", () => {
     // 037 复审：info/success 不再走 NoticeBar 浮窗，统一进灵动岛打断队列
     // （用户要求「信息性浮窗全部进灵动岛，不要弹出小条幅」）。
     expect(wrapper.find(".notice-bar").exists()).toBe(false);
-    expect(wrapper.get('[data-testid="island-unread"]').text()).toBe("1");
+    // 依据 049 FR-011 / 037 FR-005：角标 = 面板未读，未沉入打断不计角标。
+    expect(wrapper.find('[data-testid="island-unread"]').exists()).toBe(false);
   });
 
   it("037: 投递提醒 0→N 推一条打断进 carousel", async () => {
@@ -1026,7 +1054,9 @@ describe("App", () => {
 
     // reminderTotal 0→3 触发 pushInterrupt：badgeCount=1，pill 角标=1。
     expect(wrapper.get('[data-testid="reminder-badge"]').text()).toBe("3");
-    expect(wrapper.get('[data-testid="island-unread"]').text()).toBe("1");
+    // 依据 049 FR-011 / 037 FR-005：角标 = 面板未读，未沉入打断不计角标。
+    expect(wrapper.find('[data-testid="island-unread"]').exists()).toBe(false);
+    expect(wrapper.text()).toContain("投递提醒");
   });
 
   it("037: 投递提醒 N→M（都 >0）不重复推打断", async () => {
@@ -1044,7 +1074,8 @@ describe("App", () => {
     const wrapper = mount(App);
     await flushPromises();
     // 首次 0→3 推一条：badgeCount=1。
-    expect(wrapper.get('[data-testid="island-unread"]').text()).toBe("1");
+    // 依据 049 FR-011 / 037 FR-005：角标 = 面板未读，未沉入打断不计角标。
+    expect(wrapper.find('[data-testid="island-unread"]').exists()).toBe(false);
 
     // 手动刷新 count，total 3→5（都 >0）：不推新打断（badgeCount 不增长）。
     countTotal = 5;
@@ -1052,7 +1083,7 @@ describe("App", () => {
     await flushPromises();
     // badgeCount 仍为 1（只 0→N 推一次）；角标仍是 1（notices 未读 0 + badge 1）。
     expect(wrapper.get('[data-testid="reminder-badge"]').text()).toBe("5");
-    expect(wrapper.get('[data-testid="island-unread"]').text()).toBe("1");
+    expect(wrapper.find('[data-testid="island-unread"]').exists()).toBe(false);
   });
 
   it("037: profile 切换清空 carousel 打断队列", async () => {
@@ -1063,7 +1094,8 @@ describe("App", () => {
     // 推一条 warning 打断 → badgeCount=1。
     view.vm.$emit("notify", { message: "测试警告", tone: "warning" });
     await flushPromises();
-    expect(wrapper.get('[data-testid="island-unread"]').text()).toBe("1");
+    // 依据 049 FR-011 / 037 FR-005：角标 = 面板未读，未沉入打断不计角标。
+    expect(wrapper.find('[data-testid="island-unread"]').exists()).toBe(false);
 
     // 切换 profile → carousel.reset()：打断队列清空，角标消失。
     view.vm.$emit("profile-created", { id: "profile-2", name: "画像B" });
@@ -1105,6 +1137,100 @@ describe("App", () => {
     expect(wrapper.find('[data-testid="dynamic-island-completed"]').exists()).toBe(true);
   });
 
+  it("historyMode=true 且 scope=platform 时缓冲打断，仅 historyMode 变 false 也立即放出", async () => {
+    vi.useFakeTimers();
+    try {
+      // 场景 1：scope 始终 platform，仅 historyMode true → false 触发 flush。
+      const w1 = mount(App);
+      await flushPromises();
+      const v1 = w1.findComponent(DiscoveryView);
+      v1.vm.$emit("round-status", {
+        platform: "boss", phase: "scraping", judged: 1, scope: "boss", historyMode: true,
+        capsule: { state: "running", platform: "boss", progress: { phase: "scraping", done: 1, total: 10 } },
+      });
+      await flushPromises();
+      v1.vm.$emit("notify", { message: "后台活任务提醒甲", tone: "warning" });
+      await vi.advanceTimersByTimeAsync(2200);
+      await flushPromises();
+      expect(w1.find('[data-testid="island-unread"]').exists()).toBe(false);
+
+      v1.vm.$emit("round-status", {
+        platform: "boss", phase: "scraping", judged: 1, scope: "boss", historyMode: false,
+        capsule: { state: "running", platform: "boss", progress: { phase: "scraping", done: 2, total: 10 } },
+      });
+      await flushPromises();
+      await vi.advanceTimersByTimeAsync(2200);
+      await flushPromises();
+      expect(w1.get('[data-testid="island-unread"]').text()).toBe("1");
+      w1.unmount();
+
+      // 场景 2：兼容 scope=history 旧路径缓冲。
+      const w2 = mount(App);
+      await flushPromises();
+      const v2 = w2.findComponent(DiscoveryView);
+      v2.vm.$emit("round-status", {
+        platform: "boss", phase: "judged", judged: 0, scope: "history", historyMode: false,
+        capsule: { state: "completed", platform: "boss", results: { matched: 1, pending: 0 } },
+      });
+      await flushPromises();
+      v2.vm.$emit("notify", { message: "旧历史作用域提醒", tone: "warning" });
+      await vi.advanceTimersByTimeAsync(2200);
+      await flushPromises();
+      expect(w2.find('[data-testid="island-unread"]').exists()).toBe(false);
+      v2.vm.$emit("round-status", {
+        platform: "boss", phase: "scraping", judged: 1, scope: "boss", historyMode: false,
+        capsule: { state: "running", platform: "boss", progress: { phase: "scraping", done: 1, total: 5 } },
+      });
+      await vi.advanceTimersByTimeAsync(2200);
+      await flushPromises();
+      expect(w2.get('[data-testid="island-unread"]').text()).toBe("1");
+      w2.unmount();
+
+      // 场景 3：historyMode=false 且非 history scope 实时正常弹出。
+      const w3 = mount(App);
+      await flushPromises();
+      w3.findComponent(DiscoveryView).vm.$emit("notify", { message: "实时提醒", tone: "warning" });
+      await vi.advanceTimersByTimeAsync(2200);
+      await flushPromises();
+      expect(w3.get('[data-testid="island-unread"]').text()).toBe("1");
+      w3.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("关闭面板按快照标已读同步清未沉入队列，关闭后红点不复活且角标等于未读数", async () => {
+    vi.useFakeTimers();
+    try {
+      const wrapper = mount(App);
+      await flushPromises();
+      const view = wrapper.findComponent(DiscoveryView);
+
+      view.vm.$emit("notify", { message: "第一条打断", tone: "warning" });
+      await vi.advanceTimersByTimeAsync(2200);
+      await flushPromises();
+      expect(wrapper.get('[data-testid="island-unread"]').text()).toBe("1");
+
+      // 展开面板后关闭前再推一条尚未 2.2s 沉入的打断，随后立即关闭标已读。
+      await wrapper.get('[data-testid="island-unread"]').trigger("click");
+      await flushPromises();
+      expect(wrapper.find('[data-testid="island-notice-panel"]').exists()).toBe(true);
+      view.vm.$emit("notify", { message: "关闭窗口内未沉入打断", tone: "warning" });
+      await flushPromises();
+
+      await wrapper.get('[data-testid="dynamic-island-idle"]').trigger("click");
+      await vi.advanceTimersByTimeAsync(300);
+      await flushPromises();
+      expect(wrapper.find('[data-testid="island-notice-panel"]').exists()).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(5000);
+      await flushPromises();
+      expect(wrapper.find('[data-testid="island-unread"]').exists()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("037 P2-5: history 浏览期间 notify 暂停消费，回最新时 flush", async () => {
     vi.useFakeTimers();
     try {
@@ -1130,12 +1256,66 @@ describe("App", () => {
         capsule: { state: "running", platform: "boss", progress: { phase: "scraping", done: 1, total: 10 } },
       } as never);
       await flushPromises();
-      expect(wrapper.get('[data-testid="island-unread"]').text()).toBe("1");
+      // 依据 049 FR-011：flush 只入轮播队列，未沉入前角标仍为 0。
+    expect(wrapper.find('[data-testid="island-unread"]').exists()).toBe(false);
 
       // 推进 timer → 打断沉入 panel（未读条出现，kind=interrupt，target=task）。
       await vi.advanceTimersByTimeAsync(2200);
       await flushPromises();
       expect(wrapper.find('[data-testid="island-unread"]').exists()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("两参 notify 纯提示归一 target:none 点击不导航不锁推进，warning 与显式 target 保持", async () => {
+    vi.useFakeTimers();
+    try {
+      const wrapper = mount(App);
+      await flushPromises();
+      const view = wrapper.findComponent(DiscoveryView);
+      const di = wrapper.findComponent(DynamicIsland);
+      const setup = (view.vm as unknown as { $: { setupState: Record<string, unknown> } }).$.setupState;
+      const viewState = setup.state as { activeStep: { value: string }; navigationManualHold: { value: boolean } };
+      const initialStep = viewState.activeStep.value;
+
+      view.vm.$emit("notify", { message: "已取消收藏", tone: "info" });
+      await vi.advanceTimersByTimeAsync(2200);
+      await flushPromises();
+      await wrapper.get('[data-testid="island-unread"]').trigger("click");
+      await flushPromises();
+      const pureRow = wrapper.get('[data-testid="island-notice-row-interrupt"]');
+      expect(pureRow.text()).toContain("已取消收藏");
+      await pureRow.trigger("click");
+      await vi.advanceTimersByTimeAsync(300);
+      await flushPromises();
+
+      expect(di.emitted("navigate")).toBeUndefined();
+      expect(viewState.activeStep.value).toBe(initialStep);
+      expect(viewState.navigationManualHold.value).toBe(false);
+      expect(wrapper.find('[data-testid="island-notice-panel"]').exists()).toBe(false);
+
+      view.vm.$emit("notify", { message: "任务警告默认去向", tone: "warning" });
+      await vi.advanceTimersByTimeAsync(2200);
+      await flushPromises();
+      await wrapper.get('[data-testid="island-unread"]').trigger("click");
+      await flushPromises();
+      const warnRow = wrapper.findAll('[data-testid="island-notice-row-interrupt"]').find((r) => r.text().includes("任务警告默认去向"))!;
+      await warnRow.trigger("click");
+      await vi.advanceTimersByTimeAsync(300);
+      await flushPromises();
+      expect(di.emitted("navigate")?.at(-1)).toEqual(["task"]);
+
+      view.vm.$emit("notify", { message: "显式去结果", tone: "success", target: "results" });
+      await vi.advanceTimersByTimeAsync(2200);
+      await flushPromises();
+      await wrapper.get('[data-testid="island-unread"]').trigger("click");
+      await flushPromises();
+      const explicitRow = wrapper.findAll('[data-testid="island-notice-row-interrupt"]').find((r) => r.text().includes("显式去结果"))!;
+      await explicitRow.trigger("click");
+      await vi.advanceTimersByTimeAsync(300);
+      await flushPromises();
+      expect(di.emitted("navigate")?.at(-1)).toEqual(["results"]);
     } finally {
       vi.useRealTimers();
     }
@@ -1159,9 +1339,10 @@ describe("App", () => {
       const wrapper = mount(App);
       await flushPromises();
 
-      // reminder 0→3 触发 pushInterrupt（target="reminders"）：badgeCount=1。
+      // reminder 0→3 触发 pushInterrupt（target="reminders"）：沉入前角标为 0，沉入后为 1。
       expect(wrapper.get('[data-testid="reminder-badge"]').text()).toBe("3");
-      expect(wrapper.get('[data-testid="island-unread"]').text()).toBe("1");
+      // 依据 049 FR-011 / 037 FR-005：角标 = 面板未读，未沉入打断不计角标。
+      expect(wrapper.find('[data-testid="island-unread"]').exists()).toBe(false);
 
       // 推进 timer → 打断沉入 panel（target="reminders"，未读）。
       await vi.advanceTimersByTimeAsync(2200);

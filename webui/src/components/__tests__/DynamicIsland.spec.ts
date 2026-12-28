@@ -146,6 +146,60 @@ describe("DynamicIsland 四态渲染（胶囊本体）", () => {
     expect(el.find(".island-pending-dot").exists()).toBe(true);
   });
 
+  it("049 修复14: pending>0 且无 integrity 时绿芯片只写匹配 M，琥珀芯片独立写待确认 P 且全页仅 1 处", () => {
+    const wrapper = mountIsland(makeStatus({
+      state: "completed", platform: "boss",
+      results: { matched: 7, pending: 3 },
+    }));
+    const el = wrapper.get('[data-testid="dynamic-island-completed"]');
+    const green = el.get(".island-chip.c-green");
+    const ambers = el.findAll(".island-chip.c-amber");
+    expect(green.text()).toBe("匹配 7");
+    expect(ambers).toHaveLength(1);
+    expect(ambers[0].text()).toBe("待确认 3");
+    expect(el.text().split("待确认 3")).toHaveLength(2);
+    wrapper.unmount();
+  });
+
+  it("049 修复14: pending>0 且 integrity.conclusion=succeeded 时绿芯片与琥珀芯片同时存在", () => {
+    const wrapper = mountIsland(makeStatus(
+      { state: "completed", platform: "boss", results: { matched: 4, pending: 2 } },
+      {
+        integrity: {
+          conclusion: "succeeded", label: "完整成功", evidence_complete: true,
+          primary_reason: "", revision: 1,
+        },
+      },
+    ));
+    const el = wrapper.get('[data-testid="dynamic-island-completed"]');
+    expect(el.get(".island-chip.c-green").text()).toBe("匹配 4");
+    expect(el.get('[data-testid="island-pending-chip"]').text()).toBe("待确认 2");
+    wrapper.unmount();
+  });
+
+  it.each([
+    ["partial", "部分完成"],
+    ["unverifiable", "无法确认"],
+  ])("049 修复14: %s 降级态只显示一颗结论芯片且不染绿", (conclusion, label) => {
+    const wrapper = mountIsland(makeStatus(
+      { state: "completed", platform: "boss", results: { matched: 4, pending: 2 } },
+      {
+        integrity: {
+          conclusion: conclusion as "partial" | "unverifiable", label,
+          evidence_complete: false, primary_reason: "证据不足", revision: 1,
+        },
+      },
+    ));
+    const el = wrapper.get('[data-testid="dynamic-island-completed"]');
+    const chips = el.findAll(".island-chip");
+    expect(chips).toHaveLength(1);
+    expect(chips[0].text()).toBe(label);
+    expect(chips[0].classes()).toContain("c-amber");
+    expect(chips[0].classes()).not.toContain("c-green");
+    expect(el.find('[data-testid="island-pending-chip"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it("completed 待确认为 0 时不显示待确认芯片", () => {
     const wrapper = mountIsland(makeStatus({
       state: "completed", platform: "boss",
@@ -193,6 +247,63 @@ describe("DynamicIsland 四态渲染（胶囊本体）", () => {
     const el = wrapper.get('[data-testid="dynamic-island-completed"]');
     expect(el.text()).toContain("待筛选 90");
     expect(el.text()).not.toContain("匹配");
+  });
+
+  it("049 修复17: 打断 lane 带布局过渡补偿（layout）且 key 稳定，sink 移除后剩余 lane 正常渲染", async () => {
+    const source = readFileSync(resolve(process.cwd(), "src/components/DynamicIsland.vue"), "utf8");
+    const laneTag = source.match(/<Motion\b[^>]*v-for="lane in interruptLanes"[^>]*>/)?.[0] ?? "";
+    expect(laneTag).not.toBe("");
+    expect(laneTag).toContain('layout="position"');
+    expect(laneTag).toContain(':key="lane.id"');
+
+    const statusRef = ref(makeStatus({ state: "running", platform: "boss", progress: { phase: "scraping", done: 1, total: 10 } }));
+    const carousel = useIslandCarousel(statusRef);
+    const wrapper = mount(DynamicIsland, { props: { status: statusRef.value, notices: [], carousel } });
+    carousel.pushInterrupt({ content: { title: "第一条", tone: "warning" }, duration: 2200 });
+    carousel.pushInterrupt({ content: { title: "第二条", tone: "warning" }, duration: 2200 });
+    carousel.pushInterrupt({ content: { title: "第三条", tone: "warning" }, duration: 2200 });
+    await nextTick();
+    expect(wrapper.findAll(".island-lane-interrupt")).toHaveLength(3);
+    carousel.dismissActive();
+    await nextTick();
+    expect(wrapper.findAll(".island-lane-interrupt")).toHaveLength(2);
+    expect(wrapper.find(".island-lane-main").exists()).toBe(true);
+    carousel.reset();
+    wrapper.unmount();
+  });
+
+  it("049 修复16: DynamicIsland 向通知面板透传当前轮 token 派生跨轮标题", async () => {
+    const wrapper = mount(DynamicIsland, {
+      props: {
+        status: makeStatus({ state: "idle", platform: "boss" }),
+        notices: [makeNotice({ id: "c-prev", kind: "completed", round: "round-old", read: false })],
+        carousel: useIslandCarousel(ref(makeStatus({ state: "idle", platform: "boss" }))),
+        currentRoundToken: "round-new",
+      },
+    });
+    await wrapper.get('[data-testid="dynamic-island-idle"]').trigger("click");
+    await nextTick();
+    expect(wrapper.get('[data-notice-id="c-prev"] .notice-title').text()).toBe("上一轮任务已完成");
+    wrapper.unmount();
+  });
+
+  it("049 修复15: 未筛态带降级 integrity 时胶囊显示结论文案，无降级结论显示待筛选 N", () => {
+    const degraded = mountIsland(makeStatus(
+      { state: "completed", platform: "boss", results: { matched: 90, pending: 0 } },
+      {
+        phase: "scraped",
+        integrity: { conclusion: "unverifiable", label: "无法确认是否完成", evidence_complete: false, primary_reason: "x", revision: 1 },
+      },
+    ));
+    expect(degraded.get('[data-testid="island-completed-value"]').text()).toBe("无法确认");
+    degraded.unmount();
+
+    const normal = mountIsland(makeStatus(
+      { state: "completed", platform: "boss", results: { matched: 90, pending: 0 } },
+      { phase: "scraped" },
+    ));
+    expect(normal.get('[data-testid="island-completed-value"]').text()).toBe("待筛选 90");
+    normal.unmount();
   });
 
   it("status 为 null 时回退 idle", () => {
@@ -315,6 +426,18 @@ describe("DynamicIsland 通知池联动（037 保留）", () => {
     expect(wrapper.emitted("dismiss")).toHaveLength(1);
   });
 
+  it("target:none 纯提示行点击只关闭/标已读，不 emit navigate", async () => {
+    const wrapper = mountIsland(
+      makeStatus({ state: "idle", platform: "boss" }),
+      [makeNotice({ kind: "interrupt", title: "已取消收藏", target: "none" as IslandNotice["target"], read: false })],
+    );
+    await wrapper.get('[data-testid="dynamic-island-idle"]').trigger("click");
+    await wrapper.get('[data-testid="island-notice-row-interrupt"]').trigger("click");
+    expect(wrapper.emitted("navigate")).toBeUndefined();
+    expect(wrapper.emitted("dismiss")).toHaveLength(1);
+    expect(wrapper.find('[data-testid="island-notice-panel"]').exists()).toBe(false);
+  });
+
   it("backdrop 点击收起并 emit dismiss", async () => {
     const wrapper = mountIsland(
       makeStatus({ state: "idle", platform: "boss" }),
@@ -363,6 +486,29 @@ describe("DynamicIsland 通知池联动（037 保留）", () => {
     );
     expect(wrapper.get('[data-testid="island-unread"]').text()).toBe("99+");
     expect(wrapper.get('[data-testid="dynamic-island-idle"]').attributes("aria-label")).toContain("未读");
+  });
+
+  it("角标恒等于面板未读数：未沉入轮播不计入角标，沉入后计入", async () => {
+    const wrapper = mountIsland(
+      makeStatus({ state: "idle", platform: "boss" }),
+      [makeNotice({ kind: "completed", read: true })],
+    );
+    wrapper.carousel.pushInterrupt({
+      content: { title: "展示中打断", tone: "warning", target: "task" },
+      duration: 2200,
+    });
+    await nextTick();
+    expect(wrapper.find('[data-testid="island-unread"]').exists()).toBe(false);
+
+    await wrapper.setProps({
+      notices: [
+        makeNotice({ id: "sunk-1", kind: "interrupt", read: false }),
+        makeNotice({ id: "done-1", kind: "completed", read: true }),
+      ],
+    });
+    const panelUnread = (wrapper.props() as unknown as { notices: IslandNotice[] }).notices.filter((n: IslandNotice) => !n.read).length;
+    expect(wrapper.get('[data-testid="island-unread"]').text()).toBe(String(panelUnread));
+    wrapper.carousel.reset();
   });
 
   it("全部已读时胶囊不显示未读红点", () => {

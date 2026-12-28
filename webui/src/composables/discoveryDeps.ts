@@ -29,7 +29,7 @@ import type {
   AiScreenLaunch,
   DiscoveryEmit,
   DiscoveryProps,
-  MergedLatestResult,
+  FetchLatestOutcome,
   OneClickLaunch,
   StepId,
   TaskSnapshot,
@@ -69,7 +69,7 @@ export interface RoundFlowLike {
 // ---------------------------------------------------------------------------
 
 export interface WorkflowDeps {
-  notify: (message: string, tone?: Notice["tone"]) => void;
+  notify: (message: string, tone?: Notice["tone"], meta?: Partial<Notice>) => void;
   enterSearchStep: () => void;
   enterScreenStep: () => void;
   clearWorkflowState: () => void;
@@ -95,7 +95,7 @@ export interface ExecutionDeps {
   startScrape: (options?: OneClickLaunch) => Promise<void>;
   pauseScrape: () => Promise<void>;
   openOneClickDialog: () => void;
-  restoreRunningTask: () => Promise<void>;
+  restoreRunningTask: (opts?: { flowRestore?: boolean }) => Promise<void>;
   finishPausedTask: (runId: string) => Promise<void>;
   continueAiScreen: (platform?: Platform) => Promise<void>;
   cancelScrape: () => Promise<void>;
@@ -131,9 +131,10 @@ export interface TasksDeps {
 export interface ResultsDeps {
   // 返回 false 表示"有活动任务，未清"，调用方据此中止当前动作。
   clearLatestResult: () => Promise<boolean>;
-  loadLatestResult: (opts?: { skipTerminalSnapshot?: boolean }) => Promise<void>;
-  setPipelineResult: (result: PipelineResult) => void;
-  fetchMergedLatestResult: () => Promise<MergedLatestResult | null>;
+  loadLatestResult: (opts?: { skipTerminalSnapshot?: boolean; preservePresentation?: boolean }) => Promise<void>;
+  setPipelineResult: (result: PipelineResult, opts?: { preservePresentation?: boolean }) => void;
+  openHistoryRound?: (runId: string) => Promise<void>;
+  fetchMergedLatestResult: () => Promise<FetchLatestOutcome>;
   /** Spec041 返工：返回退出历史后的真实落点步骤；空 = 本次未完成退出（勿改步骤）。 */
   returnToLatest: () => Promise<StepId | null | void>;
   restoreLocationsFromContext: (ctx?: Partial<RoundContext> | null) => void;
@@ -230,7 +231,7 @@ export type TasksNeeds = Pick<
   | "isLoginErrorCode"
   | "jobId"
   | "loadLatestResult"
-  | "notify"
+  | "notify" | "openHistoryRound"
   | "restoreRunningTask"
   | "roundFlow"
   | "setPipelineResult"

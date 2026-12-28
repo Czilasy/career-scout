@@ -169,11 +169,10 @@ const {
   historyMode,
   returningFromHistory,
   currentRoundStatus,
-  isScrapedOnly,
+  isScrapedOnly, mixedScrapedTracks,
   historyStatusText,
   historyProfileText,
   activeCategory,
-  rejectedIds,
   feedbackBusyIds,
   jdBusyIds,
   advancedBusy,
@@ -217,7 +216,7 @@ const {
   hasRenderableResult,
   groups,
   uncertainByPlatform,
-  recrawlableUncertainCount,
+  isRecrawlableJob, recrawlableUncertainCount,
   resultTabs,
   currentJobs,
   currentEmptyMessage,
@@ -390,7 +389,7 @@ const {
   ensureFeedbackProfile,
   feedbackPayload,
   toggleInterest,
-  toggleRejected,
+  toggleRejected, isJobRejectedMarked,
   retryJd,
   lifecycleJob,
   onJobFeedbackChanged,
@@ -1000,7 +999,7 @@ watch(restoredTaskHint, (value) => {
         class="results-stage"
         :class="{
           'has-recrawl-guide': Boolean(roundFlow.continueGuide) || (activeCategory === 'uncertain' && recrawlPlatformGuide),
-          'has-pending-capsule': !historyMode && resultLoaded && !isScrapedOnly && groups.uncertain.length > 0,
+          'has-pending-capsule': !historyMode && resultLoaded && !isScrapedOnly && recrawlableUncertainCount > 0,
         }"
       >
         <PendingRecrawlCapsule
@@ -1030,9 +1029,8 @@ watch(restoredTaskHint, (value) => {
               @click="activeCategory = tab.id"
             ><span class="vtab-dot" aria-hidden="true"></span>{{ tab.label }}<span class="vtab-count">{{ tab.count }}</span></button>
           </div>
-          <button v-if="!historyMode && isScrapedOnly && resultLoaded" class="button primary" type="button" data-testid="scraped-only-confirm-filters" @click="enterScreenStep()">
-            去筛选
-          </button>
+          <button v-if="!historyMode && isScrapedOnly && resultLoaded" class="button primary" type="button" data-testid="scraped-only-confirm-filters" @click="enterScreenStep()">去筛选</button>
+          <span v-for="item in mixedScrapedTracks" :key="item.platform" class="command-note" :data-testid="`mixed-scraped-${item.platform}`">{{ `${platformLabel(item.platform)}待筛选 ${item.count}，` }}<button type="button" class="button secondary small" @click="setDraftPlatform(item.platform); enterScreenStep()">去筛选</button></span>
           <span v-if="!isScrapedOnly" class="command-note" aria-hidden="true">判定依据：你的简历关键词 · 两阶段判断</span>
           <div
             v-if="flowFailureNotice"
@@ -1090,9 +1088,9 @@ watch(restoredTaskHint, (value) => {
               </button>
               <button class="button danger" type="button" :disabled="feedbackBusyIds.has(jobId(job))" @click="toggleRejected(job)">
                 <LoaderCircle v-if="feedbackBusyIds.has(jobId(job))" class="spin" :size="17" aria-hidden="true" />
-                {{ feedbackBusyIds.has(jobId(job)) ? "处理中…" : (rejectedIds.has(jobId(job)) || job._marked === "rejected") ? "撤销不感兴趣" : "不感兴趣" }}
+                {{ feedbackBusyIds.has(jobId(job)) ? "处理中…" : (isJobRejectedMarked(job) || job._marked === "rejected") ? "撤销不感兴趣" : "不感兴趣" }}
               </button>
-              <button v-if="!historyMode && !isScrapedOnly && !job.jd" class="button secondary" type="button" :disabled="jdBusyIds.has(jobId(job))" @click="retryJd(job)">
+              <button v-if="!historyMode && !isScrapedOnly && isRecrawlableJob(job)" class="button secondary" type="button" :disabled="jdBusyIds.has(jobId(job))" @click="retryJd(job)">
                 <LoaderCircle v-if="jdBusyIds.has(jobId(job))" class="spin" :size="17" aria-hidden="true" />
                 <FileText v-else :size="17" aria-hidden="true" />
                 {{ jdBusyIds.has(jobId(job)) ? "补抓中…" : "补抓 JD" }}

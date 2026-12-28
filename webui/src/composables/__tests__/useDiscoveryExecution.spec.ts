@@ -213,6 +213,44 @@ describe("useDiscoveryExecution.restoreRunningTask（026 B078）", () => {
     expect(deps.notify).not.toHaveBeenCalled();
   });
 
+  it("flowRestore 恢复运行中 screen 只水合进度快照，不跳 03、不启旧轮询", async () => {
+    apiRequestMock.mockResolvedValue({
+      has_task: true, task_id: "flow-screen-live", kind: "ai_screen", status: "running",
+      platform: "boss", scrape_task_id: "flow-scrape-1", progress: { current: 3, total: 10 }, logs: [],
+    });
+    const state = makeState();
+    state.activeStep.value = "results";
+    state.resultsPageSeen.value = true;
+    state.resultLoaded.value = true;
+    state.pipelineResult.value = { jobs: [{ job_id: "keep-1" }] } as never;
+    const deps = makeDeps();
+
+    await useDiscoveryExecution(state, deps).restoreRunningTask({ flowRestore: true });
+
+    expect(deps.enterScreenStep).not.toHaveBeenCalled();
+    expect(deps.pollTask).not.toHaveBeenCalled();
+    expect(deps.setPipelineResult).not.toHaveBeenCalled();
+    expect(state.activeStep.value).toBe("results");
+    expect(state.screenSnapshot.value?.progress).toMatchObject({ current: 3, total: 10 });
+  });
+
+  it("04 已有结果现场恢复活体 screen 不拉回 03", async () => {
+    apiRequestMock.mockResolvedValue({
+      has_task: true, task_id: "screen-on-04", kind: "ai_screen", status: "running",
+      platform: "boss", scrape_task_id: "scrape-on-04", progress: { current: 1, total: 5 }, logs: [],
+    });
+    const state = makeState();
+    state.activeStep.value = "results";
+    state.resultsPageSeen.value = true;
+    state.resultLoaded.value = true;
+    state.pipelineResult.value = { jobs: [{ job_id: "keep-04" }] } as never;
+    const deps = makeDeps();
+
+    await useDiscoveryExecution(state, deps).restoreRunningTask();
+
+    expect(deps.enterScreenStep).not.toHaveBeenCalled();
+  });
+
   it("T001: 已进 04 页（已结束）+ 后端残留 interrupted → 不恢复、不弹提示", async () => {
     apiRequestMock.mockResolvedValue(interruptedScreenResponse);
     const state = makeState({ resultsPageSeen: ref(true) });
@@ -831,7 +869,8 @@ describe("浏览器清理失败的公共动作反馈", () => {
       expect(state.finishedPartial.value).toBe(true);
       expect(state.screenSnapshot.value?.status).toBe("completed_with_pending");
       expect(state.screenSnapshot.value?.error).toContain("结果已保存，但浏览器清理失败");
-      expect(deps.notify).toHaveBeenCalledWith(
+      // 049 FR-012：结束保存提示（含清理失败分支）不再由动作层 notify 重发，事实保留在快照 error。
+      expect(deps.notify).not.toHaveBeenCalledWith(
         "结果已保存，但浏览器清理失败",
         "error",
       );
@@ -841,6 +880,24 @@ describe("浏览器清理失败的公共动作反馈", () => {
       );
     },
   );
+
+  it("049 修复12: 非实例结束保存成功保留结果与状态副作用，但动作层不发完成提示", async () => {
+    apiRequestMock.mockResolvedValue({
+      ok: true, platform: "boss", status: "done", result: { total_scraped: 2, jobs: [] },
+    });
+    const state = makeState();
+    state.screenTaskId.value = "screen-finish-049";
+    state.screenSnapshot.value = { status: "paused", platform: "boss" };
+    const deps = makeDeps();
+    const execution = useDiscoveryExecution(state, deps);
+
+    await execution.finishPausedTask(state.screenTaskId.value);
+
+    expect(state.resultLoaded.value).toBe(true);
+    expect(state.currentRoundStatus.value).toBe("screened");
+    expect(deps.setPipelineResult).toHaveBeenCalled();
+    expect(deps.notify).not.toHaveBeenCalled();
+  });
 
   it.each(["boss", "zhilian"] as const)(
     "%s 暂停任务取消使用同一清理失败反馈",

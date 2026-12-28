@@ -445,8 +445,8 @@ function selectStep(step: string) {
 }
 
 
-function notify(message: string, tone: Notice["tone"] = "info") {
-  deps.emit("notify", { message, tone });
+function notify(message: string, tone: Notice["tone"] = "info", meta?: Partial<Notice>) {
+  deps.emit("notify", { message, tone, ...meta });
 }
 
 // 简历分析完成（AI 预填搜索词/筛选条件）时自动打开 02/03 页配置面板，

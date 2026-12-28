@@ -134,7 +134,14 @@ def operate_track(service, *, flow_id, platform, profile_id, action, expected_ru
             flow=flow, track=track, profile_id=profile_id,
         )
     if track.get("status") == target_status:
-        return flow
+        underlying_status = ""
+        if action == "resume":
+            from webui.flow_task_coordinator import track_underlying_task_status
+
+            op_ctx = getattr(service, "operation_context", None) or service
+            underlying_status = track_underlying_task_status(op_ctx, track)
+        if action != "resume" or underlying_status in {"", "queued", "running"}:
+            return flow
     if track.get("status") in {"done", "succeeded", "failed", "stopped", "cancelled"}:
         raise FlowConflictError("已结束的平台运行线不能再次操作")
     from webui.flow_task_coordinator import (

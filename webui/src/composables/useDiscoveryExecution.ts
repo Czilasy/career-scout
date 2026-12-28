@@ -124,7 +124,7 @@ export function useDiscoveryExecution(state: DiscoveryState, deps: ExecutionNeed
     String(scrapeSnapshot.value?.status || ""),
   ));
 
-async function restoreRunningTask() {
+async function restoreRunningTask(opts?: { flowRestore?: boolean }) {
   const restoreEpoch = workflowEpoch.value;
   const isCurrentRestore = () => restoreEpoch === workflowEpoch.value;
   try {
@@ -248,6 +248,15 @@ async function restoreRunningTask() {
     let kind: "scrape" | "screen" | "recrawl" = "screen";
     if (data.kind === "scrape") kind = "scrape";
     else if (data.kind === "recrawl") kind = "recrawl";
+    if (opts?.flowRestore && kind === "screen") {
+      screenTaskId.value = data.task_id;
+      scrapeTaskId.value = data.scrape_task_id || "";
+      screenSnapshot.value = snapshot;
+      screenBusy.value = ["running", "queued", "pausing"].includes(String(data.status || ""));
+      scrapeCompleted.value = Boolean(data.scrape_completed);
+      analysisReady.value = true;
+      return;
+    }
     if (kind === "scrape" && deps.isCompletedTaskStatus(data.status) && data.auto_screen) {
       scrapeTaskId.value = data.scrape_task_id || data.task_id;
       scrapeCompleted.value = true;
@@ -558,7 +567,7 @@ async function restoreRunningTask() {
       screenSnapshot.value = snapshot;
       restoredTaskHint.value = "检测到 AI 筛选任务仍在后台运行，已自动接回";
       analysisReady.value = true;
-      deps.enterScreenStep();
+      if (!(((state.resultsPageSeen.value || state.resultLoaded.value) && state.pipelineResult.value) || state.activeStep.value === "results")) deps.enterScreenStep();
       void deps.pollTask(data.task_id, "screen");
       if (data.round_context) deps.restoreLocationsFromContext(data.round_context);
     } else {
@@ -1151,11 +1160,7 @@ async function finishPausedTask(runId: string, options?: {
     scrapeCompleted.value = true;
     resultLoaded.value = true;
     currentRoundStatus.value = "screened";
-    // 不强制跳结果页：由"查看结果/继续 AI 筛选"入口决定下一步。
-    deps.notify(
-      cleanupError || "任务已结束，已完成结果已保存",
-      cleanupError ? "error" : "success",
-    );
+    // 049 FR-012：结束保存结果态由状态层呈现，动作层仅保留 catch 异常提示；不强制跳结果页。
   } catch (error) {
     deps.notify(errorMessage(error, "结束任务失败"), "error");
   }

@@ -9,6 +9,7 @@ import {
   DEFAULT_PLATFORM,
   filterPipelineResultByPlatform,
   isNationwideCityName,
+  normalizeResultVerdict,
   normalizeScopePreview,
   partitionPipelineResult,
   projectResumeSuggestionToSchema,
@@ -322,6 +323,8 @@ const flowActive = ref(false);
 // null = 页面还没投影过活体事实（未经协调器投影的调用方，例如单平台传统链路的单元测试）：
 // 这时没有「此刻无活体」这条否定证据，只能保守退回活动线。
 const flowLiveWorker = ref<boolean | null>(null);
+interface FlowIslandTrackFact { status: string; stage: string; hasScreenRun: boolean; done: number; total: number | null; message: string }
+const flowIslandTracks = ref<FlowIslandTrackFact[]>([]);
 // 「能不能开新一轮」那份唯一清单（useDiscoveryParallelFlow.NEW_ROUND_LOCKING_FLOW_STATUSES）
 // 的投影：由协调器把 parallelFlow.newRoundLocked 投进来。它不等于 flowActive——
 // 已中断的轮本轮未结束（flowActive 为真）但闸门放行（这里为假），把两者并成一个
@@ -998,9 +1001,9 @@ function setFlowLocksNewRound(locked: boolean): void {
   flowLocksNewRound.value = locked;
 }
 
-function setFlowLiveWorker(active: boolean): void {
-  flowLiveWorker.value = active;
-}
+function setFlowLiveWorker(active: boolean): void { flowLiveWorker.value = active; }
+function setFlowIslandTracks(items: FlowIslandTrackFact[]): void { flowIslandTracks.value = items; }
+function clearPipelineResult(): void { pipelineResult.value = null; resultLoaded.value = false; }
 
 type NavigationOwner = { activeStep?: Ref<StepId> };
 
@@ -1205,21 +1208,39 @@ const groups = computed(() => partitionPipelineResult(filteredPipelineResult.val
 
 // “全部”视图重抓引导按岗位自身平台统计待确认数量，不按当前草稿/结果 run 猜。
 const uncertainByPlatform = computed(() => {
-  const jobs = groups.value.uncertain;
+  const jobs = groups.value.uncertain.filter((job) => isRecrawlableJob(job));
   return {
     boss: jobs.filter((job) => job.platform === "boss").length,
     zhilian: jobs.filter((job) => job.platform === "zhilian").length,
   };
 });
 
-// B096 V3 SC-007：只有带真实结果轮的待确认岗位才提供「全部重抓」。历史存量
-// 失败轨（只有 screen_run_id、无结果轮）只读展示，不出重抓入口。
-const recrawlableUncertainCount = computed(() => groups.value.uncertain.filter((job) => {
+// B096 V3 SC-007：可重抓判定唯一实现（按钮、计数、弹窗与发起共用）。
+function isRecrawlableJob(job: JobItem): boolean {
   const platform = job.platform;
   if (platform !== "boss" && platform !== "zhilian") return false;
   const owner = String(job._result_run_id || "");
-  return Boolean(owner) && owner === String(resultRunIds.value[platform] || "");
-}).length);
+  if (!owner || owner !== String(resultRunIds.value[platform] || "")) return false;
+  if (normalizeResultVerdict(job.verdict) !== "uncertain") return false;
+  const tracks = (pipelineResult.value as (PipelineResult & { flow_tracks?: Array<Record<string, unknown>> }) | null)?.flow_tracks || [];
+  const track = tracks.find((item) => String(item.result_run_id || "") === owner);
+  return !isScrapedOnly.value && track?.result_status !== "scraped_only";
+}
+const recrawlableUncertainCount = computed(() =>
+  groups.value.uncertain.filter((job) => isRecrawlableJob(job)).length,
+);
+const mixedScrapedTracks = computed<Array<{ platform: Platform; count: number }>>(() => {
+  if (historyMode.value) return [];
+  const tracks = (pipelineResult.value as (PipelineResult & { flow_tracks?: Array<Record<string, unknown>> }) | null)?.flow_tracks || [];
+  const scraped = tracks.filter((track) => track.result_status === "scraped_only");
+  if (!scraped.length || !tracks.some((track) => track.result_status && track.result_status !== "scraped_only")) return [];
+  return scraped.flatMap((track) => {
+    const platform = String(track.platform || "");
+    if (platform !== "boss" && platform !== "zhilian") return [];
+    const count = Array.isArray(track.jobs) ? track.jobs.length : 0;
+    return [{ platform, count }];
+  });
+});
 
 
 const resultTabs = computed(() => {
@@ -1298,6 +1319,7 @@ function resetForProfileSwitch(this: NavigationOwner | undefined): void {
   resetNavigation.call(this);
   flowActive.value = false;
   flowLiveWorker.value = false;
+  flowIslandTracks.value = [];
   flowLocksNewRound.value = false;
   analysisReady.value = false;
   selectedFile.value = null;
@@ -1399,6 +1421,44 @@ const roundStatusPayload = computed<CapsuleStatusPayload | null>(() => {
   const platform: Platform = scrapeSnapshot.value?.platform
     || screenSnapshot.value?.platform
     || draftPlatform.value;
+  if (flowIslandTracks.value.length) {
+    const facts = flowIslandTracks.value;
+    const bad = facts.find((t) => t.status === "failed") || facts.find((t) => t.status === "paused");
+    if (bad) {
+      const isFailed = bad.status === "failed";
+      const stuckAt = ["scrape", "search", "pending"].includes(bad.stage) ? "scrape"
+        : ["screen", "screening", "ai"].includes(bad.stage) ? "screen" : bad.hasScreenRun ? "screen" : "scrape";
+      const attention = isFailed
+        ? { kind: "error" as const, message: bad.message || "任务执行出错" }
+        : { kind: "paused" as const, pausedFact: "paused" as const, message: bad.message || "任务已暂停" };
+      return {
+        platform, phase: "scraping" as const, judged: 0, scope: platform, ...capsuleNavigationMeta(stuckAt),
+        capsule: { state: "attention", platform, attention },
+      };
+    }
+    const active = facts.filter((t) => ["queued", "running"].includes(t.status));
+    if (active.length) {
+      const done = active.reduce((sum, t) => sum + (Number.isFinite(t.done) ? t.done : 0), 0);
+      const known = active.every((t) => typeof t.total === "number" && Number.isFinite(t.total) && t.total > 0);
+      const progress = known ? { done, total: active.reduce((sum, t) => sum + Number(t.total), 0) } : { done };
+      const phase = active.some((t) => ["screen", "screening", "ai"].includes(t.stage)) ? "screening" as const : "scraping" as const;
+      return {
+        platform, phase, judged: done, scope: platform, ...capsuleNavigationMeta("none"),
+        capsule: { state: "running", platform, progress: { phase, ...progress } },
+        integrity: pipelineResult.value?.integrity || screenSnapshot.value?.integrity || null,
+      };
+    }
+    const scope = resultPlatformFilter.value === "all" ? "all" as const : resultPlatformFilter.value;
+    const integrity = pipelineResult.value?.integrity || screenSnapshot.value?.integrity || null;
+    if (isScrapedOnly.value) {
+      const total = (filteredPipelineResult.value.jobs || []).length;
+      return { platform, phase: "scraped" as const, judged: total, scope, ...capsuleNavigationMeta("none"), capsule: { state: "completed", platform, results: { matched: total, pending: 0 } }, integrity };
+    }
+    const counts = resultCountsFromPipeline(filteredPipelineResult.value);
+    const g = groups.value;
+    const judged = g.matched.length + g.unmatched.length + g.uncertain.length + g.dropped.length;
+    return { platform, phase: "judged" as const, judged, scope, ...capsuleNavigationMeta("none"), capsule: { state: "completed", platform, results: counts }, integrity };
+  }
 
   // A terminal Flow projection is the public lifecycle owner for a parallel
   // round.  Legacy task recovery can leave a stale paused snapshot/ID behind
@@ -1678,7 +1738,7 @@ return {
   setFlowLocksNewRound,
   setNavigationManualHold,
   setFlowActive,
-  setFlowLiveWorker,
+  setFlowLiveWorker, setFlowIslandTracks, flowIslandTracks, clearPipelineResult,
   navigateStep,
   reconcileActiveStep,
   resetNavigation,
@@ -1792,8 +1852,8 @@ return {
   filteredPipelineResult,
   hasRenderableResult,
   groups,
-  uncertainByPlatform,
-  recrawlableUncertainCount,
+  uncertainByPlatform, mixedScrapedTracks,
+  isRecrawlableJob, recrawlableUncertainCount,
   resultTabs,
   currentJobs,
   currentEmptyMessage,
@@ -2094,6 +2154,13 @@ export interface MergedLatestResult {
   flowTaskLines?: FlowTaskLine[];
 }
 
+/** 最新结果拉取四类返回：成功 / 真实无结果 / 请求失败 / 主动作废或过期。 */
+export type FetchLatestOutcome =
+  | { kind: "ok"; value: MergedLatestResult }
+  | { kind: "empty" }
+  | { kind: "failed" }
+  | { kind: "stale" };
+
 /** 一条平台任务线：抓取线编号 + AI/结果线编号（没有 AI 任务时后者为空）。 */
 export interface FlowTaskLine {
   scrapeRunId: string;
@@ -2116,7 +2183,7 @@ export interface CapsuleStatusPayload extends RoundStatusPayload {
 // tasks/results 域 re-export 本函数，避免数据层反向依赖动作层。
 // 进度：progress.current/success_count 为已处理数，total/source_total 为总数；
 // total 未知（缺省/0）时省略分母（spec 边界 B088-进度数字缺失）。
-// 结果：matched = 明确匹配；pending = 待确认（verdict 非 match/not_match/mismatch）。
+// 结果：matched = 明确匹配；pending = 待确认（pending 排除 mismatch，mismatch 归一 not_match）。
 // ---------------------------------------------------------------------------
 
 // 037 复审：从 screen 任务 snapshot 的 progress.stage 细分阶段（纯函数）。
@@ -2151,10 +2218,10 @@ export function resultCountsFromPipeline(
   let matched = 0;
   let pending = 0;
   for (const job of jobs) {
-    // 与结果页 partitionPipelineResult 同源：match→匹配；not_match→不匹配；
-    // 其余（uncertain/mismatch/缺省）全部计入待确认，保证胶囊数字与结果页一致（SC-009）。
-    if (job.verdict === "match") matched += 1;
-    else if (job.verdict !== "not_match") pending += 1;
+    // 与 partitionPipelineResult 同源：mismatch 归一 not_match 排除出 pending（049 FR-022）。
+    const verdict = normalizeResultVerdict(job.verdict);
+    if (verdict === "match") matched += 1;
+    else if (verdict !== "not_match") pending += 1;
   }
   return { matched, pending };
 }

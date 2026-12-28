@@ -182,6 +182,37 @@ class ResultHistoryApiTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_detail_backfills_feedback_marks_and_clears_after_cancel(self):
+        pid = self.store.create_profile("历史详情回填画像")["id"]
+        url = "https://www.zhipin.com/job_detail/hist-fb-001.html"
+        up = self.store.upsert_job(
+            platform="boss", platform_job_id="hist-fb-001", canonical_url=url,
+            title="历史收藏岗", company="示例公司", salary="20K", location="上海", jd="Python",
+        )
+        self.store.mark_screening_interest(pid, up["job_id"])
+        run_id = self.store.save_pipeline_result(
+            {
+                "ok": True,
+                "jobs": [{
+                    "platform": "boss", "platform_job_id": "hist-fb-001",
+                    "job_id": "hist-fb-001", "title": "历史收藏岗", "verdict": "match",
+                    "source_url": url, "canonical_url": url,
+                }],
+                "dropped": [], "total_scraped": 1, "total_kept": 1,
+            },
+            {"platform": "boss"},
+            status="done",
+            profile_id=pid,
+        )
+        first = self.client.get(f"/api/result-history/{run_id}?profile_id={pid}")
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(first.get_json()["result"]["jobs"][0].get("_marked"), "interested")
+
+        self.store.cancel_screening_interest(pid, up["job_id"])
+        second = self.client.get(f"/api/result-history/{run_id}?profile_id={pid}")
+        self.assertEqual(second.status_code, 200)
+        self.assertNotIn("_marked", second.get_json()["result"]["jobs"][0])
+
     def test_history_list_and_detail(self):
         run_id = _save_round(self.store, "boss")
 

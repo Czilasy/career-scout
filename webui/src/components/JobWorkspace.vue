@@ -12,7 +12,7 @@ import { countActiveFilters, emptyFilterState, filterJobs, sortJobs } from "../l
 import type { FilterState, SortKey } from "../listFilter";
 import type { JobItem, PageScene, SceneIdentity } from "../types";
 import { cleanJobLocation } from "../location";
-import { platformLabel as platformDisplayName } from "../discovery";
+import { normalizeResultVerdict, platformLabel as platformDisplayName } from "../discovery";
 import { useDiscoverySceneState } from "../composables/useDiscoverySceneState";
 
 const props = withDefaults(defineProps<{
@@ -504,11 +504,11 @@ function hasSoftRequirements(job: JobItem): boolean {
   return job.verdict === "match"
     && (hasCaveat || hasMediumFlag);
 }
-
 function verdictLabel(job: JobItem): string {
-  if (job.verdict === "match") return "匹配";
-  if (job.verdict === "not_match") return "不匹配";
-  if (job.verdict === "uncertain") return "待确认";
+  const verdict = normalizeResultVerdict(job.verdict);
+  if (verdict === "match") return "匹配";
+  if (verdict === "not_match") return "不匹配";
+  if (verdict === "uncertain") return "待确认";
   return "";
 }
 
@@ -666,7 +666,7 @@ function saveFilterDraft(state: FilterState): void {
         </div>
         <div class="job-detail-header-side">
           <div class="verdict-line">
-            <span v-if="verdictLabel(selectedJob)" class="status-pill" :data-verdict="selectedJob.verdict">
+            <span v-if="verdictLabel(selectedJob)" class="status-pill" :data-verdict="normalizeResultVerdict(selectedJob.verdict)">
               <Check v-if="selectedJob.verdict === 'match'" :size="13" :stroke-width="2.4" aria-hidden="true" />
               {{ verdictLabel(selectedJob) }}
             </span>

@@ -7,6 +7,8 @@ import type {
   LocationCondition,
   ScopePreviewResponse,
   IntegritySnapshot,
+  Notice,
+  NoticeTarget,
 } from "./types";
 import { buildLocationPayload } from "./location";
 
@@ -180,6 +182,23 @@ export function historyStatusLabel(status: string, jobCount: number): string {
   void jobCount;
   return "";
 }
+
+/** 流程历史卡按有结果轮轨道的结果状态合成，标签字面仍由 historyStatusLabel 输出。 */
+export function flowCardResultStatus(
+  tracks: Array<{ status?: string; resultStatus?: string; hasResultRound: boolean }>,
+  fallbackFlowStatus: string,
+): string {
+  const bearing = tracks.filter((track) => track.hasResultRound === true);
+  if (!bearing.length) return fallbackFlowStatus;
+  const statuses = bearing.map((track) => {
+    const value = String(track.resultStatus || track.status || "").toLowerCase();
+    return value === "succeeded" || value === "completed" ? "done" : value;
+  });
+  if (statuses.every((status) => status === "done")) return "done";
+  if (statuses.includes("partial")) return "partial";
+  if (statuses.every((status) => status === "scraped_only")) return "scraped_only";
+  return "partial";
+}
 /** 纯展示层平台过滤：按 job.platform 过滤 jobs/dropped；"all" 原样返回。
  *
  * 依赖后端保证每个岗位带 platform 身份（实时任务结果按任务平台回填、
@@ -231,6 +250,11 @@ export function stripNationwideCities(cities: string[]): string[] {
   return cities.filter((city) => !isNationwideCityName(city));
 }
 
+/** 历史 mismatch 是 not_match 的别名，前端判定展示统一归一。 */
+export function normalizeResultVerdict(verdict: string | null | undefined): string {
+  return verdict === "mismatch" ? "not_match" : String(verdict || "uncertain");
+}
+
 export function partitionPipelineResult(result: PipelineResult): PipelineGroups {
   const groups: PipelineGroups = {
     matched: [],
@@ -239,8 +263,9 @@ export function partitionPipelineResult(result: PipelineResult): PipelineGroups 
     dropped: Array.isArray(result.dropped) ? result.dropped : [],
   };
   for (const job of Array.isArray(result.jobs) ? result.jobs : []) {
-    if (job.verdict === "match") groups.matched.push(job);
-    else if (job.verdict === "not_match") groups.unmatched.push(job);
+    const verdict = normalizeResultVerdict(job.verdict);
+    if (verdict === "match") groups.matched.push(job);
+    else if (verdict === "not_match") groups.unmatched.push(job);
     else groups.uncertain.push(job);
   }
   return groups;
@@ -443,4 +468,93 @@ export function singleSelectNextValue(
 ): string[] | null {
   if (multiple !== false) return null;
   return current.includes(code) ? [] : [code];
+}
+
+/** 普通提示 10 秒去重键：有业务 kind 按事件与轮次区分，避免同文案不同事件互吞。 */
+export function noticeDedupeKey(n: Notice): string {
+  return n.kind
+    ? `${n.kind}:${String(n.round ?? "")}:${String(n.target ?? "")}`
+    : `${n.tone}:${n.message}`;
+}
+
+/** 跨轮 completed 标题：旧轮记录显示「上一轮」，当前轮或缺省轮次显示「本轮」（不改存储 title）。 */
+export function islandCompletedTitle(input: { kind: string; title: string; round?: string }, currentRoundToken: string): string {
+  return input.kind === "completed" && input.round && currentRoundToken && input.round !== currentRoundToken
+    ? "上一轮任务已完成"
+    : "本轮任务已完成";
+}
+
+const ISLAND_CONCLUSION_LABELS: Record<string, string> = {
+  partial: "部分完成",
+  unverifiable: "无法确认",
+  failed: "执行失败",
+  interrupted: "任务已中断",
+  empty: "没有找到岗位",
+};
+
+/** 灵动岛完成态/未筛态芯片与详情共用文案：降级结论优先且不拆琥珀芯片，正常完成匹配与待确认各自独立。 */
+export function islandSummaryCopy(input: {
+  phase?: string;
+  matched: number;
+  pending: number;
+  integrity?: IntegritySnapshot | null;
+}): { degraded: boolean; conclusionLabel: string; greenText: string; showAmber: boolean; amberText: string; text: string } {
+  const conclusion = input.integrity?.conclusion || "";
+  const degraded = Boolean(conclusion && conclusion !== "succeeded");
+  const conclusionLabel = degraded
+    ? (ISLAND_CONCLUSION_LABELS[conclusion] || input.integrity?.label || "")
+    : "";
+  const amberText = `待确认 ${input.pending}`;
+  if (degraded) {
+    return { degraded, conclusionLabel, greenText: conclusionLabel, showAmber: false, amberText, text: conclusionLabel };
+  }
+  if (input.phase === "scraped") {
+    return { degraded, conclusionLabel, greenText: `匹配 ${input.matched}`, showAmber: false, amberText, text: `待筛选 ${input.matched}` };
+  }
+  const greenText = `匹配 ${input.matched}`;
+  return {
+    degraded,
+    conclusionLabel,
+    greenText,
+    showAmber: input.pending > 0,
+    amberText,
+    text: input.pending > 0 ? `${greenText} · ${amberText}` : greenText,
+  };
+}
+
+
+export type IslandNoticeKindValue = "completed" | "error" | "paused" | "interrupt" | "notice";
+
+export interface IslandNoticeDraft {
+  id?: string; kind?: IslandNoticeKindValue; title: string; detail?: string;
+  tone?: "warning" | "error"; target?: NoticeTarget; round?: string; at?: number; read?: boolean;
+}
+
+export interface BuiltIslandNotice {
+  id: string; kind: IslandNoticeKindValue; title: string; detail?: string;
+  tone?: "warning" | "error"; target: NoticeTarget; round: string; at: number; read: boolean;
+}
+
+/** 灵动岛唯一通知工厂：补齐 kind、明确 target（纯提示缺省 none）与轮次 round。 */
+export function buildIslandNotice(
+  draft: IslandNoticeDraft,
+  defaults: { round?: string; now?: number } = {},
+): BuiltIslandNotice {
+  const kind = draft.kind ?? "notice";
+  const target: NoticeTarget = draft.target ?? (
+    kind === "completed" ? "results"
+      : kind === "error" || kind === "paused" ? "attention"
+        : kind === "interrupt" ? "task" : "none"
+  );
+  return {
+    id: draft.id ?? "",
+    kind,
+    title: draft.title,
+    ...(draft.detail !== undefined ? { detail: draft.detail } : {}),
+    ...(draft.tone ? { tone: draft.tone } : {}),
+    target,
+    round: draft.round || defaults.round || "",
+    at: draft.at ?? defaults.now ?? Date.now(),
+    read: draft.read ?? false,
+  };
 }

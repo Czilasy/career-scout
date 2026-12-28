@@ -51,7 +51,7 @@ function makeDeps(overrides: Partial<TasksNeeds> = {}): TasksNeeds {
     continueAiScreen: vi.fn(async () => {}),
     emit: vi.fn(),
     enterScreenStep: vi.fn(),
-    fetchMergedLatestResult: vi.fn(async () => null),
+    fetchMergedLatestResult: vi.fn(async () => ({ kind: "empty" } as const)),
     finishPausedTask: vi.fn(async () => {}),
     isLoginErrorCode: vi.fn(() => false),
     jobId: vi.fn(() => ""),
@@ -134,6 +134,111 @@ describe("useDiscoveryTasks 开新一轮现场归档（Spec041 返工）", () =>
     expect(apiRequestMock.mock.calls.some(
       ([url]) => String(url) === "/api/task-state/run-2?profile_id=test",
     )).toBe(true);
+  });
+
+  // 049 FR-012：paused/failed/completed 状态跃迁统一由灵动岛状态层出通知，动作层不再重复 deps.notify。
+  it("049 修复12: 普通 screen 暂停只更新暂停状态与加载结果，动作层不再发暂停 notify", async () => {
+    const state = makeState();
+    state.screenTaskId.value = "screen-pause-049";
+    state.screenBusy.value = true;
+    state.pausingScreen.value = true;
+    const deps = makeDeps();
+    apiRequestMock.mockResolvedValue({ status: "paused", progress: {}, logs: [], error: "验证暂停原因" });
+    const tasks = useDiscoveryTasks(state, deps);
+
+    await tasks.pollTask("screen-pause-049", "screen");
+
+    expect(state.screenBusy.value).toBe(false);
+    expect(state.pausedRunId.value).toBe("screen-pause-049");
+    expect(deps.loadLatestResult).toHaveBeenCalled();
+    expect(deps.notify).not.toHaveBeenCalled();
+  });
+
+  it("049 修复12: 抓取失败保留登录引导副作用但动作层不再发失败 notify", async () => {
+    const state = makeState();
+    state.scrapeTaskId.value = "scrape-fail-049";
+    state.scrapeBusy.value = true;
+    const deps = makeDeps({ isLoginErrorCode: vi.fn(() => true) });
+    apiRequestMock.mockResolvedValue({
+      status: "failed", progress: {}, logs: [], error: "登录态失效", platform: "boss",
+      pause_info: { error_code: "login_required" },
+    });
+    const tasks = useDiscoveryTasks(state, deps);
+
+    await tasks.pollTask("scrape-fail-049", "scrape");
+
+    expect(state.scrapeBusy.value).toBe(false);
+    expect(deps.showLoginGuide).toHaveBeenCalled();
+    expect(deps.notify).not.toHaveBeenCalled();
+  });
+
+  it("049 修复12: 非 Flow 筛选完成照常合流跳结果页，动作层不再发完成 notify", async () => {
+    const state = makeState();
+    state.screenTaskId.value = "screen-done-049";
+    state.screenBusy.value = true;
+    const deps = makeDeps({
+      fetchMergedLatestResult: vi.fn(async () => ({
+        kind: "ok" as const,
+        value: {
+          merged: { jobs: [{ job_id: "j1", verdict: "match" }], total_scraped: 1 },
+          newer: { platform: "boss", data: { result_status: "done" } },
+        } as never,
+      })),
+    });
+    apiRequestMock.mockResolvedValue({ status: "completed", progress: {}, logs: [] });
+    const tasks = useDiscoveryTasks(state, deps);
+
+    await tasks.pollTask("screen-done-049", "screen");
+
+    expect(deps.setPipelineResult).toHaveBeenCalled();
+    expect(state.screenBusy.value).toBe(false);
+    expect(deps.notify).not.toHaveBeenCalled();
+  });
+
+  it("Flow 归属 screen 轮询完成不直接跳结果页、不发整轮通知，刷新流程投影与合并结果", async () => {
+    const state = makeState();
+    state.activeStep.value = "upload";
+    state.screenTaskId.value = "screen-flow-1";
+    state.screenBusy.value = true;
+    const deps = makeDeps({
+      getFlowTaskIds: () => ["scrape-flow-1", "screen-flow-1"],
+      refreshFlowOwnership: vi.fn(async () => ({ selection: "all" as const })),
+      loadLatestResult: vi.fn(async () => {}),
+      fetchMergedLatestResult: vi.fn(async () => ({
+        kind: "ok" as const,
+        value: { merged: { jobs: [] }, newer: { platform: "boss", data: {} } } as never,
+      })),
+    });
+    apiRequestMock.mockResolvedValue({
+      status: "completed", progress: {}, logs: [], result: { jobs: [{ job_id: "fj" }] },
+    });
+
+    await useDiscoveryTasks(state, deps).pollTask("screen-flow-1", "screen");
+
+    expect(state.activeStep.value).toBe("upload");
+    expect(deps.setPipelineResult).not.toHaveBeenCalled();
+    expect(deps.notify).not.toHaveBeenCalledWith(expect.stringContaining("AI 筛选完成"), expect.anything());
+    expect(deps.refreshFlowOwnership).toHaveBeenCalled();
+    expect(deps.loadLatestResult).toHaveBeenCalledWith({ preservePresentation: true });
+  });
+
+  it("screen 轮询完成按 newer.data.result_status 判断未筛选而非 status", async () => {
+    const state = makeState();
+    state.currentRoundStatus.value = "screened";
+    const fetched = {
+      merged: { ok: true, jobs: [{ job_id: "s1", platform: "boss", verdict: "" }], dropped: [], total_scraped: 1 },
+      newer: {
+        platform: "boss" as const,
+        data: { status: "done", result_status: "scraped_only", result: { jobs: [{ job_id: "s1" }], dropped: [] } },
+      },
+    };
+    const deps = makeDeps({ fetchMergedLatestResult: vi.fn(async () => ({ kind: "ok" as const, value: fetched } as never)) });
+    apiRequestMock.mockResolvedValueOnce({ status: "completed", progress: {}, logs: [] });
+
+    await useDiscoveryTasks(state, deps).pollTask("run-so-screen", "screen");
+
+    expect(state.currentRoundStatus.value).toBe("scraped_only");
+    expect(state.isScrapedOnly.value).toBe(true);
   });
 
   it("旧轮现场归档为该轮历史现场，轮次身份换新、新轮回默认", async () => {
@@ -387,14 +492,14 @@ describe("useDiscoveryTasks.maybeAutoStartNewRound（026 B078）", () => {
       resultsBootstrapPending: ref(true),
     });
     const deps = makeDeps({
-      fetchMergedLatestResult: vi.fn(async () => ({
+      fetchMergedLatestResult: vi.fn(async () => ({ kind: "ok" as const, value: ({
         merged: { ok: true, jobs: [{ job_id: "j" }], dropped: [] },
         newer: {
           platform: "zhilian" as const,
           data: { status: "succeeded", source_run_id: "z-run" },
         },
         platformStatuses: { zhilian: "succeeded" },
-      })),
+      }) })),
       loadLatestResult: vi.fn(async () => {
         state.pipelineResult.value = { ok: true, jobs: [{ job_id: "j" }], dropped: [] };
         state.resultLoaded.value = true;
@@ -435,12 +540,12 @@ describe("useDiscoveryTasks.maybeAutoStartNewRound（026 B078）", () => {
   it("T004d: 无已结束事实但最新历史轮已完成 → 自动新一轮", async () => {
     const state = makeState();
     const deps = makeDeps({
-      fetchMergedLatestResult: vi.fn(async () => ({
+      fetchMergedLatestResult: vi.fn(async () => ({ kind: "ok" as const, value: ({
         merged: { ok: true, jobs: [] },
         newer: { platform: "boss" as const, data: { status: "succeeded" } },
         platformStatuses: { boss: "succeeded", zhilian: "succeeded" },
         platformResultStatuses: { boss: "done", zhilian: "done" },
-      })),
+      }) })),
     });
     const tasks = useDiscoveryTasks(state, deps);
 
@@ -452,12 +557,12 @@ describe("useDiscoveryTasks.maybeAutoStartNewRound（026 B078）", () => {
   it("reports a successful automatic new-round cleanup to the coordinator", async () => {
     const state = makeState();
     const deps = makeDeps({
-      fetchMergedLatestResult: vi.fn(async () => ({
+      fetchMergedLatestResult: vi.fn(async () => ({ kind: "ok" as const, value: ({
         merged: { ok: true, jobs: [] },
         newer: { platform: "boss" as const, data: { status: "succeeded" } },
         platformStatuses: { boss: "succeeded", zhilian: "succeeded" },
         platformResultStatuses: { boss: "done", zhilian: "done" },
-      })),
+      }) })),
     });
     const tasks = useDiscoveryTasks(state, deps);
 
@@ -472,11 +577,11 @@ describe("useDiscoveryTasks.maybeAutoStartNewRound（026 B078）", () => {
   ])("result_status=%s 不得自动归档或开新一轮", async (_label, platformResultStatuses) => {
     const state = makeState();
     const deps = makeDeps({
-      fetchMergedLatestResult: vi.fn(async () => ({
+      fetchMergedLatestResult: vi.fn(async () => ({ kind: "ok" as const, value: ({
         merged: { ok: true, jobs: [] },
         newer: { platform: "boss" as const, data: { status: "succeeded" } },
         platformResultStatuses,
-      })),
+      }) })),
     });
     const tasks = useDiscoveryTasks(state, deps);
 
@@ -489,11 +594,11 @@ describe("useDiscoveryTasks.maybeAutoStartNewRound（026 B078）", () => {
   it("T004e: 最新历史轮未完成 → 恢复现场，不重置", async () => {
     const state = makeState();
     const deps = makeDeps({
-      fetchMergedLatestResult: vi.fn(async () => ({
+      fetchMergedLatestResult: vi.fn(async () => ({ kind: "ok" as const, value: ({
         merged: { ok: true, jobs: [] },
         newer: { platform: "boss" as const, data: { status: "paused" } },
         platformStatuses: { boss: "paused", zhilian: "succeeded" },
-      })),
+      }) })),
     });
     const tasks = useDiscoveryTasks(state, deps);
 
@@ -506,14 +611,14 @@ describe("useDiscoveryTasks.maybeAutoStartNewRound（026 B078）", () => {
   it("043：已提醒过的未筛选轮不再自动接回（闸门）", async () => {
     const state = makeState();
     const deps = makeDeps({
-      fetchMergedLatestResult: vi.fn(async () => ({
+      fetchMergedLatestResult: vi.fn(async () => ({ kind: "ok" as const, value: ({
         merged: { ok: true, jobs: [] },
         newer: {
           platform: "boss" as const,
           data: { status: "scraped_only", notice_sent: true, source_run_id: "run-1" },
         },
         platformStatuses: { boss: "scraped_only", zhilian: "succeeded" },
-      })),
+      }) })),
     });
     const tasks = useDiscoveryTasks(state, deps);
 
@@ -538,14 +643,14 @@ describe("useDiscoveryTasks.maybeAutoStartNewRound（026 B078）", () => {
     const emit = vi.fn();
     const deps = makeDeps({
       emit,
-      fetchMergedLatestResult: vi.fn(async () => ({
+      fetchMergedLatestResult: vi.fn(async () => ({ kind: "ok" as const, value: ({
         merged: { ok: true, jobs: [] },
         newer: {
           platform: "boss" as const,
           data: { status: "scraped_only", notice_sent: false, source_run_id: "run-1" },
         },
         platformStatuses: { boss: "scraped_only", zhilian: "succeeded" },
-      })),
+      }) })),
     });
     const tasks = useDiscoveryTasks(state, deps);
 
@@ -563,11 +668,11 @@ describe("useDiscoveryTasks.maybeAutoStartNewRound（026 B078）", () => {
     async (status) => {
       const state = makeState();
       const deps = makeDeps({
-        fetchMergedLatestResult: vi.fn(async () => ({
+        fetchMergedLatestResult: vi.fn(async () => ({ kind: "ok" as const, value: ({
           merged: { ok: true, jobs: [] },
           newer: { platform: "zhilian" as const, data: { status } },
           platformStatuses: { zhilian: status },
-        })),
+        }) })),
       });
       const tasks = useDiscoveryTasks(state, deps);
 
@@ -583,12 +688,12 @@ describe("SC-012 interrupted / 刷新恢复（双平台与单平台同一口径�
   it("interrupted 最新轮不自动开新一轮，改为恢复现场", async () => {
     const state = makeState();
     const deps = makeDeps({
-      fetchMergedLatestResult: vi.fn(async () => ({
+      fetchMergedLatestResult: vi.fn(async () => ({ kind: "ok" as const, value: ({
         merged: { ok: true, jobs: [] },
         newer: { platform: "boss" as const, data: { status: "interrupted" } },
         platformStatuses: { boss: "interrupted", zhilian: "interrupted" },
         platformResultStatuses: { boss: "missing", zhilian: "missing" },
-      })),
+      }) })),
     });
     const tasks = useDiscoveryTasks(state, deps);
 
@@ -600,11 +705,11 @@ describe("SC-012 interrupted / 刷新恢复（双平台与单平台同一口径�
   it("刷新恢复：已有结果轮时 latest 结果原样接回，不被中断态改写", async () => {
     const state = makeState({ resultsPageSeen: ref(true), resultsBootstrapPending: ref(true) });
     const deps = makeDeps({
-      fetchMergedLatestResult: vi.fn(async () => ({
+      fetchMergedLatestResult: vi.fn(async () => ({ kind: "ok" as const, value: ({
         merged: { ok: true, jobs: [{ job_id: "kept" }], dropped: [] },
         newer: { platform: "boss" as const, data: { status: "interrupted", source_run_id: "kept-run" } },
         platformResultStatuses: { boss: "partial" },
-      })),
+      }) })),
       loadLatestResult: vi.fn(async () => {
         state.pipelineResult.value = { ok: true, jobs: [{ job_id: "kept" }], dropped: [] };
         state.resultLoaded.value = true;
@@ -724,7 +829,7 @@ describe("useDiscoveryTasks.pollTask（035 后台跑完历史冒泡）", () => {
       historyMode: computed(() => true),
       screenTaskId: ref("run-1"),
     });
-    const deps = makeDeps({ fetchMergedLatestResult: vi.fn(async () => null) });
+    const deps = makeDeps({ fetchMergedLatestResult: vi.fn(async () => ({ kind: "empty" } as const)) });
     const tasks = useDiscoveryTasks(state, deps);
     apiRequestMock.mockImplementation(async (url: string) => {
       if (url.startsWith("/api/task-state/")) {
@@ -743,7 +848,7 @@ describe("useDiscoveryTasks.pollTask（035 后台跑完历史冒泡）", () => {
 
   it("T014b: 非历史模式任务跑完 → 不冒泡、切到结果页", async () => {
     const state = makeState({ screenTaskId: ref("run-1") });
-    const deps = makeDeps({ fetchMergedLatestResult: vi.fn(async () => null) });
+    const deps = makeDeps({ fetchMergedLatestResult: vi.fn(async () => ({ kind: "empty" } as const)) });
     const tasks = useDiscoveryTasks(state, deps);
     apiRequestMock.mockImplementation(async (url: string) => {
       if (url.startsWith("/api/task-state/")) {
@@ -761,7 +866,7 @@ describe("useDiscoveryTasks.pollTask（035 后台跑完历史冒泡）", () => {
   it("人工停留期间 legacy 轮询完成不强制跳到结果页", async () => {
     const state = makeState({ screenTaskId: ref("run-manual-hold"), activeStep: ref("search") });
     state.setNavigationManualHold(true);
-    const deps = makeDeps({ fetchMergedLatestResult: vi.fn(async () => null) });
+    const deps = makeDeps({ fetchMergedLatestResult: vi.fn(async () => ({ kind: "empty" } as const)) });
     const tasks = useDiscoveryTasks(state, deps);
     apiRequestMock.mockResolvedValue({
       status: "completed",
@@ -777,7 +882,7 @@ describe("useDiscoveryTasks.pollTask（035 后台跑完历史冒泡）", () => {
 
   it("完成响应内联兜底时沿用外层任务平台", async () => {
     const state = makeState({ screenTaskId: ref("run-inline-zhilian") });
-    const deps = makeDeps({ fetchMergedLatestResult: vi.fn(async () => null) });
+    const deps = makeDeps({ fetchMergedLatestResult: vi.fn(async () => ({ kind: "empty" } as const)) });
     const tasks = useDiscoveryTasks(state, deps);
     apiRequestMock.mockResolvedValue({
       status: "completed",
@@ -1065,18 +1170,52 @@ describe("useDiscoveryTasks recrawl source identity", () => {
     apiRequestMock.mockReset();
   });
 
+  it("重抓按钮计数、弹窗分组人数与发起集合只含可重抓岗位且保留选平台副作用", async () => {
+    const jobs = [
+      { job_id: "ro-b", platform: "boss" as const, verdict: "uncertain", _result_run_id: "ro-b-run" },
+      { job_id: "ok-b", platform: "boss" as const, verdict: "uncertain", _result_run_id: "rb" },
+      { job_id: "ok-z", platform: "zhilian" as const, verdict: "uncertain", _result_run_id: "rz" },
+      { job_id: "ro-z", platform: "zhilian" as const, verdict: "uncertain", _result_run_id: "ro-z-run" },
+    ];
+    const state = makeState();
+    state.pipelineResult.value = { jobs, dropped: [] } as never;
+    state.resultRunIds.value = { boss: "rb", zhilian: "rz" };
+    state.currentRoundStatus.value = "screened";
+    const deps = makeDeps({ jobId: vi.fn((job) => String(job.job_id || "")) });
+    apiRequestMock.mockImplementation(async (url: string) => {
+      if (url === "/api/pipeline/recrawl") return { task_id: "rc-t1" };
+      return { status: "failed", integrity: { conclusion: "unverifiable" }, progress: {}, logs: [] };
+    });
+    const tasks = useDiscoveryTasks(state, deps);
+
+    expect(state.recrawlableUncertainCount.value).toBe(2);
+    expect(state.uncertainByPlatform.value).toEqual({ boss: 1, zhilian: 1 });
+    await tasks.recrawlUncertain();
+    expect(state.recrawlPlatformGuide.value).toEqual({ boss: 1, zhilian: 1 });
+    expect(apiRequestMock.mock.calls.some(([url]) => url === "/api/pipeline/recrawl")).toBe(false);
+
+    (deps.roundFlow.startRecrawl as ReturnType<typeof vi.fn>).mockClear();
+    tasks.chooseRecrawlPlatform("zhilian");
+    expect(state.resultPlatformFilter.value).toBe("zhilian");
+    expect(deps.roundFlow.startRecrawl).toHaveBeenCalledWith("zhilian");
+
+    apiRequestMock.mockClear();
+    await tasks.recrawlUncertain("boss");
+    const post = apiRequestMock.mock.calls.find(([url]) => url === "/api/pipeline/recrawl");
+    expect(post?.[1]?.json?.job_ids).toEqual(["ok-b"]);
+  });
+
   it("uses the uncertain job's own result run instead of a neighboring platform run", async () => {
     const state = makeState({
       resultPlatformFilter: ref("boss"),
-      resultRunIds: ref({ boss: "boss-run", zhilian: "zhilian-run" }),
       pipelineResultRunId: ref("global-run"),
-      groups: computed(() => ({
-        matched: [], uncertain: [
-          { platform: "boss", job_id: "boss-job", verdict: "uncertain", _result_run_id: "boss-run" },
-        ], unmatched: [], dropped: [],
-      })),
-      uncertainByPlatform: computed(() => ({ boss: 1, zhilian: 0 })),
     });
+    // 共享 isRecrawlableJob 读取 state 内部真实 ref，夹具直接写内部 ref 而非替换返回对象属性。
+    state.resultRunIds.value = { boss: "boss-run", zhilian: "zhilian-run" };
+    state.pipelineResult.value = {
+      jobs: [{ platform: "boss", job_id: "boss-job", verdict: "uncertain", _result_run_id: "boss-run" }],
+      dropped: [],
+    } as never;
     const deps = makeDeps({ jobId: vi.fn((job) => String(job.job_id || "")) });
     const tasks = useDiscoveryTasks(state, deps);
     apiRequestMock.mockResolvedValue({ task_id: "recrawl-own-source" });
@@ -1094,6 +1233,52 @@ describe("useDiscoveryTasks recrawl source identity", () => {
 describe("useDiscoveryTasks.pollRecrawl（033 V2 完整性优先）", () => {
   beforeEach(() => {
     apiRequestMock.mockReset();
+  });
+
+  it("重抓完成保留当前页签（preservePresentation: true）", async () => {
+    const state = makeState();
+    state.activeCategory.value = "unmatched";
+    const merged = { ok: true, jobs: [{ job_id: "m1", platform: "boss", verdict: "not_match" }], dropped: [] };
+    const deps = makeDeps({
+      fetchMergedLatestResult: vi.fn(async () => ({ kind: "ok" as const, value: ({
+        merged, newer: { platform: "boss", data: { result: merged } },
+      } as never) })),
+      setPipelineResult: vi.fn((result, opts?: { preservePresentation?: boolean }) => {
+        state.pipelineResult.value = result;
+        if (!opts?.preservePresentation) state.activeCategory.value = "matched";
+      }),
+    });
+    apiRequestMock.mockResolvedValueOnce({
+      status: "completed", progress: { message: "重抓完成" }, logs: [], result: { updates: {} },
+    });
+
+    await useDiscoveryTasks(state, deps).pollRecrawl("rc-keep-tab");
+
+    expect(deps.setPipelineResult).toHaveBeenCalledWith(merged, { preservePresentation: true });
+    expect(state.activeCategory.value).toBe("unmatched");
+  });
+
+  it("历史模式重抓完成原地重载历史轮详情、不退出历史也不跳页签", async () => {
+    const state = makeState();
+    state.historyRound.value = { runId: "hist-rc-1", platform: "boss", status: "done", jobCount: 3, integrity: null };
+    state.activeCategory.value = "unmatched";
+    const openHistoryRound = vi.fn(async (runId: string) => {
+      if (state.historyRound.value?.runId === runId) {
+        state.historyRound.value = { ...state.historyRound.value, status: "partial" };
+      }
+    });
+    const deps = makeDeps({ openHistoryRound } as Partial<TasksNeeds>);
+    apiRequestMock.mockResolvedValueOnce({
+      status: "completed", progress: { message: "重抓完成" }, logs: [], result: { updates: {} },
+    });
+
+    await useDiscoveryTasks(state, deps).pollRecrawl("rc-history-refresh");
+
+    expect(openHistoryRound).toHaveBeenCalledWith("hist-rc-1");
+    expect(state.historyMode.value).toBe(true);
+    expect(state.historyRound.value?.status).toBe("partial");
+    expect(state.activeCategory.value).toBe("unmatched");
+    expect(deps.setPipelineResult).not.toHaveBeenCalled();
   });
 
   it("终态 status=completed 但 integrity=unverifiable → 不自动进入结果页", async () => {

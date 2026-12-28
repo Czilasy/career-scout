@@ -73,6 +73,20 @@ class ScrapeOnlyStoreTests(unittest.TestCase):
         self.assertTrue(all(row["is_dropped"] == 0 for row in rows))
         self.assertEqual(pending, 0)
 
+    def test_scraped_only_created_at_uses_real_scrape_started_at(self):
+        from webui.store_helpers import _to_iso_timestamp
+        started = "2026-10-01T08:00:00+08:00"
+        finished = "2026-10-01T08:05:00+08:00"
+        run_id = self.store.save_scraped_only_snapshot(
+            {"ok": True, "jobs": _scrape_jobs(1), "dropped": [], "total_scraped": 1},
+            {"platform": "boss"}, scrape_task_id="scrape-time-1", platform="boss",
+            started_at=started, finished_at=finished,
+        )
+        run = self.store.get_screening_run(run_id)
+        self.assertEqual(run["created_at"], _to_iso_timestamp(started))
+        self.assertEqual(run["created_at"], run["started_at"])
+        self.assertEqual(run["finished_at"], _to_iso_timestamp(finished))
+
     # -- 来源查询 --------------------------------------------------------
 
     def test_latest_scraped_only_for_source_finds_round(self):

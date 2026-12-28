@@ -1,5 +1,5 @@
 import { computed, getCurrentInstance, onBeforeUnmount, onMounted, reactive, ref, type Ref } from "vue";
-import type { ConditionSnapshotV2, FrozenSearchScope, LocationCondition, Platform, PlatformFilterSchema, PlatformFilterValues, UnifiedFilterValues } from "../types";
+import type { ConditionSnapshotV2, FrozenSearchScope, IntegritySnapshot, LocationCondition, Platform, PlatformFilterSchema, PlatformFilterValues, UnifiedFilterValues } from "../types";
 import { apiRequest, errorMessage } from "../api";
 import {
   crossPlatformDedupeEnabled,
@@ -56,6 +56,8 @@ export interface FlowResultsProjection {
   profile_id?: string;
   selection?: ParallelSelection;
   status?: string;
+  result_status?: string;
+  integrity?: IntegritySnapshot | null;
   tracks?: FlowResultProjectionTrack[];
   jobs?: Array<Record<string, unknown>>;
   screened_count?: number;
@@ -1097,7 +1099,7 @@ interface ParallelFlowRecoveryDeps {
   loadAdvancedSettings: () => unknown;
   loadFilterLabels: () => unknown;
   loadCityCatalog: () => unknown;
-  restoreRunningTask: () => Promise<unknown>;
+  restoreRunningTask: (opts?: { flowRestore?: boolean }) => Promise<unknown>;
   restoreSaved02State: (options?: { preserveResult?: boolean }) => unknown;
   maybeAutoStartNewRound: () => unknown;
   /**
@@ -1157,7 +1159,7 @@ export function registerDiscoveryParallelRecovery(deps: ParallelFlowRecoveryDeps
         // responses never enter this branch.  Automatic new-round recovery is
         // kept stricter below and requires Flow=null.
         if ((status === "empty" || status === "flow") && isCurrentRecovery()) {
-          await deps.restoreRunningTask();
+          await deps.restoreRunningTask(status === "flow" ? { flowRestore: true } : undefined);
           if (!isCurrentRecovery()) return;
         }
       } finally {

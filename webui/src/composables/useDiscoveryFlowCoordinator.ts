@@ -67,7 +67,7 @@ export interface DiscoveryFlowCoordinatorOptions {
   sceneStore: SceneStore;
   profileId: () => string;
   emitIslandNotice: (payload: { id: string; title: string; detail?: string; target?: "results" | "task" }) => void;
-  notify: (message: string, tone?: Notice["tone"]) => void;
+  notify: (message: string, tone?: Notice["tone"], meta?: Partial<Notice>) => void;
   requestDraftPlatform: (platform: Exclude<ParallelSelection, "all">) => unknown;
   openOneClick: () => unknown;
   resetWorkflow: () => Promise<boolean>;
@@ -78,7 +78,7 @@ export interface DiscoveryFlowCoordinatorOptions {
   loadAdvancedSettings: () => unknown;
   loadFilterLabels: () => unknown;
   loadCityCatalog: () => unknown;
-  restoreRunningTask: () => Promise<unknown>;
+  restoreRunningTask: (opts?: { flowRestore?: boolean }) => Promise<unknown>;
 }
 
 /**
@@ -318,6 +318,24 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
   // （hasLiveWorker：轨道排队中/运行中）是两件事，必须各自投影：前者锁范围、定落点，
   // 后者才决定 04 能否接回本轮结果、迟到响应能否覆盖实时现场。
   watch(flow.hasLiveWorker, (live) => state.setFlowLiveWorker(live), { immediate: true });
+  watch([() => flow.flow.value?.id, () => flowPresentation.flowTracks.value], ([flowId, items]) => {
+    if (!flowId) { state.setFlowIslandTracks([]); return; }
+    state.setFlowIslandTracks(items.map((track) => {
+      const rec = track as Record<string, unknown>;
+      const item = [...flowPresentation.screenItems.value, ...flowPresentation.scrapeItems.value].find((it) => it.trackId === track.id);
+      const snap = (rec.snapshot || item?.snapshot || {}) as Record<string, unknown>;
+      const progress = (rec.progress || snap.progress || {}) as Record<string, unknown>;
+      const num = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
+      return {
+        status: String(track.status || ""),
+        stage: String(rec.stage || rec.current_stage || progress.stage || ""),
+        hasScreenRun: Boolean(String(rec.screen_run_id || snap.screen_run_id || "")),
+        done: num(progress.done) ?? num(progress.current) ?? 0,
+        total: num(progress.total),
+        message: String(rec.message || rec.reason || rec.error || ""),
+      };
+    }));
+  }, { deep: true, immediate: true });
   // SPEC 046 FR-015：「能不能开新一轮」是第三个问题，成员与上面两份都不同（排队/运行/
   // 暂停锁、已中断放行），整棵树只有 useDiscoveryParallelFlow 那一份清单回答它。树干的
   // pipelineBusy 与 02 主启动按钮读这一份投影，不再由「本轮未结束」代答——那会让服务
@@ -684,6 +702,7 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
       if (flow.stale.value || !flow.canStartNewRound.value) return;
       const started = await flow.start("all", undefined, { snapshot: conditionSnapshot.value });
       if (!isCurrent(requestIntent) || !started) return;
+      state.clearPipelineResult();
       setThemePlatform("all");
       state.oneClickOpen.value = false;
     } catch (error) {
@@ -775,7 +794,7 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
       // the existing progress panel. Error/stale recovery never continues
       // legacy work; only the empty branch below may start a new round.
       if ((status === "empty" || status === "flow") && isCurrent(profileRestoreIntent)) {
-        await options.restoreRunningTask();
+        await options.restoreRunningTask(status === "flow" ? { flowRestore: true } : undefined);
         if (!isCurrent(profileRestoreIntent)) return;
       }
     }).finally(() => {

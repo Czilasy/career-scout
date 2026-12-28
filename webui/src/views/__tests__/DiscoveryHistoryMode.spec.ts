@@ -141,6 +141,78 @@ describe("DiscoveryView history mode", () => {
     vi.unstubAllGlobals();
   });
 
+  it("049 修复19: 进入历史轮与回到最新都重置不感兴趣本地键，跨轮同 jobId 不串按钮状态", async () => {
+    const profileId = "profile-rej-history-iso";
+    const currentJob = { job_id: "hj-1", platform_job_id: "shared-hj", platform: "boss", verdict: "match", title: "当前岗位" };
+    seedCurrentCompletedRound({
+      profileId, platform: "boss", jobs: [currentJob], selectedJobKey: "boss:shared-hj",
+    });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/advanced-settings")) {
+        return response({
+          ok: true, selection: "balanced", settings, last_custom: null,
+          mode_version: null, manual_ranges: {}, config_schema_version: 1,
+        });
+      }
+      if (url.includes("/api/filter-labels")) return response({ ok: true, platform: "boss", schema_version: 1, enabled_for_new_tasks: true, fields: [] });
+      if (url.includes("/api/options")) return response({ ok: true, platform: "boss", city_mapping_version: 1, cities: [] });
+      if (url.includes("/api/latest-running-task")) return response({ ok: true, has_task: false });
+      if (url.includes("/api/latest-pipeline-result")) {
+        return response({
+          ok: true, has_result: true, source_run_id: "boss-current-run", platform: "boss",
+          status: "succeeded", result_status: "done", started_at: 1000, finished_at: 2000,
+          result: { jobs: [{ ...currentJob }], dropped: [], total_kept: 1, total_dropped: 0, total_scraped: 1, total_matched: 1 },
+        });
+      }
+      if (url.includes("/api/result-history?")) return response(historyItems("boss", "hist-b1"));
+      if (url.includes("/api/result-history/hist-b1")) {
+        return response({
+          ok: true, has_result: true, source_run_id: "hist-b1", platform: "boss", status: "done",
+          result: {
+            jobs: [{ job_id: "hj-1", platform_job_id: "shared-hj", platform: "boss", verdict: "match", title: "历史岗位" }],
+            total_kept: 1, total_dropped: 0, total_scraped: 1, total_matched: 1,
+          },
+        });
+      }
+      if (url.includes("/api/pipeline/jobs/reject")) return response({ reject_state: "rejected" });
+      return response({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const wrapper = mount(DiscoveryView, { props: { profileId } });
+    try {
+      await flushPromises();
+      expect(wrapper.get('[data-testid="job-detail"]').text()).toContain("当前岗位");
+      const dangerBtn = () => wrapper.get(".job-detail-actions .button.danger");
+      await dangerBtn().trigger("click");
+      await flushPromises();
+      expect(dangerBtn().text()).toContain("撤销不感兴趣");
+
+      (wrapper.vm as unknown as { openHistoryDrawer(): void }).openHistoryDrawer();
+      await flushPromises();
+      await wrapper.get('[data-testid="history-platform-tab-boss"]').trigger("click");
+      await wrapper.get('[data-testid="history-round-row"]').trigger("click");
+      await flushPromises();
+
+      expect(wrapper.find('[data-testid="history-round-marker"]').exists()).toBe(true);
+      expect(wrapper.get('[data-testid="job-detail"]').text()).toContain("历史岗位");
+      expect(dangerBtn().text()).not.toContain("撤销不感兴趣");
+
+      await dangerBtn().trigger("click");
+      await flushPromises();
+      expect(dangerBtn().text()).toContain("撤销不感兴趣");
+
+      await wrapper.get('[data-testid="back-to-latest"]').trigger("click");
+      await flushPromises();
+      expect(wrapper.find('[data-testid="history-round-marker"]').exists()).toBe(false);
+      expect(dangerBtn().text()).not.toContain("撤销不感兴趣");
+    } finally {
+      wrapper.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
   // ---------- Spec041 返工（真实验收失败项二）：历史往返 + 灵动岛落点 ----------
 
   /** 造当前轮"已完成结果页"现场（平台固定），历史轮另由 mock 提供。 */

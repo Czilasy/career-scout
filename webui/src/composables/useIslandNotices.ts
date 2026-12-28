@@ -33,6 +33,8 @@
 // ---------------------------------------------------------------------------
 import { computed, ref, watch, type ComputedRef, type Ref } from "vue";
 import { pausedFamilyNoticeTitle, type CapsuleStatusPayload, type DynamicIslandState } from "./useDiscoveryState";
+import type { NoticeTarget } from "../types";
+import { buildIslandNotice, islandSummaryCopy, type IslandNoticeDraft } from "../discovery";
 
 export type IslandNoticeKind = "completed" | "error" | "paused" | "interrupt" | "notice";
 
@@ -59,11 +61,13 @@ export interface IslandNotice {
 
 /** 通知行 navigate 目标：三个胶囊导航目标 + "reminders"（App 层拦截开提醒抽屉，
  *  requestCapsuleNavigation 不认识它——useDiscoveryState 禁改，分流在 App 做）。 */
-export type IslandNoticeTarget = "task" | "results" | "attention" | "reminders";
+export type IslandNoticeTarget = NoticeTarget;
 
 export interface IslandNoticesApi {
   notices: Ref<IslandNotice[]>;
   unreadCount: ComputedRef<number>;
+  currentRoundToken: ComputedRef<string>;
+  createNotice(draft: IslandNoticeDraft): IslandNotice;
   markAllRead(): void;
   markRead(id: string): void;
   markReadBatch(ids: readonly string[]): void;
@@ -88,11 +92,10 @@ function attentionRow(attention: AttentionContent): { kind: IslandNoticeKind; ti
   return { kind: "paused", title: pausedFamilyNoticeTitle(attention.pausedFact ?? "paused") };
 }
 
-/** 跑完通知的 detail：与结果页同源（scraped→待筛选 N；judged→匹配 M · 待确认 P）。 */
-function completedDetail(state: Extract<DynamicIslandState, { state: "completed" }>, phase: CapsuleStatusPayload["phase"] | undefined): { detail: string } {
-  if (phase === "scraped") return { detail: `待筛选 ${state.results.matched}` };
+/** 跑完通知的 detail：与胶囊共用 islandSummaryCopy（降级/scraped 结论优先，正常完成字面不变）。 */
+function completedDetail(state: Extract<DynamicIslandState, { state: "completed" }>, phase: CapsuleStatusPayload["phase"] | undefined, integrity: CapsuleStatusPayload["integrity"] = null): { detail: string } {
   const { matched, pending } = state.results;
-  return { detail: pending > 0 ? `匹配 ${matched} · 待确认 ${pending}` : `匹配 ${matched}` };
+  return { detail: islandSummaryCopy({ phase, matched, pending, integrity }).text };
 }
 
 function makeId(kind: IslandNoticeKind, seq: number): string {
@@ -107,10 +110,16 @@ export function createIslandNotices(
   const unreadCount = computed(() => notices.value.filter((n) => !n.read).length);
   let seq = 0;
   let prev: DynamicIslandState | null = null;
+  let lastStateName: string | undefined;
+  const activeAttentionKinds = new Set<string>();
 
   /** 当前轮次身份：没有接线（或未换发身份）时是空串——空串的行不参与撤销。 */
   function currentRound(): string {
     return String(roundId?.value ?? "");
+  }
+
+  function createNotice(draft: IslandNoticeDraft): IslandNotice {
+    return buildIslandNotice(draft, { round: currentRound() });
   }
 
   /** 046 D-06：撤销上一轮留下的告警族行（中断 / attention 派生行）。
@@ -125,14 +134,14 @@ export function createIslandNotices(
     if (kept.length !== notices.value.length) notices.value = kept;
   }
 
-  function upsert(next: IslandNotice): void {
+  function upsert(next: IslandNotice, forceUnread = false): void {
     revokePreviousRounds();
     const list = notices.value.slice();
     const idx = list.findIndex((n) => n.kind === next.kind);
     if (idx >= 0) {
       const cur = list[idx];
       // 内容没变：忽略（防 SSE 重连等重复事件把已读通知复活成未读）。
-      if (cur.title === next.title && cur.detail === next.detail) return;
+      if (!forceUnread && cur.title === next.title && cur.detail === next.detail) return;
       // 内容更新：视为新通知（未读），同 kind 只保留最新一条。
       list[idx] = next;
     } else {
@@ -146,7 +155,7 @@ export function createIslandNotices(
     notices.value = [];
   }
 
-  function processTransition(next: DynamicIslandState, phase: CapsuleStatusPayload["phase"] | undefined, scope: CapsuleStatusPayload["scope"] | undefined): void {
+  function processTransition(next: DynamicIslandState, phase: CapsuleStatusPayload["phase"] | undefined, scope: CapsuleStatusPayload["scope"] | undefined, historyMode = false, clearIdle = false, integrity: CapsuleStatusPayload["integrity"] = null): void {
     // scope="history"（浏览/切换历史轮）：只是展示，不是完成事件。
     // 必须在 prev==null 分支之前返回且不推进 prev——否则首帧停在历史轮会把
     // prev 污染成 history-completed，回到 live completed（无 running 过渡）时
@@ -154,15 +163,16 @@ export function createIslandNotices(
     // 已知边界（复审三 N4）：浏览历史期间 live 任务恰好跑完会被此分支"遮蔽"，
     // 通知顺延到"回到最新"触发 live completed 时补发；若用户在顺延补发前立刻
     // 开新一轮（running 清池）会错过该通知——属延迟+竞态，暂不处理（低频）。
-    if (scope === "history") {
+    if (scope === "history" || historyMode) {
       return;
     }
+    if (next.state !== "attention") activeAttentionKinds.clear();
     // 037：running 态不再 clearAll（live state 由 useIslandCarousel 直接读
     // roundStatus 派生，useIslandNotices 只管终态历史 + interrupt 沉入）。
     // idle 态仍清空（无主流程，旧轮终态通知归零）。
     if (next.state === "idle") {
       prev = next;
-      clearAll();
+      if (clearIdle) clearAll();
       return;
     }
     if (next.state === "running") {
@@ -176,32 +186,28 @@ export function createIslandNotices(
       return;
     }
     if (next.state === "completed") {
-      const { detail } = completedDetail(next, phase);
-      upsert({
+      const { detail } = completedDetail(next, phase, integrity);
+      upsert(createNotice({
         id: makeId("completed", ++seq),
         kind: "completed",
         title: "本轮任务已完成",
         detail,
         target: "results",
-        at: Date.now(),
-        round: currentRound(),
-        // read:true（P2-1 裁决）：完成信号已由 pill completed live state 展示，
-        // panel 行只是历史；不产生未读，完成后点 pill 直达结果页（FR-008）。
-        read: true,
-      });
+        read: true, // P2-1 裁决：完成已由 pill 展示，panel 行不计未读
+      }));
     } else if (next.state === "attention") {
       const row = attentionRow(next.attention);
       if (row) {
-        upsert({
+        const forceUnread = !activeAttentionKinds.has(row.kind);
+        activeAttentionKinds.add(row.kind);
+        upsert(createNotice({
           id: makeId(row.kind, ++seq),
           kind: row.kind,
           title: row.title,
           detail: next.attention.message,
           target: "attention",
-          at: Date.now(),
-          round: currentRound(),
           read: false,
-        });
+        }), forceUnread);
       }
     }
     prev = next;
@@ -211,14 +217,17 @@ export function createIslandNotices(
   // flush:sync —— 跃迁驱动模型必须逐个状态处理：同一 tick 内 running→completed→idle
   // 若被 pre 批处理合并，会漏掉 completed 通知（且派生只动自身 ref，无重入风险）。
   watch(
-    () => roundStatus.value?.capsule ?? null,
-    (capsule) => {
+    () => [roundStatus.value?.capsule ?? null, Boolean(roundStatus.value?.historyMode)] as const,
+    ([capsule, historyMode]) => {
       if (!capsule) {
+        lastStateName = undefined;
         prev = null;
         clearAll();
         return;
       }
-      processTransition(capsule, roundStatus.value?.phase, roundStatus.value?.scope);
+      const prevName = lastStateName;
+      lastStateName = capsule.state;
+      processTransition(capsule, roundStatus.value?.phase, roundStatus.value?.scope, historyMode, prevName !== undefined && prevName !== 'idle' && capsule.state === 'idle', roundStatus.value?.integrity);
     },
     { immediate: true, flush: "sync" },
   );
@@ -260,22 +269,18 @@ export function createIslandNotices(
    *  多条打断连沉时 upsert 会互相吞掉，panel 只剩 1 条）。 */
   function sinkInterrupt(notice: Omit<IslandNotice, "at" | "read">): void {
     revokePreviousRounds();
-    notices.value = [
-      ...notices.value,
-      { ...notice, at: Date.now(), read: false, round: currentRound() },
-    ];
+    notices.value = [...notices.value, createNotice({ ...notice, at: undefined, read: false })];
   }
 
   /** 043：显式推入一条"一次性提醒"（append；kind 固定 "notice"，未读）。 */
   function pushNotice(notice: Omit<IslandNotice, "at" | "read" | "kind">): void {
     revokePreviousRounds();
-    notices.value = [
-      ...notices.value,
-      { ...notice, kind: "notice", at: Date.now(), read: false, round: currentRound() },
-    ];
+    notices.value = [...notices.value, createNotice({ ...notice, kind: "notice", at: undefined, read: false })];
   }
 
   function reset(): void {
+    lastStateName = undefined;
+    activeAttentionKinds.clear();
     prev = null;
     clearAll();
     // profile 切换由 App 调用 reset；先清掉旧胶囊源状态，避免新 profile
@@ -283,5 +288,5 @@ export function createIslandNotices(
     if (roundStatus.value !== null) roundStatus.value = null;
   }
 
-  return { notices, unreadCount, markAllRead, markRead, markReadBatch, sinkInterrupt, pushNotice, reset };
+  return { notices, unreadCount, currentRoundToken: computed(currentRound), createNotice, markAllRead, markRead, markReadBatch, sinkInterrupt, pushNotice, reset };
 }

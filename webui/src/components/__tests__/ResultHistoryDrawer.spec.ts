@@ -508,6 +508,26 @@ describe("ResultHistoryDrawer", () => {
     expect(times[1].text()).toContain("2026-08-02 09:00");
   });
 
+  it("轨道行与流程卡按结果轮状态投影而非轨道执行 status", async () => {
+    const wrapper = await mountDrawer({
+      items: [
+        item({ run_id: "res-b", platform: "boss", status: "partial", jobCount: 3 } as never),
+        item({ run_id: "res-z", platform: "zhilian", status: "done", jobCount: 3 } as never),
+      ],
+      flowItems: [{
+        flow_id: "flow-label-proj", profile_id: "profile", selection: "all", status: "done",
+        created_at: "2026-10-04", updated_at: "2026-10-04", legacy: false, screened_count: 2,
+        tracks: [
+          { id: "tb", platform: "boss", status: "done", result_status: "partial", result_run_id: "res-b", jobs: [{ job_id: "b1" }], screened_count: 1 },
+          { id: "tz", platform: "zhilian", status: "done", result_status: "done", result_run_id: "res-z", jobs: [{ job_id: "z1" }], screened_count: 1 },
+        ],
+      } as FlowHistoryItem],
+    });
+    const trackStatuses = wrapper.findAll('[data-testid="history-flow-track-status"]').map((el) => el.text());
+    expect(trackStatuses).toEqual(["部分结果", "完成"]);
+    expect(wrapper.get(".history-flow-head .history-round-status").text()).toBe("部分结果");
+  });
+
   it("renders only the three allowed status labels", async () => {
     // 017-US3: 标签只有 完成 / 部分结果 / 已抓取，未筛选 三种
     const wrapper = await mountDrawer({

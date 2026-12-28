@@ -418,6 +418,44 @@ def _target_run_ids(track: Mapping) -> list[str]:
     return ids
 
 
+def track_underlying_task_status(ctx, track: Mapping) -> str:
+    """Bound task's latest status (memory worker first, durable run row fallback).
+
+    用于 resume 幂等短路前核对底层真实任务：Track.status 可能因部分写入失败
+    停在 running，而底层任务实际已 paused。查不到状态时返回空串由调用方保守处理。
+    """
+    run_ids = _target_run_ids(track)
+    if not run_ids:
+        return ""
+    task_id = run_ids[0]
+    tasks = getattr(ctx, "tasks", None)
+    lock = getattr(ctx, "lock", None)
+    task = None
+    if isinstance(tasks, Mapping):
+        try:
+            if lock is None:
+                task = tasks.get(task_id)
+            else:
+                with lock:
+                    task = tasks.get(task_id)
+        except Exception:
+            task = tasks.get(task_id)
+    status = str((task or {}).get("status") or "").strip().lower()
+    if status:
+        return status
+    store = getattr(ctx, "store", None)
+    for getter_name in ("get_screening_run", "get_search_run"):
+        getter = getattr(store, getter_name, None)
+        if callable(getter):
+            try:
+                row = getter(task_id)
+            except Exception:
+                row = None
+            if isinstance(row, Mapping) and row.get("status"):
+                return str(row.get("status")).strip().lower()
+    return ""
+
+
 def persist_task_cancelled(
     ctx,
     task_id: str,
@@ -523,7 +561,12 @@ def operate_bound_task(ctx, action: str, platform: str, flow: Mapping, track: Ma
     if current_track_status == target_track_status:
         # Repeating the exact durable state is safe and does not touch a
         # process-local worker that may already have been torn down.
-        return True
+        # Exception: resume with Track=running but underlying worker paused
+        # must still fall through to the real continuation.
+        if action != "resume":
+            return True
+        if track_underlying_task_status(ctx, track) in {"", "queued", "running"}:
+            return True
     if current_track_status in {
         "done", "succeeded", "failed", "stopped", "cancelled",
     }:

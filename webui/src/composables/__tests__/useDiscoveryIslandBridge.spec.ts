@@ -30,6 +30,19 @@ describe("useDiscoveryIslandBridge", () => {
     scope = null;
   });
 
+  it("无去向 none 在桥接层显式短路，不改步骤不锁推进", async () => {
+    const state = useDiscoveryState({ profileId: "bridge-none" }, () => {});
+    state.workflowStateRestored.value = true;
+    state.activeStep.value = "results";
+    bridge(state);
+
+    requestCapsuleNavigation("none" as Parameters<typeof requestCapsuleNavigation>[0]);
+    await flush();
+
+    expect(state.activeStep.value).toBe("results");
+    expect(state.navigationManualHold.value).toBe(false);
+  });
+
   it("灵动岛按真实进度落点，且不清当前轮现场（硬红线）", async () => {
     const profileId = `island-bridge-${Date.now()}-${Math.random()}`;
     const state = useDiscoveryState({ profileId }, () => {});

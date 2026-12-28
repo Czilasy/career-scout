@@ -111,11 +111,24 @@ def ensure_chrome_ready(cdp_port: int | None = None, *,
                 for info in load_browser_accounts().values()
                 if str(info.get("profile_dir") or "").strip()
             )
-        port_profiles = [
-            boss.normalize_profile_path(path)
-            for path in boss.chrome_user_data_dirs_for_cdp_port(port)
-            if path
-        ]
+        def _port_profiles():
+            return [
+                boss.normalize_profile_path(path)
+                for path in boss.chrome_user_data_dirs_for_cdp_port(port)
+                if path
+            ]
+
+        port_profiles = _port_profiles()
+        if not port_profiles and not boss.iter_chrome_process_commands():
+            # PowerShell/CIM 枚举超时返回空列表时连在线 Chrome 进程本身都查不到，
+            # 不能据此断言「被非 scraper 账号占用」再强杀；重试一次仍空则直接复用在线 CDP。
+            time.sleep(0.3)
+            port_profiles = _port_profiles()
+            if not port_profiles and not boss.iter_chrome_process_commands():
+                _logger.warning(
+                    "CDP 端口 %s 在线但进程枚举为空，跳过占用误判并复用现有 CDP", port,
+                )
+                return True, ""
         if not any(profile in known_profiles for profile in port_profiles):
             return False, "CDP 端口被非 scraper 账号的 Chrome 占用，为避免误关未自动切换"
         try:

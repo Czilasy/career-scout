@@ -30,7 +30,7 @@ import type {
 import { deriveTarget, type NavInput } from "../composables/useIslandNavigation";
 import type { CapsuleTarget as SharedCapsuleTarget, IntegrityConclusion } from "../types";
 import { useIslandValueTransition } from "../composables/useIslandValueTransition";
-import { platformLabel as platformDisplayName } from "../discovery";
+import { islandSummaryCopy, platformLabel as platformDisplayName } from "../discovery";
 import IslandNoticePanel from "./IslandNoticePanel.vue";
 
 // 对外保留旧的两种通知目标作为兼容适配；真正的落点仍由新目标派生，
@@ -41,6 +41,7 @@ const props = defineProps<{
   status: CapsuleStatusPayload | null;
   notices: IslandNotice[];
   carousel: IslandCarouselApi;
+  currentRoundToken?: string;
 }>();
 
 const emit = defineEmits<{
@@ -68,14 +69,7 @@ const capsule = computed<DynamicIslandState>(
 const integrityConclusion = computed<IntegrityConclusion | "">(
   () => props.status?.integrity?.conclusion || "",
 );
-const integrityLabel = computed(() => {
-  if (integrityConclusion.value === "partial") return "部分完成";
-  if (integrityConclusion.value === "unverifiable") return "无法确认";
-  if (integrityConclusion.value === "failed") return "执行失败";
-  if (integrityConclusion.value === "interrupted") return "任务已中断";
-  if (integrityConclusion.value === "empty") return "没有找到岗位";
-  return "";
-});
+
 
 const mainLaneState = props.carousel.mainLaneState;
 const activeLaneIndex = props.carousel.activeLaneIndex;
@@ -125,16 +119,13 @@ const runningLabel = computed(() => {
     : `${prefix} ${done}/${liveTotal.value}`;
 });
 
-const completedSummary = computed(() => {
-  if (livePhase.value !== "completed") return "";
-  if (integrityLabel.value && integrityConclusion.value !== "succeeded") {
-    return integrityLabel.value;
-  }
-  if (isScrapedPhase.value) return `待筛选 ${liveCounts.value?.matched ?? 0}`;
-  const matched = liveCounts.value?.matched ?? 0;
-  const pending = liveCounts.value?.pending ?? 0;
-  return pending > 0 ? `匹配 ${matched} · 待确认 ${pending}` : `匹配 ${matched}`;
-});
+const summaryCopy = computed(() => islandSummaryCopy({
+  phase: props.status?.phase,
+  matched: liveCounts.value?.matched ?? 0,
+  pending: liveCounts.value?.pending ?? 0,
+  integrity: props.status?.integrity ?? null,
+}));
+const completedSummary = computed(() => livePhase.value === "completed" ? summaryCopy.value.text : "");
 
 const attentionMessage = computed(() =>
   capsule.value.state === "attention" ? capsule.value.attention.message : "",
@@ -144,10 +135,8 @@ const stateTarget = computed<SharedCapsuleTarget>(() => {
   return deriveTarget(navigationInput.value);
 });
 
-// 037：总未读 = panel 未读（终态通知 + 已沉入的打断） + carousel 队列（未沉入的打断）
-const unread = computed(() =>
-  props.notices.filter((n) => !n.read).length + badgeCount.value,
-);
+// 049 FR-011：界面角标恒等于面板未读数（与 unreadCount 同源），未沉入打断不计入。
+const unread = computed(() => props.notices.filter((n) => !n.read).length);
 
 const reduced = useReducedMotion();
 const animOn = computed(() => !reduced.value);
@@ -213,7 +202,7 @@ function remeasureWidth() {
   const widest = Math.max(
     ...[...track.children].map((child) => laneNaturalWidth(child as HTMLElement)),
   );
-  const extra = unread.value > 0 ? BADGE_W : 0;
+  const extra = (unread.value > 0 || badgeCount.value > 0) ? BADGE_W : 0;
   const target =
     widest + ISLAND_EFFECT_BLEED * 2 + PILL_PAD_X + PILL_BORDER_W + extra;
   pillWidth.value = Math.min(Math.max(target, PILL_MIN_W), window.innerWidth - 32);
@@ -247,7 +236,7 @@ const contentKey = computed(() => {
   }
 });
 
-watch([contentKey, unread], async () => {
+watch([contentKey, unread, badgeCount], async () => {
   await nextTick();
   remeasureWidth();
 }, { flush: "post" });
@@ -404,9 +393,8 @@ function legacyCompatibleTarget(target: SharedCapsuleTarget): SharedCapsuleTarge
 }
 
 function onRowClick(notice: IslandNotice) {
-  const target = notice.target === "task" || notice.target === "attention"
-    ? notice.target
-    : legacyCompatibleTarget(notice.target as SharedCapsuleTarget);
+  if (notice.target === "none") { requestClose(); return; }
+  const target = notice.target === "task" || notice.target === "attention" ? notice.target : legacyCompatibleTarget(notice.target as SharedCapsuleTarget);
   emit("navigate", target);
   requestClose();
 }
@@ -584,18 +572,18 @@ function setTrackRef(el: unknown): void {
               as="span"
               class="island-completed-content"
             >
-              <span v-if="isScrapedPhase" class="island-value" data-testid="island-completed-value">{{ `待筛选 ${liveCounts?.matched ?? 0}` }}</span>
+              <span v-if="isScrapedPhase" class="island-value" data-testid="island-completed-value">{{ completedSummary }}</span>
               <span v-else class="island-chips">
                 <span
                   class="island-chip"
                   :class="integrityConclusion && integrityConclusion !== 'succeeded' ? 'c-amber' : 'c-green'"
                   data-testid="island-completed-value"
-                >{{ completedSummary || `匹配 ${liveCounts?.matched ?? 0}` }}</span>
+                >{{ summaryCopy.greenText }}</span>
                 <span
-                  v-if="!integrityConclusion && (liveCounts?.pending ?? 0) > 0"
+                  v-if="summaryCopy.showAmber"
                   class="island-chip c-amber island-pending-dot"
                   data-testid="island-pending-chip"
-                >待确认 {{ liveCounts?.pending }}</span>
+                >{{ summaryCopy.amberText }}</span>
               </span>
             </Motion>
           </template>
@@ -617,9 +605,11 @@ function setTrackRef(el: unknown): void {
         </span>
 
         <!-- Lane 1+: 打断队列 -->
-        <span
+        <Motion
           v-for="lane in interruptLanes"
           :key="lane.id"
+          layout="position"
+          as="span"
           class="island-lane island-lane-interrupt"
           :data-tone="(lane.content as IslandInterruptContent).tone"
         >
@@ -629,11 +619,11 @@ function setTrackRef(el: unknown): void {
             v-if="(lane.content as IslandInterruptContent).detail"
             class="island-interrupt-detail"
           >{{ (lane.content as IslandInterruptContent).detail }}</span>
-        </span>
+        </Motion>
           </Motion>
         </span>
 
-        <!-- 未读角标（037 badge + 037 carousel queue） -->
+        <!-- 未读角标（= 面板未读数） -->
         <span
           v-if="unread > 0"
           class="island-unread"
@@ -667,7 +657,7 @@ function setTrackRef(el: unknown): void {
     <IslandNoticePanel
       v-if="open"
       :notices="notices"
-      :capsule="capsule"
+      :capsule="capsule" :current-round-token="currentRoundToken"
       :leaving="leaving"
       @row-click="onRowClick"
     />

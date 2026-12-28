@@ -122,6 +122,42 @@ class ChromeAccountProfileSwitchTests(unittest.TestCase):
         self.assertIn("避免误关", msg)
         close.assert_not_called()
 
+    def test_ensure_chrome_ready_empty_enum_does_not_false_positive_occupied(self):
+        """PowerShell/CIM 枚举超时返回空列表时，CDP 在线且内核通过不得误判被外人占用并强杀。"""
+        from webui import pipeline_exec
+        from webui import pipeline_exec_chrome
+        with mock.patch.object(
+            pipeline_exec_chrome, "fetch_cdp_browser_field", return_value=None,
+        ), mock.patch.object(
+            pipeline_exec_chrome, "_cdp_data_dir",
+            return_value="C:/spec040-test/profile",
+        ), mock.patch.object(
+            pipeline_exec_chrome, "selection_data_dir_key", return_value=None,
+        ), mock.patch.object(
+            pipeline_exec_chrome, "load_browser_accounts",
+            return_value=dict(pipeline_exec.BROWSER_ACCOUNTS),
+        ), mock.patch.object(
+            pipeline_exec.boss, "is_cdp_ready", return_value=True,
+        ), mock.patch.object(
+            pipeline_exec.boss, "cdp_port_uses_profile", return_value=False,
+        ), mock.patch.object(
+            pipeline_exec.boss, "chrome_user_data_dirs_for_cdp_port", return_value=[],
+        ), mock.patch.object(
+            pipeline_exec.boss, "iter_chrome_process_commands", return_value=[],
+        ), mock.patch.object(
+            pipeline_exec.boss, "close_cdp_chrome",
+        ) as close, mock.patch.object(
+            pipeline_exec.boss, "stop_cdp_chrome",
+        ) as stop, mock.patch.object(
+            pipeline_exec.boss, "launch_chrome",
+        ) as launch:
+            ok, msg = pipeline_exec.ensure_chrome_ready(9333)
+        self.assertTrue(ok, msg)
+        self.assertEqual(msg, "")
+        close.assert_not_called()
+        stop.assert_not_called()
+        launch.assert_not_called()
+
     def test_ensure_chrome_ready_minimizes_only_when_requested(self):
         """R6: 实际启动 Chrome 且 minimize_after_launch=True 时最小化窗口；默认不最小化。"""
         from webui import pipeline_exec

@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { Check, LoaderCircle, ScrollText, Trash2, X } from "@lucide/vue";
 import { formatHistoryTime, type FlowHistoryItem, type FlowHistoryTrack, type HistoryRoundItem } from "../composables/resultHistory";
 import type { HistoryRoundDetail } from "../composables/resultHistory";
-import { historyStatusLabel, platformLabel } from "../discovery";
+import { flowCardResultStatus, historyStatusLabel, platformLabel } from "../discovery";
 
 const props = defineProps<{
   open: boolean;
@@ -245,18 +245,14 @@ function flowRoundItem(track: FlowHistoryTrack): HistoryRoundItem {
 }
 
 function flowTrackStatus(track: FlowHistoryTrack): string {
-  return flowResultBearingStatus(track.status, Boolean(flowTrackRunId(track)), flowTrackJobCount(track));
+  return flowResultBearingStatus(flowTrackHistoryItem(track)?.status || String(track.result_status || "") || track.status, Boolean(flowTrackRunId(track)), flowTrackJobCount(track));
 }
 
-// 卡片外层状态看的是「这个流程还有没有结果」：任一轨道还有结果轮就按流程态
-// 说话，全被删光就如实降级，不再另立第二套状态口径。
+// 卡片外层按各轨结果轮状态合成后复用原降级守卫，字面仍由 flowStatusLabel 给出。
 function flowCardStatus(flow: FlowHistoryItem): string {
   const tracks = Array.isArray(flow.tracks) ? flow.tracks : [];
-  return flowResultBearingStatus(
-    flow.status,
-    tracks.some((track) => Boolean(flowTrackRunId(track))),
-    tracks.reduce((count, track) => count + flowTrackJobCount(track), 0),
-  );
+  const input = tracks.map((track) => ({ status: flowTrackHistoryItem(track)?.status || track.status, resultStatus: String(track.result_status || ""), hasResultRound: Boolean(flowTrackRunId(track)) }));
+  return flowResultBearingStatus(flowCardResultStatus(input, flow.status), tracks.some((track) => Boolean(flowTrackRunId(track))), tracks.reduce((count, track) => count + flowTrackJobCount(track), 0));
 }
 
 const focusableSelector = [

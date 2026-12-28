@@ -9,6 +9,7 @@ from __future__ import annotations
 from flask import jsonify, request
 
 from webui.result_history import ResultHistoryService
+from webui.result_feedback_backfill import apply_job_feedback_marks
 from webui.run_cleanup import HistoryDeletionBlocked
 
 _PLATFORMS = ("boss", "zhilian")
@@ -73,6 +74,10 @@ def register_result_history_routes(app, store) -> None:
             return _error("persistence_failed", "历史轮次读取失败", 500)
         if payload is None:
             return _error("round_not_found", "历史轮次不存在", 404)
+        pid = _profile_id_arg()
+        result = payload.get("result") or {}
+        apply_job_feedback_marks(store, pid, result.get("jobs") or [])
+        apply_job_feedback_marks(store, pid, result.get("dropped") or [])
         return jsonify(payload)
 
     @app.route("/api/result-history/archive-latest", methods=["POST"])

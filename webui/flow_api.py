@@ -20,6 +20,8 @@ from webui.flow_task_coordinator import (
     MissingPlatformIdentityError,
 )
 from webui.flow_track_operations import operate_flow_task_with_reason
+from webui.flow_result_summary import summarize_flow_results
+from webui.result_feedback_backfill import apply_job_feedback_marks
 
 
 def register_flow_routes(app, ctx):
@@ -129,6 +131,11 @@ def register_flow_routes(app, ctx):
             return _error("profile_id_required", "profile_id 不能为空", 422)
         try:
             results = service.get_flow_results(flow_id, profile_id=profile_id)
+            results = {**results, **summarize_flow_results(ctx.store, results)}
+            for track in results.get("tracks") or []:
+                apply_job_feedback_marks(ctx.store, profile_id, track.get("jobs") or [])
+                apply_job_feedback_marks(ctx.store, profile_id, track.get("dropped") or [])
+            apply_job_feedback_marks(ctx.store, profile_id, results.get("jobs") or [])
         except KeyError:
             return _error("flow_not_found", "流程或结果不存在或不可访问", 404)
         except Exception:  # noqa: BLE001 - durable result reads must be observable

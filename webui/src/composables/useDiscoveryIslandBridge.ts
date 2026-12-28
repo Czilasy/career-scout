@@ -71,7 +71,8 @@ export function useDiscoveryIslandBridge(state: DiscoveryState): void {
     };
   }
 
-  function applyCapsuleNavigation(target: CapsuleNavigationTarget): void {
+  function applyCapsuleNavigation(target: CapsuleNavigationTarget | "none"): void {
+    if (target === "none") return;
     islandNavigation.navigate(normalizeCapsuleTarget(target, liveProbe()), navigationOptions());
   }
 

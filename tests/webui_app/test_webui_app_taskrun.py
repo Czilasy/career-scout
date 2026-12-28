@@ -1163,10 +1163,14 @@ class TaskFinishAndCountRegressionTests(unittest.TestCase):
             if line.strip()
         ]
         titles = [line.lstrip("\ufeff").split(",")[0] for line in lines]
-        self.assertEqual(titles, ["title", "匹配：", "匹配岗", "不匹配：", "淘汰岗"])
+        # 049 FR-001：已筛选轮四段固定标题，dropped 归入「已筛除：」。
+        self.assertEqual(titles, [
+            "title", "匹配：", "匹配岗", "不匹配：", "待确认：", "已筛除：", "淘汰岗",
+        ])
+        self.assertIn("verdict", lines[0].split(","))
         self.assertIn("https://zhaopin.example/j1.htm", lines[2])
-        self.assertIn("薪资低于期望", lines[4])
-        self.assertIn("https://zhaopin.example/d1.htm", lines[4])
+        self.assertIn("薪资低于期望", lines[6])
+        self.assertIn("https://zhaopin.example/d1.htm", lines[6])
 
     def test_pipeline_export_csv_without_result_returns_not_found(self):
         response = self.client.get(
@@ -1185,6 +1189,63 @@ class TaskFinishAndCountRegressionTests(unittest.TestCase):
         text = response.get_data(as_text=True)
         self.assertIn("匹配：", text)
         self.assertIn("不匹配：", text)
+
+    def test_latest_pipeline_result_by_run_id_accepts_done_snapshot(self):
+        run_id = self._save_zhilian_pipeline_result()
+        self.assertEqual(self.store.get_screening_run(run_id)["status"], "done")
+        response = self.client.get(f"/api/latest-pipeline-result?run_id={run_id}")
+        self.assertEqual(response.status_code, 200)
+        data = response.get_json()
+        self.assertTrue(data["has_result"])
+        self.assertEqual(len(data["result"]["jobs"]), 1)
+
+    def test_latest_pipeline_result_backfills_marks_via_shared_helper(self):
+        pid = self.store.create_profile("最新结果回填画像")["id"]
+        url = "https://www.zhipin.com/job_detail/latest-fb-001.html"
+        up = self.store.upsert_job(
+            platform="boss", platform_job_id="latest-fb-001", canonical_url=url,
+            title="最新收藏岗", company="示例公司", salary="20K", location="上海", jd="Python",
+        )
+        self.store.mark_screening_interest(pid, up["job_id"])
+        run_id = self.store.save_pipeline_result(
+            {
+                "ok": True,
+                "jobs": [{
+                    "platform": "boss", "platform_job_id": "latest-fb-001",
+                    "job_id": "latest-fb-001", "title": "最新收藏岗", "verdict": "match",
+                    "source_url": url, "canonical_url": url,
+                }],
+                "dropped": [], "total_scraped": 1, "total_kept": 1,
+            },
+            {"platform": "boss"},
+            status="done",
+            profile_id=pid,
+        )
+        first = self.client.get(f"/api/latest-pipeline-result?run_id={run_id}&profile_id={pid}")
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(first.get_json()["result"]["jobs"][0].get("_marked"), "interested")
+
+        self.store.cancel_screening_interest(pid, up["job_id"])
+        second = self.client.get(f"/api/latest-pipeline-result?run_id={run_id}&profile_id={pid}")
+        self.assertEqual(second.status_code, 200)
+        self.assertNotIn("_marked", second.get_json()["result"]["jobs"][0])
+
+    def test_pipeline_export_scraped_only_accepts_run_id_and_run_ids_two_sections(self):
+        from webui.result_rounds import save_scraped_only_round
+        outcome = save_scraped_only_round(
+            self.store,
+            [{"job_id": "s1", "platform_job_id": "s1", "title": "未筛岗",
+              "job_link": "https://zhaopin.example/s1.htm"}],
+            platform="zhilian", scrape_task_id="scrape-export-only",
+        )
+        run_id = outcome["run_id"]
+        for query in (f"run_id={run_id}", f"run_ids={run_id}"):
+            response = self.client.get(f"/api/pipeline-result/export.csv?{query}")
+            self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+            text = response.get_data(as_text=True).lstrip("\ufeff")
+            titles = [line.split(",")[0] for line in text.splitlines() if line.strip()]
+            self.assertEqual(titles, ["title", "匹配：", "未筛岗", "不匹配："])
+            self.assertIn("verdict", text.splitlines()[0])
 
 
 class ScreenContinueFlowTests(unittest.TestCase):

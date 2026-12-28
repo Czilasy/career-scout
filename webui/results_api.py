@@ -8,8 +8,6 @@
 from __future__ import annotations
 from scripts import boss_cdp_raw as boss
 
-import csv
-import io
 import time
 
 from flask import jsonify, request
@@ -18,10 +16,11 @@ from webui import run_notice
 from webui.constants import LOG_TAIL_LINES, _MSG_TASK_NOT_FOUND
 from webui.pipeline_exec_status import user_visible_failure_reason
 from webui.result_rounds import save_scraped_only_round
+from webui.result_export import build_export_csv
 from webui.task_status import _public_status_for_integrity, _public_task_status
 from webui.task_runners import _iso_epoch_ms
 from webui.store_flow_results import derive_result_status
-from webui.workbench import normalize_job_link
+from webui.result_feedback_backfill import apply_job_feedback_marks
 from webui.whitebox import WhiteboxService
 
 def _integrity_for_run(store, run_id: str, scrape_task_id: str = "") -> dict:
@@ -317,11 +316,8 @@ def register_results_routes(app, ctx):
         recent good data.  ``has_result`` is false until the first successful
         run (or if the file is missing/unreadable).
 
-        传入 ``profile_id`` 时，给当前 profile 已标记 interested 的岗位补
-        ``_marked: "interested"``，使刷新后「已感兴趣」按钮状态能正确回显
-        （跨刷新持久化，见 spec）。匹配按 canonical_url——pipeline 结果的
-        ``job_id`` 是 BOSS 岗位 id，profile_jobs.job_id 是内部 UUID，二者
-        不能直接相等，统一用规范化链接对齐（同 _build_zone_canonical_urls）。
+        传入 ``profile_id`` 时，调共享回填 helper 按库内最新关系写入
+        ``_marked`` / ``_applied``，取消后重拉不残留旧标记。
         """
         query_platform = request.args.get("platform", "").strip() or None
         query_run_id = request.args.get("run_id", "").strip() or None
@@ -340,7 +336,7 @@ def register_results_routes(app, ctx):
                 # 有归属的轮次仍严格按画像过滤。
                 return jsonify({"ok": True, "has_result": False})
             # 只返回已完成或部分完成的结果
-            if run["status"] not in ("succeeded", "partial", "scraped_only"):
+            if run["status"] not in ("done", "succeeded", "partial", "scraped_only"):
                 return jsonify({"ok": True, "has_result": False})
             # T409: run_id + platform 必须一致
             if query_platform and query_platform != run.get("platform"):
@@ -372,67 +368,7 @@ def register_results_routes(app, ctx):
         source_summary, source_outcomes = _build_source_summary_and_outcomes(run_id)
 
         profile_id = request.args.get("profile_id")
-        if profile_id and isinstance(jobs, list) and jobs:
-            try:
-                ctx.store.get_profile(profile_id)
-            except KeyError:
-                profile_id = None
-            if profile_id:
-                interested_pjs = ctx.store.list_screening_interested(profile_id)
-                # 批量预取，避免逐条 ctx.store.get_job 的 N+1
-                interested_jobs = ctx.store.list_jobs_by_ids([pj["job_id"] for pj in interested_pjs])
-                interested_urls = set()
-                interested_slugs = set()
-
-                def _collect_url_keys(pj_rows, job_map):
-                    """把 profile_jobs 行换成 (canonical_url, slug) 匹配键集合。"""
-                    urls = set()
-                    slugs = set()
-                    for pj in pj_rows:
-                        stored = job_map.get(str(pj["job_id"]))
-                        if not stored:
-                            continue
-                        url = normalize_job_link(stored.get("canonical_url", ""))
-                        if not url:
-                            continue
-                        urls.add(url)
-                        # 从 URL 路径提取平台岗位 slug 作为备用匹配（boss .html / 智联 .htm）
-                        slug = url.rstrip("/").rsplit("/", 1)[-1]
-                        for suffix in (".html", ".htm"):
-                            slug = slug.removesuffix(suffix)
-                        if slug:
-                            slugs.add(slug)
-                    return urls, slugs
-
-                interested_urls, interested_slugs = _collect_url_keys(
-                    interested_pjs, interested_jobs)
-                # 投递状态：applied_at 非空即“投递过”（含已投递后跟进/荒废的状态变迁）
-                applied_pjs = [
-                    pj for pj in ctx.store.list_profile_jobs(profile_id)
-                    if pj.get("applied_at")
-                ]
-                applied_jobs = ctx.store.list_jobs_by_ids([pj["job_id"] for pj in applied_pjs])
-                applied_urls, applied_slugs = _collect_url_keys(applied_pjs, applied_jobs)
-                rejected_pjs = ctx.store.list_profile_jobs(profile_id, status="deleted")
-                rejected_jobs = ctx.store.list_jobs_by_ids([pj["job_id"] for pj in rejected_pjs])
-                rejected_urls, rejected_slugs = _collect_url_keys(
-                    rejected_pjs, rejected_jobs)
-                if (
-                    interested_urls or interested_slugs or applied_urls or applied_slugs
-                    or rejected_urls or rejected_slugs
-                ):
-                    for item in jobs:
-                        if not isinstance(item, dict):
-                            continue
-                        url = normalize_job_link(
-                            item.get("source_url") or item.get("job_link") or ""
-                        )
-                        if (url and url in interested_urls) or (interested_slugs and str(item.get("job_id", "")) in interested_slugs):
-                            item["_marked"] = "interested"
-                        elif (url and url in rejected_urls) or (rejected_slugs and str(item.get("job_id", "")) in rejected_slugs):
-                            item["_marked"] = "rejected"
-                        if (url and url in applied_urls) or (applied_slugs and str(item.get("job_id", "")) in applied_slugs):
-                            item["_applied"] = True
+        apply_job_feedback_marks(ctx.store, profile_id, jobs)
 
         return jsonify({
             "ok": True,
@@ -543,7 +479,7 @@ def register_results_routes(app, ctx):
                     return jsonify({
                         "error_code": "not_found", "user_message": _MSG_TASK_NOT_FOUND,
                     }), 404
-                if run["status"] not in ("done", "succeeded", "partial"):
+                if run["status"] not in ("done", "succeeded", "partial", "scraped_only"):
                     return jsonify({
                         "error_code": "result_not_ready", "user_message": "结果尚未完成，暂无法导出",
                     }), 409
@@ -580,7 +516,7 @@ def register_results_routes(app, ctx):
                 return jsonify({
                     "error_code": "not_found", "user_message": _MSG_TASK_NOT_FOUND,
                 }), 404
-            if run["status"] not in ("done", "succeeded", "partial"):
+            if run["status"] not in ("done", "succeeded", "partial", "scraped_only"):
                 return jsonify({
                     "error_code": "result_not_ready",
                     "user_message": "结果尚未完成，暂无法导出",
@@ -604,41 +540,15 @@ def register_results_routes(app, ctx):
                 "error_code": "not_found", "user_message": "暂无可导出的结果",
             }), 404
 
-        columns = [
-            "title", "company", "salary", "location", "experience", "degree",
-            "reason", "job_link",
-        ]
-        buffer = io.StringIO()
-        writer = csv.DictWriter(buffer, fieldnames=columns, extrasaction="ignore")
-        writer.writeheader()
-
-        def _write_section(label, rows):
-            section_row = {column: "" for column in columns}
-            section_row["title"] = label
-            writer.writerow(section_row)
-            for row in rows:
-                writer.writerow({
-                    key: boss.csv_safe_cell(row.get(key, "")) for key in columns
-                })
-
-        matched_rows = []
-        dropped_rows = []
-        for payload in payloads:
-            result = payload["result"]
-            matched_rows.extend({
-                **job,
-                "reason": "",
-                "job_link": job.get("canonical_url") or job.get("source_url") or "",
-            } for job in (result.get("jobs") or []) if isinstance(job, dict))
-            dropped_rows.extend({
-                **job,
-                "job_link": job.get("canonical_url") or job.get("source_url") or "",
-            } for job in (result.get("dropped") or []) if isinstance(job, dict))
-        _write_section("匹配：", matched_rows)
-        _write_section("不匹配：", dropped_rows)
+        all_scraped_only = all(
+            str(payload.get("status") or "") == "scraped_only" for payload in payloads
+        )
+        csv_text = build_export_csv(
+            payloads, all_scraped_only=all_scraped_only, safe_cell=boss.csv_safe_cell,
+        )
         platform_label = "all" if len(payloads) > 1 else (payloads[0].get("platform") or "all")
         return app.response_class(
-            "\ufeff" + buffer.getvalue(),
+            "\ufeff" + csv_text,
             mimetype="text/csv",
             headers={
                 "Content-Disposition": (

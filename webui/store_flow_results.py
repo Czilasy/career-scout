@@ -75,22 +75,38 @@ class StoreFlowResultsMixin:
             }
 
     def archive_flow_results(self, flow_id, profile_id) -> list[str]:
-            """Archive only result snapshots bound to one Flow."""
+            """归档本 Flow 绑定结果轮，以及本 Flow 抓取派生且未绑定的游离未筛快照。"""
             flow = self.get_flow(flow_id, profile_id=profile_id)
-            result_ids = [
-                str(track["result_run_id"])
-                for track in flow.get("tracks", [])
-                if track.get("result_run_id")
-            ]
-            if not result_ids:
-                return []
-            placeholders = ",".join("?" for _ in result_ids)
+            tracks = flow.get("tracks", [])
+            result_ids = [str(track["result_run_id"]) for track in tracks if track.get("result_run_id")]
+            scrape_ids = {str(track["scrape_run_id"]) for track in tracks if track.get("scrape_run_id")}
+            candidate_ids = list(dict.fromkeys(result_ids))
             with self._connection() as conn:
+                bound_rows = conn.execute(
+                    "SELECT DISTINCT result_run_id FROM flow_tracks WHERE result_run_id IS NOT NULL"
+                ).fetchall()
+                bound_anywhere = {str(row["result_run_id"]) for row in bound_rows}
+                if scrape_ids:
+                    orphan_rows = conn.execute(
+                        "SELECT id, execution_params_json FROM screening_runs "
+                        "WHERE profile_id = ? AND record_kind = 'result_snapshot' "
+                        "AND status = 'scraped_only' AND archived_at IS NULL",
+                        (str(profile_id),),
+                    ).fetchall()
+                    for row in orphan_rows:
+                        params = _decode_json(row["execution_params_json"], {})
+                        source_id = str(params.get("scrape_task_id") or "") if isinstance(params, dict) else ""
+                        run_id = str(row["id"])
+                        if source_id in scrape_ids and run_id not in bound_anywhere and run_id not in candidate_ids:
+                            candidate_ids.append(run_id)
+                if not candidate_ids:
+                    return []
+                placeholders = ",".join("?" for _ in candidate_ids)
                 rows = conn.execute(
                     "SELECT id FROM screening_runs WHERE id IN (" + placeholders + ") "
                     "AND profile_id = ? AND record_kind = 'result_snapshot' "
                     "AND archived_at IS NULL",
-                    (*result_ids, str(profile_id)),
+                    (*candidate_ids, str(profile_id)),
                 ).fetchall()
                 archived = [str(row["id"]) for row in rows]
                 if archived:

@@ -26,11 +26,13 @@ import { Motion, useReducedMotion } from "motion-v";
 import { AlertTriangle, Bell, CheckCircle2, Info, Pause } from "@lucide/vue";
 import type { DynamicIslandState } from "../composables/useDiscoveryState";
 import type { IslandNotice } from "../composables/useIslandNotices";
+import { islandCompletedTitle } from "../discovery";
 
 const props = defineProps<{
   notices: IslandNotice[];
   capsule: DynamicIslandState;
   leaving?: boolean;
+  currentRoundToken?: string;
 }>();
 
 const emit = defineEmits<{
@@ -52,7 +54,7 @@ const orderedNotices = computed(() =>
   props.notices.slice().sort((a, b) => {
     const oa = KIND_ORDER[a.kind] ?? 99;
     const ob = KIND_ORDER[b.kind] ?? 99;
-    return oa - ob;
+    return oa === ob ? Number(b.at || 0) - Number(a.at || 0) : oa - ob;
   }),
 );
 
@@ -107,7 +109,7 @@ function onRowClick(notice: IslandNotice) {
         <component :is="iconFor(notice.kind)" :size="14" />
       </span>
       <span class="notice-body">
-        <span class="notice-title">{{ notice.title }}</span>
+        <span class="notice-title">{{ notice.kind === "completed" ? islandCompletedTitle(notice, props.currentRoundToken ?? "") : notice.title }}</span>
         <span v-if="notice.detail" class="notice-detail">{{ notice.detail }}</span>
       </span>
       <span class="notice-go" aria-hidden="true">›</span>

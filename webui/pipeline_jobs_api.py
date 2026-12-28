@@ -340,9 +340,8 @@ def register_pipeline_jobs_routes(app, ctx):
 
     @app.route('/api/pipeline/jobs/<job_id>/jd', methods=['POST'])
     def pipeline_job_refetch_jd(job_id):
-        """为单个岗位补抓 JD 并回写数据库中对应 job 项。
-        用于 JD 抓取失败/缺失的岗位补抓；不重跑 AI、不跨 tab。与
-        /api/job-detail 共用 ctx.job_detail_lock 串行化，避免并发争抢 CDP。
+        """为当前待确认岗位走共享重抓任务（补抓 JD 并触发 AI 重判；无 AI 或画像为空时按共享逻辑暂停并告警）。
+        不跨 tab，与 /api/job-detail 共用 ctx.job_detail_lock 串行化，避免并发争抢 CDP。
         """
         raw = request.get_json(silent=True) or {}
         source_run_id = str(raw.get('source_run_id') or '').strip()

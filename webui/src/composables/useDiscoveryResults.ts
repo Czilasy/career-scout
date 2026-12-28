@@ -10,6 +10,7 @@ import type {
   ExecutionSelection,
   ExecutionSettings,
   FrozenSearchScope,
+  IntegritySnapshot,
   JobItem,
   LocationCondition,
   Notice,
@@ -47,14 +48,14 @@ import {
   createSchemaLoader,
   DEFAULT_PLATFORM,
   filterPipelineResultByPlatform,
-  normalizeScopePreview,
+  normalizeResultVerdict, normalizeScopePreview,
   partitionPipelineResult,
   projectResumeSuggestionToSchema,
   shouldConfirmNationalScope,
   TRACK_PROBLEM_STATUSES,
 } from "../discovery";
 import { setThemePlatform } from "../composables/useTheme";
-import type { MergedLatestResult, FlowTaskLine } from "./useDiscoveryState";
+import type { MergedLatestResult, FlowTaskLine, FetchLatestOutcome } from "./useDiscoveryState";
 import { hasLiveTaskState as hasLiveTaskStateInTrunk, unfinishedRoundStep, type StepId } from "./useDiscoveryState";
 import { useDiscoverySceneState } from "./useDiscoverySceneState";
 import { annotateResultRunSource, resetResultRunIds, setResultRunId } from "./discoveryResultSource";
@@ -64,6 +65,8 @@ type CurrentFlowResultsFetcher = (flowId: string) => Promise<{
   flow_id?: string;
   selection?: string;
   status?: string;
+  result_status?: string;
+  integrity?: IntegritySnapshot | null;
   tracks?: Array<Record<string, unknown>>;
   [key: string]: unknown;
 } | null>;
@@ -200,6 +203,9 @@ async function loadLatestResult(opts?: { skipTerminalSnapshot?: boolean; preserv
   // 用在 Flow 轮上会把进行中的 04 永久挡成空——2026-10-01 真实轮实测：接口每 2 秒 200、
   // payload 里有已交付平台的判定结果，界面四桶全 0、列表 0 项。
   const flowOwnedRound = Boolean(readCurrentFlowId());
+  // 历史浏览期间后台补拉最新结果不得覆盖当前历史轮的 currentRoundStatus 与结果槽位；
+  // 手动「回最新」走 returnToLatest 独立入口，不受此守卫影响。
+  if (historyMode.value) return;
   // B068：刷新接回未完成轮次时，04 尚未出现，旧结果不能覆盖 02/03 的当前状态。
   if (!flowOwnedRound && unfinishedWorkflowRestored.value && !resultsPageSeen.value) return;
   // 暂停中的任务未结束，不得把暂停时保存的安全网快照当作结果加载，否则 resultLoaded
@@ -212,14 +218,16 @@ async function loadLatestResult(opts?: { skipTerminalSnapshot?: boolean; preserv
   const flowRequestEpoch = ++flowResultRequestEpoch;
   const requestedFlowId = readCurrentFlowId();
   const requestedSelection = readCurrentFlowSelection();
-  const fetched = requestedFlowId
+  const outcome = requestedFlowId
     ? await fetchCurrentFlowResult(requestedFlowId, () => flowRequestStillCurrent(
       flowRequestEpoch, requestedFlowId, requestedSelection,
     ))
     : await fetchMergedLatestResult();
   if (requestEpoch !== workflowEpoch.value) return;
+  if (historyMode.value) return;
   if (!flowRequestStillCurrent(flowRequestEpoch, requestedFlowId, requestedSelection)) return;
-  if (!fetched) return;
+  if (outcome.kind !== "ok") return;
+  const fetched = outcome.value;
   const { newer } = fetched;
   // 单平台遗留轮次：活体任务换了抓取任务时，「最近结果」可能还是上一个任务的存档，不能拿它
   // 覆盖现场。Flow 轮次里 payload 已经按 Flow 同域过滤，且两条轨道各有自己的抓取任务 id，
@@ -228,6 +236,7 @@ async function loadLatestResult(opts?: { skipTerminalSnapshot?: boolean; preserv
     && newer.data.scrape_task_id && scrapeTaskId.value
     && newer.data.scrape_task_id !== scrapeTaskId.value) return;
   const live = hasLiveTaskState();
+  rejectedIds.value = new Set();
   await applyFetchedLatestResult(fetched, opts, live);
 }
 
@@ -280,7 +289,7 @@ async function applyFetchedLatestResult(
     setPipelineResult(merged);
   }
   // B038：最新轮可能是"已抓取，未筛选"，原样透传驱动展示模式。
-  currentRoundStatus.value = newer.data.status === "scraped_only" ? "scraped_only" : "screened";
+  currentRoundStatus.value = newer.data.result_status === "scraped_only" ? "scraped_only" : "screened";
   if (isScrapedOnly.value) activeCategory.value = "matched";
   if (!live) {
     if (newer.data.scrape_task_id) scrapeTaskId.value = newer.data.scrape_task_id;
@@ -453,6 +462,8 @@ async function syncRestoredRoundCounts(lines: FlowTaskLine[]) {
       (state) => (Array.isArray(state.combo_issues) ? state.combo_issues : []),
     );
     if (comboIssues.length) snap.combo_issues = comboIssues;
+    const taskIntegrity = states.map((state) => state.integrity).find(Boolean);
+    if (taskIntegrity) snap.integrity = taskIntegrity;
   }
 }
 
@@ -460,7 +471,7 @@ async function syncRestoredRoundCounts(lines: FlowTaskLine[]) {
 // 一个平台，因此另一平台的“最近结果”属于旧轮，不能在这里聚合。
 
 
-async function fetchMergedLatestResult(): Promise<MergedLatestResult | null> {
+async function fetchMergedLatestResult(): Promise<FetchLatestOutcome> {
   try {
     const flowId = String(currentFlowId?.value || "").trim();
     if (flowId) return await fetchCurrentFlowResult(flowId, () => readCurrentFlowId() === flowId);
@@ -485,18 +496,25 @@ async function fetchMergedLatestResult(): Promise<MergedLatestResult | null> {
       // 043：该轮是否已消费过"一次性提醒"（启动恢复闸门依据）。
       notice_sent?: boolean;
     }>(`/api/latest-pipeline-result${query}`);
-    if (requestEpoch !== workflowEpoch.value) return null;
+    if (requestEpoch !== workflowEpoch.value) return { kind: "stale" };
     // 同上：中断不是活体，不再用 interruptedRunId 把 legacy 存档的本轮结果挡在门外。
-    if (scrapeBusy.value || screenBusy.value || recrawlBusy.value) return null;
-    if (!data?.has_result || !data.result) return null;
+    if (scrapeBusy.value || screenBusy.value || recrawlBusy.value) return { kind: "stale" };
+    if (!data?.has_result || !data.result) return { kind: "empty" };
     if (hasLiveTaskState() && scrapeTaskId.value && data.scrape_task_id
-      && data.scrape_task_id !== scrapeTaskId.value) return null;
+      && data.scrape_task_id !== scrapeTaskId.value) return { kind: "stale" };
     const platform = data.platform
       || data.round_context?.platform
       || data.result.jobs?.find((job) => job.platform)?.platform
       || draftPlatform.value;
-    if (platform !== "boss" && platform !== "zhilian") return null;
-    const newer = { platform, data };
+    if (platform !== "boss" && platform !== "zhilian") return { kind: "stale" };
+    const newer = {
+      platform,
+      data: {
+        ...data,
+        // 旧快照/兼容桩缺 result_status 时仅以结果接口自身 status 兜底，绝不读轨道执行 status。
+        result_status: data.result_status || (data.status === "scraped_only" ? "scraped_only" : undefined),
+      },
+    };
     const parts = [newer];
 
     // 每个岗位标记来源 run（单岗位补抓/单 JD 动作需要定位来源）。
@@ -561,10 +579,10 @@ async function fetchMergedLatestResult(): Promise<MergedLatestResult | null> {
       platformStatuses[part.platform] = String(part.data.status ?? "");
       platformResultStatuses[part.platform] = String(part.data.result_status || "unknown");
     }
-    return { merged, newer, platformStatuses, platformResultStatuses };
+    return { kind: "ok", value: { merged, newer, platformStatuses, platformResultStatuses } };
   } catch (error) {
     deps.notify(errorMessage(error, "上次结果暂时无法恢复"), "warning");
-    return null;
+    return { kind: "failed" };
   }
 }
 
@@ -572,7 +590,7 @@ async function fetchMergedLatestResult(): Promise<MergedLatestResult | null> {
 async function fetchCurrentFlowResult(
   flowId: string,
   isStillCurrent: () => boolean,
-): Promise<MergedLatestResult | null> {
+): Promise<FetchLatestOutcome> {
   let payload: Awaited<ReturnType<NonNullable<CurrentFlowResultsFetcher>>> | null | undefined = null;
   try {
     payload = fetchFlowResults
@@ -583,6 +601,8 @@ async function fetchCurrentFlowResult(
           flow_id?: string;
           selection?: string;
           status?: string;
+          result_status?: string;
+          integrity?: IntegritySnapshot | null;
           tracks?: Array<Record<string, unknown>>;
           jobs?: JobItem[];
           screened_count?: number;
@@ -597,13 +617,13 @@ async function fetchCurrentFlowResult(
       flowResultFailureNotice = flowId;
       deps.notify("这次的结果没能载入，请稍后重试", "warning");
     }
-    return null;
+    return { kind: "failed" };
   }
   if (flowResultFailureNotice === flowId) flowResultFailureNotice = "";
-  if (!payload) return null;
+  if (!payload) return { kind: "stale" };
   // The endpoint is scoped by the requested Flow.  A response for another
   // Flow is stale even when its shape is otherwise valid.
-  if (String(payload.flow_id || "").trim() !== flowId) return null;
+  if (String(payload.flow_id || "").trim() !== flowId) return { kind: "stale" };
   const tracks = Array.isArray(payload.tracks) ? payload.tracks : [];
   // 先算后验再提交：本轮的结果来源先在本地聚合，等调用方确认这条响应仍然新鲜
   // 才落进 state。迟到的 Flow 响应可以把结果整条丢掉，却不能顺手把上一流程的
@@ -633,7 +653,7 @@ async function fetchCurrentFlowResult(
         source_run_id: sourceRunId,
         scrape_task_id: String(track.scrape_run_id || ""),
         screen_run_id: String(track.screen_run_id || ""),
-        status: String(track.status || payload.status || ""),
+        status: String(payload.status || ""),
         result_status: String(track.result_status || "unknown"),
         result: {
           jobs,
@@ -659,6 +679,7 @@ async function fetchCurrentFlowResult(
     total_dropped: parts.reduce((count, part) => count + Number(part.data.result?.total_dropped || 0), 0),
     flow_id: flowId,
     flow_tracks: tracks,
+    integrity: payload.integrity ?? null,
   };
   const timestamp = (value: unknown): number => {
     if (typeof value === "number" && Number.isFinite(value)) return value;
@@ -688,34 +709,42 @@ async function fetchCurrentFlowResult(
     screenRunId: String(part.track.screen_run_id || part.track.result_run_id || ""),
   }));
   // 提交点：只有仍然新鲜的响应才允许改写结果来源；过期响应整条留给调用方丢弃。
-  if (isStillCurrent()) {
-    resetResultRunIds(resultRunIds.value);
-    for (const platform of ["boss", "zhilian"] as const) {
-      if (nextResultRunIds[platform]) {
-        setResultRunId(resultRunIds.value, platform, nextResultRunIds[platform]);
-      }
-    }
+  if (!isStillCurrent()) return { kind: "stale" };
+  resetResultRunIds(resultRunIds.value);
+  for (const platform of ["boss", "zhilian"] as const) {
+    if (nextResultRunIds[platform]) setResultRunId(resultRunIds.value, platform, nextResultRunIds[platform]);
   }
   if (!metadataPart) {
-    return {
+    return { kind: "ok", value: {
       merged,
       newer: {
         platform: merged.platform!,
-        data: { status: payload.status, result: { jobs: [], dropped: [] } },
+        data: {
+          status: payload.status, result_status: payload.result_status || undefined,
+          integrity: payload.integrity ?? null, result: { jobs: [], dropped: [] },
+        },
       },
       flowTaskLines,
-    };
+    } };
   }
-  return {
+  return { kind: "ok", value: {
     merged,
-    newer: { platform: metadataPart.platform, data: metadataPart.data },
+    newer: {
+      platform: metadataPart.platform,
+      // 整轮状态与完整性只读后端整轮字段，不用选中的 metadata 轨代表整轮。
+      data: {
+        ...metadataPart.data,
+        result_status: String(payload.result_status || "") || undefined,
+        integrity: payload.integrity ?? null,
+      },
+    },
     platformStatuses: Object.fromEntries(parts.map((part) => [part.platform, part.data.status || ""])),
     platformResultStatuses: Object.fromEntries(parts.map((part) => [
       part.platform,
       String((part.track as Record<string, unknown>).result_status || "unknown"),
     ])),
     flowTaskLines,
-  };
+  } };
 }
 
 
@@ -768,6 +797,7 @@ function currentRoundPlatform(): Platform {
 function enterHistoryRound(detail: HistoryRoundDetail) {
   // 当前轮现场先留在原身份键下，历史轮单独保存查看现场。
   sceneStore.getCurrent(currentSceneIdentity());
+  rejectedIds.value = new Set();
   // Spec041 返工（真实验收失败项二）：进入历史前记下"当前轮平台"，历史轮平台
   // 只用于浏览展示，绝不改写当前轮的草稿平台与结果平台——否则退出历史后
   // 当前轮会顶着一个错的平台（真实现场：智联历史 → 回到 BOSS 空结果页）。
@@ -849,10 +879,13 @@ async function returnToLatest(): Promise<StepId | null> {
     // 035：未结束任务存在时不请求结果，直接回到任务真实进度页。
     const liveStep = unfinishedRoundStep(state);
     const intent = currentHistoryIntent();
-    const fetched = liveStep ? null : await fetchMergedLatestResult();
+    const outcome: FetchLatestOutcome | null = liveStep ? null : await fetchMergedLatestResult();
     // 等结果期间用户又点了一轮历史（或又发起一次回最新）：放弃本次，
     // 迟到的「最新」不允许覆盖用户后来选中的轮次。
     if (currentHistoryIntent() !== intent) return null;
+    // 主动作废静默保持现场；请求失败保留历史现场与 fetch 层已有的重试提示。
+    if (outcome && (outcome.kind === "stale" || outcome.kind === "failed")) return null;
+    const okRunIds = outcome?.kind === "ok" ? { ...resultRunIds.value } : null;
 
     platformBeforeHistory.value = null;
     historyRound.value = null;
@@ -865,6 +898,7 @@ async function returnToLatest(): Promise<StepId | null> {
     resetResultRunIds(resultRunIds.value);
     resultEpoch.value += 1;
     currentRoundStatus.value = "";
+    rejectedIds.value = new Set();
     // 没有可恢复结果时也要回到当前轮平台，不能把历史轮的品牌色留在新轮页面。
     setThemePlatform(currentFlowId?.value ? "all" : restorePlatform);
 
@@ -874,8 +908,14 @@ async function returnToLatest(): Promise<StepId | null> {
       return liveStep;
     }
     // 分析中/失败时，拉到的可能还是旧轮结果；分析状态优先，不能误进第四页。
-    if (fetched && (resumePhase === "idle" || resumePhase === "succeeded")) {
-      await applyFetchedLatestResult(fetched);
+    if (outcome?.kind === "ok" && (resumePhase === "idle" || resumePhase === "succeeded")) {
+      await applyFetchedLatestResult(outcome.value);
+      // 上面先拉后清清空了槽位，这里用拉取时的新鲜归属显式恢复两平台来源。
+      if (okRunIds) {
+        for (const p of ["boss", "zhilian"] as const) {
+          if (okRunIds[p]) setResultRunId(resultRunIds.value, p, okRunIds[p]);
+        }
+      }
       navigateStep("results", { source: "system" });
       return "results";
     }
@@ -920,13 +960,22 @@ async function exportResultCsv() {
     const flowRunIds = [...new Set([resultRunIds.value.boss, resultRunIds.value.zhilian]
       .map((value) => String(value || "").trim())
       .filter(Boolean))];
-    const query = flowRunIds.length > 1
-      ? `?run_ids=${flowRunIds.map(encodeURIComponent).join(",")}`
-      : flowRunIds.length === 1
-        ? `?run_id=${encodeURIComponent(flowRunIds[0])}`
-        : pipelineResultRunId.value
-          ? `?run_id=${encodeURIComponent(pipelineResultRunId.value)}`
-          : "";
+    const singlePlatform = !historyMode.value && resultPlatformFilter.value !== "all"
+      ? resultPlatformFilter.value : null;
+    const selectedRunId = singlePlatform ? String(resultRunIds.value[singlePlatform] || "").trim() : "";
+    if (singlePlatform && !selectedRunId) {
+      deps.notify("当前平台暂无可导出的结果轮", "warning");
+      return;
+    }
+    const query = singlePlatform
+      ? (selectedRunId ? `?run_id=${encodeURIComponent(selectedRunId)}` : "")
+      : flowRunIds.length > 1
+        ? `?run_ids=${flowRunIds.map(encodeURIComponent).join(",")}`
+        : flowRunIds.length === 1
+          ? `?run_id=${encodeURIComponent(flowRunIds[0])}`
+          : pipelineResultRunId.value
+            ? `?run_id=${encodeURIComponent(pipelineResultRunId.value)}`
+            : "";
     // SC-006: the export set must equal the 04 display set.  A platform that is
     // visible on 04 but has no result round (legacy failed Track) cannot be
     // exported; send an explicit signal so the backend refuses instead of
@@ -936,10 +985,10 @@ async function exportResultCsv() {
       if (!Array.isArray(list)) continue;
       for (const job of list) {
         const platform = String(job?.platform || "");
-        if (platform) displayedPlatforms.add(platform);
+        if (platform && (!singlePlatform || platform === singlePlatform)) displayedPlatforms.add(platform);
       }
     }
-    const missingTracks = flowRunIds.length
+    const missingTracks = (singlePlatform || flowRunIds.length)
       ? [...displayedPlatforms].filter((platform) => (platform === "boss" || platform === "zhilian")
         && !String(resultRunIds.value[platform] || "").trim())
       : [];
@@ -968,7 +1017,7 @@ async function exportResultCsv() {
     anchor.click();
     anchor.remove();
     URL.revokeObjectURL(url);
-    deps.notify("已导出匹配/不匹配分组 CSV", "success");
+    deps.notify("已导出匹配/不匹配分组 CSV", "success", { kind: "export" });
   } catch (error) {
     deps.notify(errorMessage(error, "导出 CSV 失败"), "error");
   } finally {
@@ -1066,10 +1115,10 @@ async function toggleInterest(job: JobItem) {
     job._marked = marked ? null : "interested";
     if (!marked) {
       const next = new Set(rejectedIds.value);
-      next.delete(id);
+      next.delete(buildRejectedKey(job));
       rejectedIds.value = next;
     }
-    deps.notify(marked ? "已取消收藏" : "已收藏", marked ? "info" : "success");
+    deps.notify(marked ? "已取消收藏" : "已收藏", marked ? "info" : "success", { kind: "interest" });
   } catch (error) {
     deps.notify(errorMessage(error, "收藏状态更新失败"), "error");
   } finally {
@@ -1078,6 +1127,16 @@ async function toggleInterest(job: JobItem) {
 }
 
 
+  function buildRejectedKey(job: JobItem): string {
+    const platform = String(job.platform || (resultPlatformFilter.value !== "all" ? resultPlatformFilter.value : "") || draftPlatform.value || "");
+    const roundKey = String(job._result_run_id || resultRunIds.value[platform as keyof typeof resultRunIds.value] || (historyMode.value ? historyRound.value?.runId : "") || "current");
+    return `${platform}::${roundKey}::${jobId(job)}`;
+  }
+
+  function isJobRejectedMarked(job: JobItem): boolean {
+    return rejectedIds.value.has(buildRejectedKey(job));
+  }
+
 async function toggleRejected(job: JobItem) {
   const id = jobId(job);
   if (!id || feedbackBusyIds.value.has(id)) return;
@@ -1085,7 +1144,8 @@ async function toggleRejected(job: JobItem) {
   withBusy(feedbackBusyIds, id, true);
   try {
     const profileId = await ensureFeedbackProfile();
-    const currentlyRejected = rejectedIds.value.has(id) || job._marked === "rejected";
+    const key = buildRejectedKey(job);
+    const currentlyRejected = rejectedIds.value.has(key) || job._marked === "rejected";
     await apiRequest(currentlyRejected
       ? "/api/pipeline/jobs/reject/cancel"
       : "/api/pipeline/jobs/reject", {
@@ -1094,11 +1154,11 @@ async function toggleRejected(job: JobItem) {
     });
     const next = new Set(rejectedIds.value);
     if (currentlyRejected) {
-      next.delete(id);
+      next.delete(key);
       job._marked = null;
       deps.notify("已撤销不感兴趣", "info");
     } else {
-      next.add(id);
+      next.add(key);
       job._marked = "rejected";
       deps.notify("已标记不感兴趣", "info");
     }
@@ -1154,7 +1214,8 @@ async function retryJd(job: JobItem) {
       job.verdict_reason = data.verdict_reason || "";
       job.caveats = data.caveats || [];
       job.flags = data.flags || [];
-      deps.notify(`JD 已补抓，AI 判定：${data.verdict === "match" ? "匹配" : "不匹配"}`, "success");
+      const verdictLabel = normalizeResultVerdict(data.verdict) === "match" ? "匹配" : normalizeResultVerdict(data.verdict) === "not_match" ? "不匹配" : "待确认";
+      deps.notify(`JD 已补抓，AI 判定：${verdictLabel}`, "success");
     } else {
       deps.notify("JD 已补抓（AI 未判定，可点全部重抓触发精筛）", "success");
     }
@@ -1207,7 +1268,7 @@ return {
   loadLatestResult,
   fetchMergedLatestResult,
   clearLatestResult,
-  openHistoryDrawer,
+  openHistoryDrawer, openHistoryRound: state.openHistoryRound,
   toggleHistoryDrawer,
   closeHistoryDrawer,
   enterHistoryRound,
@@ -1220,7 +1281,7 @@ return {
   ensureFeedbackProfile,
   feedbackPayload,
   toggleInterest,
-  toggleRejected,
+  toggleRejected, isJobRejectedMarked,
   retryJd,
   lifecycleJob,
   onJobFeedbackChanged,

@@ -182,11 +182,12 @@ def save_scraped_only_round(
     execution_config: dict | None = None,
     started_at=None,
     finished_at=None,
+    created_at=None,
 ) -> dict:
     """跳过筛选出口：把已完成的抓取任务固化为未筛选轮（幂等）。
 
     - 0 岗位不成轮，返回 ``{"saved": False, "run_id": None, "result": None}``。
-    - 同流程已有未筛选轮：不落库，返回既有 run_id（幂等命中）。
+    - 同流程已有可见轮（done/partial/scraped_only）：不落库，幂等返回既有 run_id。
     - 否则新建 scraped_only 轮。
     返回结构兼容旧 ``save_scrape_snapshot``：``{saved, run_id, result}``。
     """
@@ -211,7 +212,7 @@ def save_scraped_only_round(
             "primary_reason": "历史证据不足，无法确认",
             "recommendation": "建议重新执行", "revision": 0,
         }
-    existing = _existing_scraped_only_for_flow(store, scrape_task_id, platform)
+    existing = _existing_round_for_flow(store, scrape_task_id, platform)
     if existing is not None:
         # 幂等命中：轮已存在，结果可用（saved=True，前端展示 result）
         result["source_run_id"] = str(existing["id"])
@@ -224,6 +225,7 @@ def save_scraped_only_round(
         scrape_task_id=str(scrape_task_id),
         started_at=started_at,
         finished_at=finished_at,
+        created_at=created_at,
         execution_config=execution_config or {},
         platform=platform,
         profile_summary=profile_summary,

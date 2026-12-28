@@ -6,6 +6,7 @@ import {
   createPlatformState,
   DEFAULT_PLATFORM,
   filterPipelineResultByPlatform,
+  flowCardResultStatus,
   isNationwideCityName,
   normalizeScopePreview,
   platformLabel,
@@ -20,12 +21,62 @@ import {
   TRACK_STOPPED_STATUSES,
   type PipelineResult,
 } from "../discovery";
+import * as discoveryExports from "../discovery";
 import type {
   JobItem,
+  Notice,
   Platform,
   PlatformFilterSchema,
   ScopePreviewResponse,
 } from "../types";
+
+describe("049 修复12 noticeDedupeKey", () => {
+  it("有 kind 时按 kind:round:target 区分事件，无 kind 时回退 tone:message", () => {
+    const fn = (discoveryExports as Record<string, unknown>).noticeDedupeKey as ((n: Notice) => string) | undefined;
+    expect(fn).toBeTypeOf("function");
+    const base: Notice = { message: "已收藏", tone: "success", kind: "interest", round: "r1", target: "none" };
+    expect(fn!(base)).toBe("interest:r1:none");
+    expect(fn!({ ...base, kind: "export" })).not.toBe(fn!(base));
+    expect(fn!({ ...base, round: "r2" })).not.toBe(fn!(base));
+    expect(fn!({ message: "已收藏", tone: "success" })).toBe("success:已收藏");
+  });
+});
+
+describe("049 修复14/15 islandSummaryCopy 共享文案纯函数", () => {
+  const copy = (input: Record<string, unknown>) => {
+    const fn = (discoveryExports as Record<string, unknown>).islandSummaryCopy as ((i: Record<string, unknown>) => {
+      degraded: boolean; conclusionLabel: string; greenText: string; showAmber: boolean; amberText: string; text: string;
+    }) | undefined;
+    expect(fn).toBeTypeOf("function");
+    return fn!(input);
+  };
+
+  it("正常完成绿芯片只含匹配数、琥珀独立显示待确认、汇总文案与面板同源", () => {
+    const r = copy({ phase: "judged", matched: 6, pending: 3, integrity: null });
+    expect(r.degraded).toBe(false);
+    expect(r.greenText).toBe("匹配 6");
+    expect(r.showAmber).toBe(true);
+    expect(r.amberText).toBe("待确认 3");
+    expect(r.text).toBe("匹配 6 · 待确认 3");
+  });
+
+  it("integrity=succeeded 不算降级且仍显示琥珀芯片", () => {
+    const r = copy({ phase: "judged", matched: 6, pending: 3, integrity: { conclusion: "succeeded" } });
+    expect(r.degraded).toBe(false);
+    expect(r.showAmber).toBe(true);
+  });
+
+  it("降级结论返回统一结论文案且不显示琥珀，scraped 优先结论、无降级显示待筛选 N", () => {
+    const partial = copy({ phase: "judged", matched: 6, pending: 3, integrity: { conclusion: "partial" } });
+    expect(partial.degraded).toBe(true);
+    expect(partial.conclusionLabel).toBe("部分完成");
+    expect(partial.greenText).toBe("部分完成");
+    expect(partial.showAmber).toBe(false);
+    expect(partial.text).toBe("部分完成");
+    expect(copy({ phase: "scraped", matched: 42, pending: 0, integrity: null }).text).toBe("待筛选 42");
+    expect(copy({ phase: "scraped", matched: 42, pending: 0, integrity: { conclusion: "unverifiable" } }).text).toBe("无法确认");
+  });
+});
 
 describe("discovery helpers", () => {
   it("keeps uncertain AI results separate from real matches", () => {
@@ -42,6 +93,43 @@ describe("discovery helpers", () => {
     expect(groups.unmatched.map((job) => job.job_id)).toEqual(["n"]);
     expect(groups.uncertain.map((job) => job.job_id)).toEqual(["u"]);
     expect(groups.dropped.map((job) => job.job_id)).toEqual(["d"]);
+  });
+
+  it("把历史 mismatch 归一为不匹配而非待确认", () => {
+    const groups = partitionPipelineResult({
+      jobs: [
+        { job_id: "n1", title: "旧别名", verdict: "mismatch" },
+        { job_id: "u1", title: "待确认", verdict: "uncertain" },
+      ],
+    } as PipelineResult);
+    expect(groups.unmatched.map((job) => job.job_id)).toEqual(["n1"]);
+    expect(groups.uncertain.map((job) => job.job_id)).toEqual(["u1"]);
+  });
+
+  it("flowCardResultStatus 按有结果轮的轨道合成结果状态且复用既有标签词表", () => {
+    type TrackInput = { status?: string; resultStatus?: string; hasResultRound: boolean };
+    const synth = (tracks: TrackInput[], fallback: string) =>
+      (flowCardResultStatus as unknown as ((t: TrackInput[], f: string) => string) | undefined)?.(tracks, fallback);
+    expect(synth([{ hasResultRound: false, status: "done" }], "failed")).toBe("failed");
+    expect(synth([
+      { hasResultRound: true, status: "done" },
+      { hasResultRound: true, resultStatus: "succeeded" },
+    ], "failed")).toBe("done");
+    expect(synth([
+      { hasResultRound: true, resultStatus: "partial" },
+      { hasResultRound: true, resultStatus: "done" },
+    ], "done")).toBe("partial");
+    expect(synth([
+      { hasResultRound: true, resultStatus: "done" },
+      { hasResultRound: true, resultStatus: "scraped_only" },
+    ], "done")).toBe("partial");
+    expect(synth([
+      { hasResultRound: true, resultStatus: "scraped_only" },
+      { hasResultRound: true, resultStatus: "scraped_only" },
+    ], "done")).toBe("scraped_only");
+    expect(historyStatusLabel("done", 1)).toBe("完成");
+    expect(historyStatusLabel("partial", 1)).toBe("部分结果");
+    expect(historyStatusLabel("scraped_only", 1)).toBe("已抓取，未筛选");
   });
 
   it("builds broad-search parameters from only keywords and cities", () => {

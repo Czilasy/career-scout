@@ -18,7 +18,7 @@ import { hydratePage2Draft } from "./composables/useSearchDraftSlots";
 import DiscoveryView from "./views/DiscoveryView.vue";
 import { apiRequest, currentRuntimeMode, errorMessage, GITHUB_REPO_URL, initializeSession, openExternalLink, updateApi, type UpdateCheckResult } from "./api";
 import { safeCanonicalUrl } from "./jobFeedback";
-import { platformLabel, type RoundStatusPayload } from "./discovery";
+import { noticeDedupeKey, platformLabel, type RoundStatusPayload } from "./discovery";
 import { useTheme } from "./composables/useTheme";
 import ThemePickerOptions from "./themes/ThemePickerOptions.vue";
 import { isThemeId } from "./themes/registry";
@@ -46,12 +46,9 @@ const islandNoticeSeen = new Set<string>();
 function handleIslandNotice(payload: { id: string; title: string; detail?: string; target?: "results" | "task" }) {
   if (!payload?.id || islandNoticeSeen.has(payload.id)) return;
   islandNoticeSeen.add(payload.id);
-  islandNotices.pushNotice({
-    id: payload.id,
-    title: payload.title,
-    detail: payload.detail,
-    target: payload.target ?? "results",
-  });
+  islandNotices.pushNotice(islandNotices.createNotice({
+    id: payload.id, title: payload.title, detail: payload.detail, target: payload.target ?? "results",
+  }));
 }
 
 // 037 复审 P2-8：岛 navigate 分流——"reminders"（投递提醒打断行）开提醒抽屉；
@@ -102,14 +99,9 @@ const islandCarousel = useIslandCarousel(roundStatus, {
     // interrupt lane 的 content 是 IslandInterruptContent；窄化为 notice 字段。
     // target 按打断类型透传（缺省 task；投递提醒给 reminders 开提醒抽屉）。
     const c = lane.content as IslandInterruptContent;
-    islandNotices.sinkInterrupt({
-      id: lane.id,
-      kind: "interrupt",
-      title: c.title,
-      detail: c.detail,
-      tone: c.tone,
-      target: c.target ?? "task",
-    });
+    islandNotices.sinkInterrupt(islandNotices.createNotice({
+      id: lane.id, kind: "interrupt", title: c.title, detail: c.detail, tone: c.tone, target: c.target ?? "task",
+    }));
   },
 });
 
@@ -119,7 +111,7 @@ const islandCarousel = useIslandCarousel(roundStatus, {
 const historyPendingInterrupts: Omit<IslandLane, "id" | "type">[] = [];
 
 function pushInterruptOrDefer(lane: Omit<IslandLane, "id" | "type">): void {
-  if (roundStatus.value?.scope === "history") {
+  if (roundStatus.value?.scope === "history" || roundStatus.value?.historyMode) {
     historyPendingInterrupts.push(lane);
     return;
   }
@@ -127,11 +119,10 @@ function pushInterruptOrDefer(lane: Omit<IslandLane, "id" | "type">): void {
 }
 
 watch(
-  () => roundStatus.value?.scope,
-  (scope) => {
-    if (scope === "history" || historyPendingInterrupts.length === 0) return;
-    const queued = historyPendingInterrupts.splice(0);
-    for (const pending of queued) islandCarousel.pushInterrupt(pending);
+  () => [roundStatus.value?.scope, roundStatus.value?.historyMode] as const,
+  ([scope, hm]) => {
+    if (scope === "history" || hm || historyPendingInterrupts.length === 0) return;
+    for (const pending of historyPendingInterrupts.splice(0)) islandCarousel.pushInterrupt(pending);
   },
 );
 const islandRef = ref<{ collapse: () => void } | null>(null);
@@ -541,8 +532,7 @@ function selectProfile(profileId: string) {
 // 「点暂停后的即时对账」与「轮询循环下一拍」会各发一次同样的任务错误，
 // 不拦就会在灵动岛面板里留下两条一模一样的行（用户反馈）。
 const NOTICE_DEDUPE_WINDOW_MS = 10_000;
-let lastNoticeKey = "";
-let lastNoticeAt = 0;
+const noticeSeenAt = new Map<string, number>();
 
 function showNotice(next: Notice) {
   // 037 复审补齐：所有信息提示融入灵动岛，不再有独立 notice toast 浮窗
@@ -550,15 +540,16 @@ function showNotice(next: Notice) {
   // 反馈不在此列）。warning/error 保留原 tone；info/success 映射 warning
   // （琥珀提示色），打断展示 ~2.2s 后沉入 panel 未读；history 浏览期间
   // 经 pushInterruptOrDefer 顺延到回到最新（复审 P2-5）。
-  const tone: "warning" | "error" =
-    next.tone === "error" ? "error" : "warning";
-  const key = `${tone}:${next.message}`;
+  const tone: "warning" | "error" = next.tone === "error" ? "error" : "warning";
+  const target = next.target ?? (next.tone === "info" || next.tone === "success" ? "none" : "task");
+  const key = noticeDedupeKey(next);
   const now = Date.now();
-  if (key === lastNoticeKey && now - lastNoticeAt < NOTICE_DEDUPE_WINDOW_MS) return;
-  lastNoticeKey = key;
-  lastNoticeAt = now;
+  for (const [k, t] of noticeSeenAt) if (now - t >= NOTICE_DEDUPE_WINDOW_MS) noticeSeenAt.delete(k);
+  if (noticeSeenAt.has(key)) return;
+  noticeSeenAt.set(key, now);
+  const entry = islandNotices.createNotice({ kind: "notice", title: next.message, tone, target });
   pushInterruptOrDefer({
-    content: { title: next.message, detail: "", tone, target: "task" },
+    content: { title: entry.title, detail: entry.detail ?? "", tone, target: entry.target },
     duration: 2200,
   });
 }
@@ -586,8 +577,9 @@ watch(
   () => reminderBadge.reminderTotal.value,
   (next, prev) => {
     if (prev === 0 && next > 0) {
+      const entry = islandNotices.createNotice({ kind: "interrupt", title: "投递提醒", detail: `${next}条逾期`, tone: "warning", target: "reminders" });
       pushInterruptOrDefer({
-        content: { title: "投递提醒", detail: `${next}条逾期`, tone: "warning", target: "reminders" },
+        content: { title: entry.title, detail: entry.detail, tone: "warning", target: entry.target },
         duration: 2200,
       });
     }
@@ -622,7 +614,7 @@ function handleDrawerTrigger(trigger: () => void, event: MouseEvent) {
 // 037 灵动岛收起（dismiss）→ 只把"关闭瞬间已在面板里的通知"标已读；
 // 关闭窗口期（leaving 220ms）新到达的通知不在快照内，保持未读（复审二 N2）。
 function handleIslandDismiss(ids: string[]) {
-  islandNotices.markReadBatch(ids);
+  islandNotices.markReadBatch(ids); islandCarousel.clearInterruptQueue();
 }
 
 // profile 初始化/切换：收起岛面板、关提醒抽屉、清空岛通知池 + carousel 打断
@@ -694,7 +686,7 @@ function handleIslandExpand() {
 
       <DynamicIsland
         ref="islandRef"
-        :status="roundStatus"
+        :status="roundStatus" :current-round-token="islandNotices.currentRoundToken.value"
         :notices="islandNotices.notices.value"
         :carousel="islandCarousel"
         @navigate="handleIslandNavigate"
