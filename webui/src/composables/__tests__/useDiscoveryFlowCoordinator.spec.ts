@@ -42,11 +42,12 @@ function build() {
   });
   const requestDraftPlatform = vi.fn((platform: "boss" | "zhilian") => search.requestDraftPlatform(platform));
   const scope = effectScope();
+  const loadLatestResult = vi.fn(async () => {});
   const coordinator = scope.run(() => useDiscoveryFlowCoordinator({
     state,
     flow,
     parallelMode,
-    results: { loadLatestResult: vi.fn(async () => {}) },
+    results: { loadLatestResult },
     sceneStore,
     profileId: () => "profile-guard",
     emitIslandNotice: vi.fn(),
@@ -63,7 +64,7 @@ function build() {
     loadCityCatalog: vi.fn(),
     restoreRunningTask: vi.fn(async () => {}),
   }))!;
-  return { state, flow, parallelMode, requestDraftPlatform, notify, coordinator, scope };
+  return { state, flow, parallelMode, requestDraftPlatform, notify, coordinator, scope, loadLatestResult };
 }
 
 describe("useDiscoveryFlowCoordinator 灵动岛轨道事实与新轮清旧成绩", () => {
@@ -223,6 +224,87 @@ describe("useDiscoveryFlowCoordinator 未结束切换守卫（SC-009）", () => 
     expect(startSpy).not.toHaveBeenCalled();
     expect(coordinator.parallelMappingError.value).toContain("尚未就绪");
     scope.stop();
+  });
+
+  it("已有四桶结果时从第 1 页切下轮目标再回第 4 页，不重拉 latest 冲掉当前四桶", async () => {
+    const { state, flow, parallelMode, coordinator, scope, loadLatestResult } = build();
+    flow.restore({
+      id: "flow-all-done",
+      profile_id: "profile-guard",
+      selection: "all",
+      status: "done",
+      tracks: [
+        { id: "b", flow_id: "flow-all-done", platform: "boss", status: "done", stage: "complete" },
+        { id: "z", flow_id: "flow-all-done", platform: "zhilian", status: "done", stage: "complete" },
+      ],
+    });
+    state.pipelineResult.value = {
+      ok: true, platform: "boss", flow_selection: "all",
+      jobs: [
+        { job_id: "bm", platform: "boss", verdict: "match" },
+        { job_id: "zm", platform: "zhilian", verdict: "match" },
+      ],
+      dropped: [],
+    } as unknown as NonNullable<typeof state.pipelineResult.value>;
+    state.resultLoaded.value = true;
+    state.currentRoundStatus.value = "screened";
+    state.activeStep.value = "results";
+    await flushPromises();
+    loadLatestResult.mockClear();
+    const before = state.pipelineResult.value;
+
+    loadLatestResult.mockClear();
+    for (const target of ["boss", "zhilian", "all"] as const) {
+      state.navigateStep("upload", { source: "user", allowUnreachable: true });
+      await flushPromises();
+      coordinator.selectParallelMode(target);
+      await flushPromises();
+      state.navigateStep("results", { source: "user", allowUnreachable: true });
+      await flushPromises();
+      expect(state.pipelineResult.value).toBe(before);
+      expect(state.currentRoundStatus.value).toBe("screened");
+    }
+    // 「全部」保持当前四桶不重拉；单平台目标走不合并旧 Flow 列表的平台级拉取。
+    expect(loadLatestResult).toHaveBeenCalledTimes(2);
+    expect(loadLatestResult).toHaveBeenNthCalledWith(1, { preservePresentation: false });
+    expect(loadLatestResult).toHaveBeenNthCalledWith(2, { preservePresentation: false });
+    expect(parallelMode.value).toBe(true);
+    scope.stop();
+  });
+
+  it("显式选「全部」后 pipelineResult 落位不被 watcher 强改回单平台，未显式选时单平台 legacy 仍可落单轨", async () => {
+    const { state, flow, parallelMode, coordinator, scope } = build();
+    flow.restore(null);
+    parallelMode.value = true;
+    coordinator.selectParallelMode("all");
+    await flushPromises();
+    state.pipelineResult.value = {
+      ok: true, platform: "boss",
+      jobs: [{ job_id: "b1", platform: "boss", verdict: "match" }], dropped: [],
+    } as unknown as NonNullable<typeof state.pipelineResult.value>;
+    await flushPromises();
+    expect(parallelMode.value).toBe(true);
+
+    coordinator.selectParallelMode("boss");
+    await flushPromises();
+    expect(parallelMode.value).toBe(false);
+    coordinator.selectParallelMode("all");
+    const previousResult = state.pipelineResult.value;
+    state.pipelineResult.value = previousResult ? { ...previousResult } : null;
+    await flushPromises();
+    expect(parallelMode.value).toBe(true);
+    scope.stop();
+
+    // 对照：没有显式选过「全部」时，legacy 单平台结果到达仍可把默认并行视图落到单平台。
+    const fresh = build();
+    fresh.flow.restore(null);
+    fresh.state.pipelineResult.value = {
+      ok: true, platform: "zhilian",
+      jobs: [{ job_id: "z1", platform: "zhilian", verdict: "match" }], dropped: [],
+    } as never;
+    await flushPromises();
+    expect(fresh.parallelMode.value).toBe(false);
+    fresh.scope.stop();
   });
 
   it("源码守卫在 requestDraftPlatform 之前返回（结构证据）", async () => {

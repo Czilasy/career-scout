@@ -84,8 +84,9 @@ const liveTotal = computed(() => mainLaneState.value.total);
 const liveCounts = computed(() => mainLaneState.value.counts);
 const glow = computed(() => mainLaneState.value.glow ?? "none");
 
-// 平台显示名走唯一权威：未登记的身份给「其它平台」，不默认成 BOSS。
-const platformLabel = computed(() => platformDisplayName(capsule.value.platform));
+// 平台显示名走唯一权威：全部口径显示「全部」；未登记的身份给「其它平台」，不默认成 BOSS。
+const platformLabel = computed(() =>
+  capsule.value.platform === "all" ? "全部" : platformDisplayName(capsule.value.platform));
 
 const isScrapedPhase = computed(() => props.status?.phase === "scraped");
 const navigationInput = computed<NavInput>(() => {
@@ -476,6 +477,7 @@ function setTrackRef(el: unknown): void {
       :data-testid="`dynamic-island-${capsule.state}`"
       :data-pill-width="pillWidth ?? null"
       :data-integrity="integrityConclusion || undefined"
+      :data-platform="capsule.platform"
       :data-glow="glow !== 'none' ? glow : undefined"
       :aria-expanded="open"
       :aria-label="unread > 0 ? `灵动岛，${unread} 条未读提醒` : undefined"
@@ -574,6 +576,11 @@ function setTrackRef(el: unknown): void {
             >
               <span v-if="isScrapedPhase" class="island-value" data-testid="island-completed-value">{{ completedSummary }}</span>
               <span v-else class="island-chips">
+                <span
+                  v-if="capsule.platform === 'all'"
+                  class="island-scope-chip"
+                  data-testid="island-platform-scope"
+                >全部</span>
                 <span
                   class="island-chip"
                   :class="integrityConclusion && integrityConclusion !== 'succeeded' ? 'c-amber' : 'c-green'"
@@ -965,6 +972,13 @@ function setTrackRef(el: unknown): void {
 }
 .island-lane-interrupt[data-tone="warning"] .island-interrupt-detail { color: #e5a13a; opacity: 0.85; }
 .island-lane-interrupt[data-tone="error"] .island-interrupt-detail { color: #e5484d; opacity: 0.85; }
+
+.island-scope-chip {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-3);
+  margin-right: 6px;
+}
 
 .island-unread {
   font-family: var(--font-display);

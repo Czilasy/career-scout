@@ -290,6 +290,58 @@ class ScrapeOnlyStoreTests(unittest.TestCase):
         self.assertEqual(payload["status"], "completed")
         self.assertEqual(payload["result"]["jobs"][0]["verdict"], "match")
 
+    def test_newer_scraped_only_does_not_top_unarchived_screened_result(self):
+        screened_id = self.store.save_pipeline_result(
+            {"ok": True, "jobs": _screened_jobs(2), "dropped": [], "total_scraped": 2, "total_kept": 2},
+            {"platform": "boss"},
+            profile_id="p1",
+        )
+        raw_id = self.store.save_scraped_only_snapshot(
+            {"ok": True, "jobs": _scrape_jobs(5), "dropped": [], "total_scraped": 5},
+            {"platform": "boss"}, scrape_task_id="scrape-newer", platform="boss",
+        )
+        with self.store._connection() as conn:
+            conn.execute(
+                "UPDATE screening_runs SET profile_id = 'p1', created_at = ? WHERE id = ?",
+                ("2026-12-29T10:00:00+08:00", screened_id),
+            )
+            conn.execute(
+                "UPDATE screening_runs SET profile_id = 'p1', created_at = ? WHERE id = ?",
+                ("2026-12-29T11:00:00+08:00", raw_id),
+            )
+
+        global_latest = self.store.load_latest_pipeline_result(profile_id="p1")
+        self.assertIsNotNone(global_latest)
+        self.assertEqual(global_latest["run_id"], screened_id)
+        self.assertNotEqual(global_latest["status"], "scraped_only")
+        self.assertEqual(global_latest["result"]["jobs"][0]["verdict"], "match")
+
+        platform_latest = self.store.load_latest_pipeline_result_for_platform("boss", profile_id="p1")
+        self.assertEqual(platform_latest["run_id"], screened_id)
+        self.assertNotEqual(platform_latest["status"], "scraped_only")
+
+    def test_archived_screened_does_not_block_unarchived_scraped_only_latest(self):
+        screened_id = self.store.save_pipeline_result(
+            {"ok": True, "jobs": _screened_jobs(1), "dropped": [], "total_scraped": 1, "total_kept": 1},
+            {"platform": "boss"},
+        )
+        with self.store._connection() as conn:
+            conn.execute(
+                "UPDATE screening_runs SET archived_at = '2026-12-29T10:30:00+08:00', created_at = ? WHERE id = ?",
+                ("2026-12-29T10:00:00+08:00", screened_id),
+            )
+        raw_id = self.store.save_scraped_only_snapshot(
+            {"ok": True, "jobs": _scrape_jobs(3), "dropped": [], "total_scraped": 3},
+            {"platform": "boss"}, scrape_task_id="scrape-only-live", platform="boss",
+        )
+
+        global_latest = self.store.load_latest_pipeline_result()
+        self.assertEqual(global_latest["run_id"], raw_id)
+        self.assertEqual(global_latest["status"], "scraped_only")
+        platform_latest = self.store.load_latest_pipeline_result_for_platform("boss")
+        self.assertEqual(platform_latest["run_id"], raw_id)
+        self.assertEqual(platform_latest["status"], "scraped_only")
+
 
 if __name__ == "__main__":
     unittest.main()

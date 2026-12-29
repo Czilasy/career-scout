@@ -167,6 +167,7 @@ const {
   historyRound,
   platformBeforeHistory,
   historyMode,
+  isAggregateHistory,
   returningFromHistory,
   currentRoundStatus,
   isScrapedOnly, mixedScrapedTracks,
@@ -203,6 +204,8 @@ const {
   pollTimer,
   scopeLocked,
   scopeLockReason,
+  platformLocked,
+  platformLockReason,
   enabledSteps,
   completedSteps,
   currentCopy,
@@ -380,6 +383,7 @@ const {
   toggleHistoryDrawer,
   closeHistoryDrawer,
   enterHistoryRound,
+  enterHistoryFlow,
   returnToLatest,
   onResultPlatformFilterChange,
   exportResultCsv,
@@ -585,16 +589,18 @@ watch(restoredTaskHint, (value) => {
       :data-loaded-schema-platform="schemaRef?.platform || ''"
       :data-loaded-city-platform="cityCatalogRef?.platform || ''"
     >
+      <span class="platform-segment-caption" aria-hidden="true">新任务目标</span>
       <button
         v-for="platform in (['all', 'boss', 'zhilian'] as const)"
         :key="platform"
         type="button"
         role="tab"
         :aria-selected="platform === 'all' ? parallelMode : !parallelMode && viewPlatform === platform"
+        :aria-label="`新任务目标：${platform === 'all' ? '全部' : platformLabel(platform)}`"
         :class="['platform-segment-btn', { active: platform === 'all' ? parallelMode : !parallelMode && viewPlatform === platform }]"
         :data-testid="`platform-segment-${platform}`"
-        :disabled="scopeLocked"
-        :title="scopeLockReason || undefined"
+        :disabled="platformLocked"
+        :title="platformLockReason || '下一轮抓取的目标平台（当前结果平台筛选在结果列表内）'"
         @click="selectParallelMode(platform)"
       >{{ platform === 'all' ? '全部' : platformLabel(platform) }}</button>
     </div>
@@ -617,7 +623,7 @@ watch(restoredTaskHint, (value) => {
         </div>
         <div v-if="activeStep === 'results'" class="stage-actions">
           <span v-if="historyMode" class="history-round-marker" data-testid="history-round-marker">
-            <History :size="17" aria-hidden="true" />历史轮次 · {{ historyStatusText }}
+            <History :size="17" aria-hidden="true" />历史轮次 · {{ isAggregateHistory ? "全部 · " : "" }}{{ historyStatusText }}
           </span>
           <HistoryRoundProfile v-if="historyMode && !isScrapedOnly" :profile-text="historyProfileText" />
           <button v-if="historyMode && isScrapedOnly" class="button primary" type="button" data-testid="screen-from-history" :disabled="historyScreenBusy" :title="historyScreenBusy ? '正在载入…' : '开始 AI 筛选'" :aria-label="historyScreenBusy ? '正在载入…' : '开始 AI 筛选'" @click="startScreenFromHistory">
@@ -1057,13 +1063,12 @@ watch(restoredTaskHint, (value) => {
           :jobs="currentJobs"
           :empty-message="currentEmptyMessage"
           :defer-mobile-detail="Boolean(recrawlSnapshot && recrawlSnapshot.status === 'paused')"
-          :platform-filter="historyMode ? '' : resultPlatformFilter"
+          :platform-filter="!historyMode || isAggregateHistory ? resultPlatformFilter : ''"
           :result-epoch="resultEpoch"
           :scene-identity="sceneIdentity"
           :scene-mode="historyMode ? 'history' : 'current'"
           :history-run-id="historyRound?.runId || ''"
           @update:platform-filter="onResultPlatformFilterChange"
-          @selection-fallback="notify('原选中岗位已不在新结果中，已切换到第一条', 'info')"
         >
           <template #heading-actions>
              <button
@@ -1152,7 +1157,8 @@ watch(restoredTaskHint, (value) => {
       :delete-target="historyDeleteTarget"
       :flow-delete-target="historyFlowDeleteTarget"
       @close="hideHistory"
-      @open-round="openHistoryRound"
+      @open-round="parallelMode = false; openHistoryRound($event)"
+      @open-flow="async (flowId) => { if (await enterHistoryFlow(flowId)) parallelMode = true; }"
       @confirm-delete="confirmHistoryDelete"
       @cancel-delete="cancelHistoryDelete"
       @delete-round="deleteHistoryRound"

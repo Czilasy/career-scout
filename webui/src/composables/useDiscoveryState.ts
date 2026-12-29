@@ -571,6 +571,7 @@ const {
 
 
 const historyRound = ref<{ runId: string; platform: Platform; status: string; jobCount: number; integrity?: IntegritySnapshot | null } | null>(null);
+const historyAggregateFlowId = ref("");
 // 035：从历史「回到最新」的过渡标记：过渡期间切到 04 页不得触发「已结束」置位。
 const returningFromHistory = ref(false);
 // 035：后台任务跑完时用户在看历史的顶部冒泡提示状态。
@@ -581,6 +582,9 @@ const platformBeforeHistory = ref<Platform | null>(null);
 
 
 const historyMode = computed(() => Boolean(historyRound.value));
+const isAggregateHistory = computed(() => Boolean(
+  historyRound.value && historyAggregateFlowId.value && historyRound.value.runId === historyAggregateFlowId.value,
+));
 // Spec041 返工：浏览历史轮时，顶部平台段展示"正在看的那一轮平台"，但当前轮的
 // 草稿平台 / 结果平台不被历史轮覆盖（历史轮平台只用于展示，退出即消失）。
 const viewPlatform = computed<Platform>(() => historyRound.value?.platform || draftPlatform.value);
@@ -895,6 +899,29 @@ const scopeLockReason = computed(() => {
   if (historyMode.value) return "正在查看历史轮次，平台已锁定";
   return "本轮搜索范围已确认，返回第 2 步前平台已锁定";
 });
+
+// 平台切换锁只管顶栏「新任务目标平台」按钮：第 3/4 步（及任务/历史期间）锁定，第 1/2 步可切。
+// 第 2 步保持可切是既有产品契约（B007 切平台确认弹窗、B009 简历建议重投影、禁用平台回退都依赖它），
+// 且「返回第 2 步前平台已锁定」原意即锁到返回第 2 步为止；文案写明确认口径消除歧义。
+const platformLocked = computed(() => Boolean(
+  scrapeBusy.value || screenBusy.value || recrawlBusy.value || pausedRunId.value
+  || flowActive.value || activeStep.value === "screen" || activeStep.value === "results"
+  || historyMode.value,
+));
+const platformLockReason = computed(() => {
+  if (!platformLocked.value) return "";
+  if (scrapeBusy.value || screenBusy.value || recrawlBusy.value || flowLiveWorker.value) return "任务进行中，平台已锁定";
+  if (pausedRunId.value || flowLocksNewRound.value) return "任务已暂停，平台已锁定";
+  if (flowActive.value) return "任务进行中，平台已锁定";
+  if (historyMode.value) return "正在查看历史轮次，平台已锁定";
+  return "本轮搜索范围已确认，第 3、4 步平台已锁定，返回第 2 步后可切换";
+});
+
+// 灵动岛平台名口径：「全部」目标由协调器投影进来；单平台走草稿/结果/历史真实平台。
+const parallelAllSelected = ref(true);
+function setParallelAllSelected(value: boolean): void {
+  parallelAllSelected.value = value;
+}
 
 
 const legacyEnabledSteps = computed<StepId[]>(() => {
@@ -1359,6 +1386,7 @@ function resetForProfileSwitch(this: NavigationOwner | undefined): void {
   resetResultRunIds(resultRunIds.value);
   resultEpoch.value += 1;
   historyRound.value = null;
+  historyAggregateFlowId.value = "";
   returningFromHistory.value = false;
   platformBeforeHistory.value = null;
   activeCategory.value = "matched";
@@ -1421,6 +1449,13 @@ const roundStatusPayload = computed<CapsuleStatusPayload | null>(() => {
   const platform: Platform = scrapeSnapshot.value?.platform
     || screenSnapshot.value?.platform
     || draftPlatform.value;
+  const resultScopePlatform: Platform | "all" = resultPlatformFilter.value === "all"
+    ? (parallelAllSelected.value ? "all" : platform)
+    : resultPlatformFilter.value;
+  const historyCapsulePlatform: Platform | "all" = resultPlatformFilter.value === "all"
+    && parallelAllSelected.value
+    ? "all"
+    : (historyRound.value?.platform || platform);
   if (flowIslandTracks.value.length) {
     const facts = flowIslandTracks.value;
     const bad = facts.find((t) => t.status === "failed") || facts.find((t) => t.status === "paused");
@@ -1457,7 +1492,7 @@ const roundStatusPayload = computed<CapsuleStatusPayload | null>(() => {
     const counts = resultCountsFromPipeline(filteredPipelineResult.value);
     const g = groups.value;
     const judged = g.matched.length + g.unmatched.length + g.uncertain.length + g.dropped.length;
-    return { platform, phase: "judged" as const, judged, scope, ...capsuleNavigationMeta("none"), capsule: { state: "completed", platform, results: counts }, integrity };
+    return { platform, phase: "judged" as const, judged, scope, ...capsuleNavigationMeta("none"), capsule: { state: "completed", platform: resultScopePlatform, results: counts }, integrity };
   }
 
   // A terminal Flow projection is the public lifecycle owner for a parallel
@@ -1615,7 +1650,7 @@ const roundStatusPayload = computed<CapsuleStatusPayload | null>(() => {
       platform, phase: "scraping" as const, judged: 0, scope: platform,
       ...capsuleNavigationMeta("screen"),
       capsule: {
-        state: "attention", platform,
+        state: "attention", platform: isAggregateHistory.value ? "all" as const : platform,
         attention: interrupted ? {
           // 完整性结论的中断同样走 paused 通道：性质写实，通知行标题才不会说成已暂停。
           kind: "paused" as const,
@@ -1635,10 +1670,11 @@ const roundStatusPayload = computed<CapsuleStatusPayload | null>(() => {
     if (isScrapedOnly.value) {
       const total = historyRound.value.jobCount;
       return {
-        platform: historyRound.value.platform, phase: "scraped" as const, judged: total, scope: "history" as const,
+        platform: historyRound.value.platform,
+        phase: "scraped" as const, judged: total, scope: "history" as const,
         ...capsuleNavigationMeta("none"),
         capsule: {
-          state: "completed", platform: historyRound.value.platform,
+          state: "completed", platform: historyCapsulePlatform,
           results: { matched: total, pending: 0 },
         },
         integrity: integrityForDisplay,
@@ -1648,10 +1684,11 @@ const roundStatusPayload = computed<CapsuleStatusPayload | null>(() => {
     const g = groups.value;
     const judged = g.matched.length + g.unmatched.length + g.uncertain.length + g.dropped.length;
     return {
-      platform: historyRound.value.platform, phase: "judged" as const, judged, scope: "history" as const,
+      platform: historyRound.value.platform,
+      phase: "judged" as const, judged, scope: "history" as const,
       ...capsuleNavigationMeta("none"),
       capsule: {
-        state: "completed", platform: historyRound.value.platform,
+        state: "completed", platform: historyCapsulePlatform,
         results: counts,
       },
       integrity: integrityForDisplay,
@@ -1677,7 +1714,7 @@ const roundStatusPayload = computed<CapsuleStatusPayload | null>(() => {
     return {
       platform, phase: "judged" as const, judged, scope,
       ...capsuleNavigationMeta("none"),
-      capsule: { state: "completed", platform, results: counts },
+      capsule: { state: "completed", platform: resultScopePlatform, results: counts },
       integrity: integrityForDisplay,
     };
   }
@@ -1686,7 +1723,7 @@ const roundStatusPayload = computed<CapsuleStatusPayload | null>(() => {
   return {
     platform, phase: "scraped" as const, judged: 0, scope: platform,
     ...capsuleNavigationMeta("none"),
-    capsule: { state: "idle", platform },
+    capsule: { state: "idle", platform: parallelAllSelected.value ? "all" : platform },
   };
 });
 
@@ -1800,6 +1837,8 @@ return {
   historyRound,
   platformBeforeHistory,
   historyMode,
+  historyAggregateFlowId,
+  isAggregateHistory,
   returningFromHistory,
   taskCompletedToast,
   currentRoundStatus,
@@ -1839,6 +1878,10 @@ return {
   pollTimer,
   scopeLocked,
   scopeLockReason,
+  platformLocked,
+  platformLockReason,
+  parallelAllSelected,
+  setParallelAllSelected,
   enabledSteps,
   completedSteps,
   setFlowCompletedSteps,

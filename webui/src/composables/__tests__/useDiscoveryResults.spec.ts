@@ -102,6 +102,90 @@ describe("useDiscoveryResults latest platform identity", () => {
     expect(document.documentElement.getAttribute("data-platform")).toBe("zhilian");
   });
 
+  it("does not let a scraped_only snapshot overwrite an existing four-bucket result", async () => {
+    apiRequestMock.mockImplementation(async (url: string) => {
+      if (String(url).includes("/api/latest-pipeline-result")) return result("boss", "raw-boss-newer");
+      if (String(url).includes("/api/task-state/")) return { total: 0 };
+      return {};
+    });
+    const state = useDiscoveryState({ profileId: "platform-result-test" }, () => {});
+    const results = useDiscoveryResults(state, makeDeps());
+    state.pipelineResult.value = {
+      ok: true,
+      platform: "boss",
+      jobs: [
+        { job_id: "bm1", platform: "boss", title: "BOSS 已筛岗位", verdict: "match" },
+        { job_id: "zm1", platform: "zhilian", title: "智联已筛岗位", verdict: "match" },
+      ],
+      dropped: [{ job_id: "bd1", platform: "boss", title: "剔除岗位", verdict: "dropped" }],
+      total_scraped: 3, total_kept: 2, total_matched: 2, total_dropped: 1,
+    } as unknown as NonNullable<typeof state.pipelineResult.value>;
+    state.resultLoaded.value = true;
+    state.currentRoundStatus.value = "screened";
+    state.resultPlatformFilter.value = "all";
+
+    await results.loadLatestResult({ preservePresentation: true });
+
+    expect(state.currentRoundStatus.value).toBe("screened");
+    expect(state.isScrapedOnly.value).toBe(false);
+    expect(state.resultTabs.value.map((tab) => tab.label)).toEqual(["匹配", "不匹配", "待确认", "已筛除"]);
+    expect(state.groups.value.matched.map((job) => job.title).sort()).toEqual(["BOSS 已筛岗位", "智联已筛岗位"]);
+    expect(state.pipelineResult.value?.jobs).toHaveLength(2);
+  });
+
+  it("库中仅剩 BOSS 未筛未归档轮时，切 BOSS/智联/全部目标再拉取都不会串成 BOSS 待筛选 N", async () => {
+    // 复刻用户现场：返回的全局 latest 是 BOSS scraped_only e06149da（已筛选轮已归档）。
+    apiRequestMock.mockImplementation(async (url: string) => {
+      if (String(url).includes("/api/latest-pipeline-result")) return result("boss", "e06149da");
+      if (String(url).includes("/api/task-state/")) return { total: 5 };
+      return {};
+    });
+    const state = useDiscoveryState({ profileId: "platform-result-test" }, () => {});
+    const results = useDiscoveryResults(state, makeDeps());
+    state.pipelineResult.value = {
+      ok: true, platform: "boss", flow_selection: "all",
+      jobs: [
+        { job_id: "bm-keep", platform: "boss", title: "BOSS 四桶保留岗", verdict: "match" },
+        { job_id: "zm-keep", platform: "zhilian", title: "智联四桶保留岗", verdict: "match" },
+      ],
+      dropped: [], total_scraped: 2, total_kept: 2, total_matched: 2, total_dropped: 0,
+    } as unknown as NonNullable<typeof state.pipelineResult.value>;
+    state.resultLoaded.value = true;
+    state.currentRoundStatus.value = "screened";
+
+    for (const target of ["boss", "zhilian", "all"] as const) {
+      state.draftPlatform.value = target === "all" ? "boss" : target;
+      state.setParallelAllSelected(target === "all");
+      await results.loadLatestResult();
+      expect(state.currentRoundStatus.value).toBe("screened");
+      expect(state.isScrapedOnly.value).toBe(false);
+      state.resultPlatformFilter.value = "boss";
+      expect(state.groups.value.matched.map((job) => job.title)).toEqual(["BOSS 四桶保留岗"]);
+      state.resultPlatformFilter.value = "zhilian";
+      expect(state.groups.value.matched.map((job) => job.title)).toEqual(["智联四桶保留岗"]);
+      state.resultPlatformFilter.value = "all";
+    }
+  });
+
+  it("still shows single 待筛选 bucket for a genuine non-history scraped_only scene when stage is empty", async () => {
+    const twoRaw = result("boss", "raw-only-stage");
+    twoRaw.result.jobs.push({ job_id: "boss-job-2", platform: "boss", title: "第二条未筛", verdict: "" });
+    twoRaw.result.total_scraped = 2;
+    apiRequestMock.mockImplementation(async (url: string) => {
+      if (String(url).includes("/api/latest-pipeline-result")) return twoRaw;
+      if (String(url).includes("/api/task-state/")) return { total: 2 };
+      return {};
+    });
+    const state = useDiscoveryState({ profileId: "platform-result-test" }, () => {});
+    const results = useDiscoveryResults(state, makeDeps());
+
+    await results.loadLatestResult();
+
+    expect(state.currentRoundStatus.value).toBe("scraped_only");
+    expect(state.isScrapedOnly.value).toBe(true);
+    expect(state.resultTabs.value).toEqual([{ id: "matched", label: "待筛选", count: 2 }]);
+  });
+
   it("does not let background loadLatestResult overwrite history round status while historyMode is on", async () => {
     const latest = result("boss", "boss-scraped-latest");
     apiRequestMock.mockImplementation(async () => latest);
@@ -1795,5 +1879,111 @@ describe("useDiscoveryResults Flow export and result sources", () => {
     await results.loadLatestResult();
 
     expect(state.resultRunIds.value).toEqual({ boss: "", zhilian: "z-latest" });
+  });
+
+  describe("enterHistoryFlow 聚合历史打开", () => {
+    const flowPayload = {
+      flow_id: "flow-agg-1",
+      selection: "all",
+      status: "done",
+      result_status: "done",
+      integrity: { conclusion: "succeeded" as const, label: "完整成功" },
+      tracks: [
+        {
+          platform: "boss", status: "done", result_status: "done", result_run_id: "rb-boss", scrape_run_id: "sb-boss",
+          jobs: [
+            { job_id: "bm1", platform: "boss", verdict: "match", title: "BOSS匹配1" },
+            { job_id: "bu1", platform: "boss", verdict: "uncertain", title: "BOSS待定1", verdict_reason: "仍需人工确认" },
+          ],
+          dropped: [{ platform: "boss", platform_job_id: "bd1", title: "BOSS剔除1" }],
+        },
+        {
+          platform: "zhilian", status: "done", result_status: "done", result_run_id: "rz-zl", scrape_run_id: "sz-zl",
+          jobs: [
+            { job_id: "zm1", platform: "zhilian", verdict: "match", title: "智联匹配1" },
+            { job_id: "zm2", platform: "zhilian", verdict: "match", title: "智联匹配2" },
+            { job_id: "zn1", platform: "zhilian", verdict: "not_match", title: "智联不匹配1" },
+          ],
+          dropped: [
+            { platform: "zhilian", platform_job_id: "zd1", title: "智联剔除1" },
+            { platform: "zhilian", platform_job_id: "zd2", title: "智联剔除2" },
+          ],
+        },
+      ],
+    };
+
+    function setupAggregate() {
+      const fetchFlowResults = vi.fn(async (id: string) => (id === "flow-agg-1" ? flowPayload : null));
+      apiRequestMock.mockImplementation(async (url: string) => {
+        if (String(url).includes("/api/latest-pipeline-result")) {
+          return {
+            ok: true, has_result: true, source_run_id: "latest-screened-1", platform: "boss",
+            status: "done", result_status: "done",
+            result: {
+              ok: true, jobs: [{ job_id: "lat-m1", platform: "boss", verdict: "match", title: "最新匹配岗" }],
+              dropped: [], total_scraped: 1, total_kept: 1, total_matched: 1, total_dropped: 0,
+            },
+          };
+        }
+        if (String(url).includes("/api/task-state/")) return { total: 1 };
+        return {};
+      });
+      const state = useDiscoveryState({ profileId: "platform-result-test" }, () => {});
+      const results = useDiscoveryResults(state, makeDeps(), ref(null), fetchFlowResults);
+      return { state, results, fetchFlowResults };
+    }
+
+    it("拉合流接口落进 pipelineResult，合并两平台四桶且平台口径为全部", async () => {
+      const { state, results } = setupAggregate();
+      expect(typeof (results as Record<string, unknown>).enterHistoryFlow).toBe("function");
+
+      const ok = await (results as unknown as { enterHistoryFlow(id: string): Promise<boolean> }).enterHistoryFlow("flow-agg-1");
+      expect(ok).toBe(true);
+      expect(state.historyMode.value).toBe(true);
+      expect(state.isAggregateHistory.value).toBe(true);
+      expect(state.resultPlatformFilter.value).toBe("all");
+      expect(state.isScrapedOnly.value).toBe(false);
+      expect(state.resultLoaded.value).toBe(true);
+      expect(state.groups.value.matched).toHaveLength(3);
+      expect(state.groups.value.unmatched).toHaveLength(1);
+      expect(state.groups.value.uncertain).toHaveLength(1);
+      expect(state.groups.value.dropped).toHaveLength(3);
+      expect(state.groups.value.matched.map((j) => j.platform).sort()).toEqual(["boss", "zhilian", "zhilian"]);
+      expect(state.resultRunIds.value).toEqual({ boss: "rb-boss", zhilian: "rz-zl" });
+      expect(state.roundStatusPayload.value?.capsule.platform).toBe("all");
+
+      // 聚合历史内的平台筛选默认「全部」，本地筛选仍可用且能切回全部
+      results.onResultPlatformFilterChange("zhilian");
+      expect(state.groups.value.matched).toHaveLength(2);
+      results.onResultPlatformFilterChange("all");
+      expect(state.groups.value.matched).toHaveLength(3);
+
+      // 迟到的 latest 加载不得覆盖聚合历史四桶
+      await results.loadLatestResult();
+      expect(state.historyRound.value?.runId).toBe("flow-agg-1");
+      expect(state.groups.value.matched).toHaveLength(3);
+    });
+
+    it("支持从聚合历史回到最新结果，且之后打开单平台历史不被聚合标记污染", async () => {
+      const { state, results } = setupAggregate();
+      const enterAgg = (results as unknown as { enterHistoryFlow(id: string): Promise<boolean> }).enterHistoryFlow;
+      expect(await enterAgg("flow-agg-1")).toBe(true);
+
+      const landed = await results.returnToLatest();
+      expect(landed).toBe("results");
+      expect(state.historyMode.value).toBe(false);
+      expect(state.isAggregateHistory.value).toBe(false);
+      expect(state.historyRound.value).toBeNull();
+      expect((state.pipelineResult.value?.jobs || []).map((j) => j.job_id)).toEqual(["lat-m1"]);
+
+      await enterAgg("flow-agg-1");
+      results.enterHistoryRound({
+        ok: true, has_result: true, source_run_id: "single-b-run", platform: "boss", status: "done",
+        result: { ok: true, jobs: [{ job_id: "sb1", platform: "boss", verdict: "match" }], dropped: [] },
+      } as never);
+      expect(state.isAggregateHistory.value).toBe(false);
+      expect(state.resultPlatformFilter.value).toBe("boss");
+      expect(state.roundStatusPayload.value?.capsule.platform).toBe("boss");
+    });
   });
 });

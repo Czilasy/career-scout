@@ -19,10 +19,10 @@ function makeStatus(
   overrides: Partial<CapsuleStatusPayload> = {},
 ): CapsuleStatusPayload {
   return {
-    platform: capsule.platform,
+    platform: capsule.platform === "all" ? "boss" : capsule.platform,
     phase: "judged",
     judged: 0,
-    scope: capsule.platform,
+    scope: capsule.platform === "all" ? "all" : capsule.platform,
     capsule,
     ...overrides,
   };
@@ -103,6 +103,27 @@ describe("DynamicIsland 四态渲染（胶囊本体）", () => {
   it("idle 智联平台显示「智联」", () => {
     const wrapper = mountIsland(makeStatus({ state: "idle", platform: "zhilian" }));
     expect(wrapper.get('[data-testid="dynamic-island-idle"]').text()).toContain("智联");
+  });
+
+  it("idle 全部口径显示「全部」而不是回退上一个单平台", () => {
+    const wrapper = mountIsland({
+      ...makeStatus({ state: "idle", platform: "all" }),
+      platform: "boss",
+      scope: "all",
+    });
+    expect(wrapper.get('[data-testid="dynamic-island-idle"]').text()).toContain("全部");
+    expect(wrapper.get('[data-testid="dynamic-island-idle"]').text()).not.toContain("BOSS");
+    expect(wrapper.get('[data-testid="dynamic-island-idle"]').text()).not.toContain("其它平台");
+  });
+
+  it("completed 全部口径在保留芯片的同时显示「全部」范围标识", () => {
+    const wrapper = mountIsland({
+      ...makeStatus({ state: "completed", platform: "all", results: { matched: 5, pending: 1 } }),
+      platform: "boss",
+      scope: "all",
+    });
+    expect(wrapper.text()).toContain("全部");
+    expect(wrapper.get('[data-testid="island-completed-value"]').text()).toContain("匹配 5");
   });
 
   it("running：显示「正在抓取 N/M」+ live dot", () => {

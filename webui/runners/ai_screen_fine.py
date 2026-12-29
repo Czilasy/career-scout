@@ -6,7 +6,40 @@ JD 精筛执行体：断点恢复已判定集合、无画像跳过精筛、分�
 """
 
 from __future__ import annotations
+from collections.abc import Mapping
 from webui import ai as ai_service
+
+_UNCERTAIN_FAILURE_REASON_MARKERS = (
+    "未抓到 JD",
+    "AI 精筛失败",
+    "AI 未返回该岗位判定",
+    "AI 判定与已选条件矛盾",
+    "AI 响应超时",
+    "API 密钥无效",
+    "无法连接 AI 服务",
+    "AI 返回了无法解析",
+    "AI 返回内容被截断",
+    "AI 服务限流",
+    "AI 额度已",
+    "AI 服务暂时不可用",
+    "AI 服务调用失败",
+    "AI 未配置",
+    "AI 密钥失效",
+    "AI 网络或服务故障",
+    "AI 漏回",
+    "AI 失败",
+    "从断点恢复",
+)
+
+
+def is_failure_uncertain_job(job: Mapping) -> bool:
+    """区分 uncertain：True 为未抓到 JD / AI 调用或返回失败，False 为 AI 正常拿不准。"""
+    if not isinstance(job, Mapping) or job.get("verdict") != "uncertain":
+        return False
+    if job.get("jd_failed_code"):
+        return True
+    reason = str(job.get("verdict_reason") or job.get("reason") or "").strip()
+    return any(marker in reason for marker in _UNCERTAIN_FAILURE_REASON_MARKERS)
 
 
 def run_fine_stage(ctx, task_id, enriched, profile_summary, criteria,
@@ -215,7 +248,8 @@ def run_fine_stage(ctx, task_id, enriched, profile_summary, criteria,
         match_count = sum(1 for j in enriched if j.get("verdict") == "match")
         if not match_result.get("degraded"):
             uncertain = sum(1 for j in enriched if j.get("verdict") == "uncertain")
-            if uncertain:
+            failed_uncertain = sum(1 for j in enriched if is_failure_uncertain_job(j))
+            if failed_uncertain:
                 _wb.record_for_owner("screening", task_id, {
                     "idempotency_key": f"ai-fine-incomplete:{task_id}",
                     "event_type": "unit_incomplete", "occurred_at": _now(),

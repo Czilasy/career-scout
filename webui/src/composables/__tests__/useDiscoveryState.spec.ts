@@ -885,6 +885,45 @@ describe("useDiscoveryState.scopeLockReason（禁用原因如实说明）", () =
   });
 });
 
+describe("platformLocked 平台切换锁与灵动岛平台名口径", () => {
+  it("第 1/2 步可切平台（第 2 步表单也可编辑），第 3/4 步锁平台按钮且提示不谎称进行中", () => {
+    const state = useDiscoveryState({ profileId: "plat-lock-steps" }, () => {});
+    expect(state.platformLocked.value).toBe(false);
+    expect(state.platformLockReason.value).toBe("");
+
+    state.activeStep.value = "search";
+    expect(state.platformLocked.value).toBe(false);
+    expect(state.scopeLocked.value).toBe(false);
+
+    state.activeStep.value = "screen";
+    expect(state.platformLocked.value).toBe(true);
+    expect(state.platformLockReason.value).toContain("平台已锁定");
+    expect(state.platformLockReason.value).not.toContain("任务进行中");
+    state.activeStep.value = "results";
+    expect(state.platformLocked.value).toBe(true);
+  });
+
+  it("灵动岛平台口径跟随全部/单平台目标与全部历史", () => {
+    const state = useDiscoveryState({ profileId: "plat-capsule-name" }, () => {});
+    state.setParallelAllSelected(true);
+    expect(state.roundStatusPayload.value?.capsule.platform).toBe("all");
+
+    state.setParallelAllSelected(false);
+    state.draftPlatform.value = "zhilian";
+    expect(state.roundStatusPayload.value?.capsule.platform).toBe("zhilian");
+    state.draftPlatform.value = "boss";
+    expect(state.roundStatusPayload.value?.capsule.platform).toBe("boss");
+
+    state.historyRound.value = { runId: "hf1", platform: "boss", status: "done", jobCount: 4 };
+    state.resultPlatformFilter.value = "all";
+    state.setParallelAllSelected(true);
+    expect(state.roundStatusPayload.value?.capsule.platform).toBe("all");
+    state.resultPlatformFilter.value = "zhilian";
+    state.historyRound.value.platform = "zhilian";
+    expect(state.roundStatusPayload.value?.capsule.platform).toBe("zhilian");
+  });
+});
+
 // SPEC 046 第五轮：判活只允许一份口径，落在树干；落点跟随流程投影。
 // 真实现场——并行流程的活动线由协调器投影成 flowActive，本地三个任务快照仍是上一轮
 // 终态、暂停轮次为空：树干 hasLiveTaskState 认这个活，落点派生此前不认，于是

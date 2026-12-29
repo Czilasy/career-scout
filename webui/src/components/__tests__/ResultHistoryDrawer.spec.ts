@@ -227,7 +227,7 @@ describe("ResultHistoryDrawer", () => {
     expect(wrapper.emitted("delete-round")).toEqual([[recent]]);
   });
 
-  it("only opens a Flow track when a result snapshot id exists", async () => {
+  it("aggregate flow tracks never open a single result round directly", async () => {
     const flow: FlowHistoryItem = {
       flow_id: "flow-track-identities",
       profile_id: "profile-flow",
@@ -258,13 +258,14 @@ describe("ResultHistoryDrawer", () => {
     };
     const wrapper = await mountDrawer({ items: [], flowItems: [flow] });
 
-    // 详情入口只认结果轮；抓取任务线在、日志入口就必须在（见下方删除轮回归）。
+    // 聚合页子块不再各自做单轨打开按钮；无结果轮的轨道仍如实显示失败且日志入口保留。
     expect(wrapper.find(
-      '[data-testid="history-flow-track"][data-platform="boss"] .history-flow-track-line[role=button]',
+      '[data-testid="history-flow-track"] .history-flow-track-line[role=button]',
     ).exists()).toBe(false);
     expect(wrapper.get('[data-testid="history-flow-track"][data-platform="boss"] .history-flow-track-line--static').text()).toContain("失败");
-    await wrapper.get('[data-testid="history-flow-track"][data-platform="zhilian"] .history-flow-track-line[role=button]').trigger("click");
-    expect(wrapper.emitted("open-round")).toEqual([["result-snapshot"]]);
+    await wrapper.get('[data-testid="history-flow-track"][data-platform="zhilian"] .history-round-row').trigger("click");
+    expect(wrapper.emitted("open-round")).toBeUndefined();
+    expect(wrapper.emitted("open-flow")).toEqual([["flow-track-identities"]]);
   });
 
   // 删除结果轮 = DELETE FROM screening_runs：外键把 flow_tracks.result_run_id 清成
@@ -303,9 +304,8 @@ describe("ResultHistoryDrawer", () => {
       expect(wrapper.emitted("view-log")?.at(-1)).toEqual([expect.objectContaining({
         scrape_task_id: scrapeTaskId,
       })]);
-      // 旧空壳也能手动删除，详情入口仍然只认真实结果轮。
-      await track.get('[data-testid="history-delete-trigger"]').trigger("click");
-      expect(wrapper.emitted("confirm-delete")?.at(-1)).toEqual([expect.objectContaining({ run_id: `${platform}-track` })]);
+      // 聚合页已去掉子块单轨删除，删除只留卡片顶部的「删除整条流程」。
+      expect(track.find('[data-testid="history-delete-trigger"]').exists()).toBe(false);
       expect(track.find(".history-flow-track-line[role=button]").exists()).toBe(false);
     }
   });
@@ -448,9 +448,8 @@ describe("ResultHistoryDrawer", () => {
     expect(wrapper.findAll('[data-testid="history-round-row"]')).toHaveLength(0);
   });
 
-  // 真实 Flow 的结果轮同样是可删除、可看日志的轮次：卡片内必须保留等价入口，
-  // 不能因为换成分层卡片就把 043 的能力弱化掉。
-  it("keeps delete and log entries on a Flow track that owns a result round", async () => {
+  // 聚合卡保留日志入口、去掉单轨删除（只留顶部删除整条流程）；单平台页签卡片保留单轨删除与确认。
+  it("keeps log entries on aggregate tracks and per-track delete on platform tab Flow tracks", async () => {
     const realFlow: FlowHistoryItem = {
       flow_id: "flow-actions",
       profile_id: "profile-actions",
@@ -473,13 +472,18 @@ describe("ResultHistoryDrawer", () => {
     expect(wrapper.emitted("view-log")).toEqual([[expect.objectContaining({
       run_id: "flow-result", scrape_task_id: "flow-scrape",
     })]]);
+    expect(wrapper.emitted("open-flow")).toBeUndefined();
+    expect(track.find('[data-testid="history-delete-trigger"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="history-flow-delete-trigger"]').exists()).toBe(true);
 
-    await track.get('[data-testid="history-delete-trigger"]').trigger("click");
-    expect(wrapper.emitted("confirm-delete")).toEqual([[expect.objectContaining({ run_id: "flow-result" })]]);
+    const singleBossFlow: FlowHistoryItem = { ...realFlow, selection: "boss" };
+    const singleTab = await mountDrawer({ items: [], flowItems: [singleBossFlow] });
+    await singleTab.get('[data-testid="history-delete-trigger"]').trigger("click");
+    expect(singleTab.emitted("confirm-delete")).toEqual([[expect.objectContaining({ run_id: "flow-result" })]]);
 
     const confirming = await mountDrawer({
       items: [],
-      flowItems: [realFlow],
+      flowItems: [singleBossFlow],
       deleteTarget: { run_id: "flow-result", platform: "boss" } as HistoryRoundItem,
     });
     await confirming.get('[data-testid="history-delete-confirm-yes"]').trigger("click");
@@ -703,13 +707,13 @@ describe("ResultHistoryDrawer", () => {
     expect(wrapper.emitted("delete-flow")?.[0]).toEqual([flow]);
   });
 
-  // 聚合卡里的平台轨道删除：磨砂层覆盖该轨，行内容原样留在层后（磨砂才有可糊的东西），
+  // 平台页签的单轨删除：磨砂层覆盖该轨，行内容原样留在层后（磨砂才有可糊的东西），
   // 轨道高度不随确认变化；确认期间该轨的动作入口让位，行不再可点开。
   it("overlays the platform track with glass while keeping the row underneath", async () => {
     const flow: FlowHistoryItem = {
       flow_id: "flow-track-glass",
       profile_id: "profile-flow",
-      selection: "all",
+      selection: "boss",
       status: "done",
       created_at: "2026-10-01 10:00:00",
       updated_at: "2026-10-01 10:05:00",
@@ -778,6 +782,7 @@ describe("ResultHistoryDrawer", () => {
     expect(row.attributes("role")).toBeUndefined();
     await row.trigger("click");
     expect(wrapper.emitted("open-round")).toBeUndefined();
+    expect(wrapper.emitted("open-flow")).toBeUndefined();
     // 表头删除按钮留在原位（只停用），卡片布局不因确认层出现而位移。
     const headDelete = wrapper.get('[data-testid="history-flow-delete-trigger"]');
     expect(headDelete.attributes("disabled")).toBeDefined();
@@ -826,5 +831,123 @@ describe("ResultHistoryDrawer", () => {
     } as HistoryRoundDetail;
     const wrapper = await mountDrawer({ detail });
     expect(wrapper.find('[data-testid="history-detail-location"]').exists()).toBe(false);
+  });
+
+  it("聚合页流程卡整块是一个大按钮，点标题、空白、BOSS 块、智联块都只发 open-flow", async () => {
+    const flow: FlowHistoryItem = {
+      flow_id: "flow-whole-card",
+      profile_id: "profile-flow",
+      selection: "all",
+      status: "done",
+      created_at: "2026-10-01 10:00:00",
+      updated_at: "2026-10-01 10:05:00",
+      legacy: false,
+      screened_count: 6,
+      tracks: [
+        { id: "tb", platform: "boss", status: "done", result_run_id: "boss-r1", scrape_run_id: "boss-s1", jobs: [{ job_id: "b1" }], dropped: [], screened_count: 4, can_delete: true },
+        { id: "tz", platform: "zhilian", status: "done", result_run_id: "z-r1", scrape_run_id: "z-s1", jobs: [{ job_id: "z1" }], dropped: [], screened_count: 2, can_delete: true },
+      ],
+    };
+    const wrapper = await mountDrawer({
+      items: [
+        item({ run_id: "boss-r1", platform: "boss", total_scraped: 10, total_matched: 3, mismatch_count: 2, pending_count: 1, total_dropped: 6 }),
+        item({ run_id: "z-r1", platform: "zhilian", total_scraped: 6, total_matched: 2, mismatch_count: 1, pending_count: 0, total_dropped: 3 }),
+      ],
+      flowItems: [flow],
+    });
+
+    const card = wrapper.get('[data-testid="history-flow-card"]');
+    expect(card.attributes("role")).toBe("button");
+    expect(card.attributes("tabindex")).toBe("0");
+
+    // 子块只显示小计数字：不再有单轨打开入口（无 role=button、无 history-round-row testid）和单轨删除按钮
+    const lines = card.findAll(".history-round-row");
+    expect(lines).toHaveLength(2);
+    for (const line of lines) {
+      expect(line.attributes("role")).toBeUndefined();
+      expect(line.attributes("tabindex")).toBeUndefined();
+      expect(line.attributes("data-testid")).toBeUndefined();
+      expect(line.find('[data-testid="history-delete-trigger"]').exists()).toBe(false);
+    }
+    expect(card.get('[data-testid="history-flow-track"][data-platform="boss"] [data-testid="history-round-total"]').text()).toContain("10");
+    expect(card.get('[data-testid="history-flow-track"][data-platform="boss"] [data-testid="history-round-meta"]').text()).toContain("匹配 3");
+    expect(card.get('[data-testid="history-flow-track"][data-platform="zhilian"] [data-testid="history-round-meta"]').text()).toContain("匹配 2");
+    expect(card.findAll('[data-testid="history-log-trigger"]')).toHaveLength(2);
+
+    await card.get(".history-flow-head strong").trigger("click");
+    await card.trigger("click");
+    await card.get('[data-testid="history-flow-track"][data-platform="boss"]').trigger("click");
+    await card.get('[data-testid="history-flow-track"][data-platform="zhilian"]').trigger("click");
+    await card.get('[data-testid="history-flow-track"][data-platform="boss"] .history-round-meta').trigger("click");
+
+    expect(wrapper.emitted("open-flow")).toEqual([
+      ["flow-whole-card"], ["flow-whole-card"], ["flow-whole-card"], ["flow-whole-card"], ["flow-whole-card"],
+    ]);
+    expect(wrapper.emitted("open-round")).toBeUndefined();
+
+    // 日志按钮和删除整条流程按钮保留，且不冒泡触发卡片打开
+    await card.get('[data-testid="history-flow-track"][data-platform="boss"] [data-testid="history-log-trigger"]').trigger("click");
+    expect(wrapper.emitted("view-log")).toHaveLength(1);
+    expect(wrapper.emitted("open-flow")).toHaveLength(5);
+
+    await card.get('[data-testid="history-flow-delete-trigger"]').trigger("click");
+    expect(wrapper.emitted("confirm-delete-flow")).toHaveLength(1);
+    expect(wrapper.emitted("open-flow")).toHaveLength(5);
+
+    await wrapper.setProps({ flowDeleteTarget: flow });
+    await wrapper.get('[data-testid="history-flow-delete-confirm-no"]').trigger("click");
+    expect(wrapper.emitted("cancel-delete")).toHaveLength(1);
+    expect(wrapper.emitted("open-flow")).toHaveLength(5);
+  });
+
+  it("抽屉顶部 BOSS / 智联页签保持原样：单平台打开仍发 open-round，单轨删除保留", async () => {
+    const aggFlow: FlowHistoryItem = {
+      flow_id: "flow-agg-keep-tabs",
+      profile_id: "profile-flow",
+      selection: "all",
+      status: "done",
+      legacy: false,
+      tracks: [
+        { platform: "boss", status: "done", result_run_id: "agg-b-r", scrape_run_id: "agg-b-s", jobs: [] },
+        { platform: "zhilian", status: "done", result_run_id: "agg-z-r", scrape_run_id: "agg-z-s", jobs: [] },
+      ],
+    };
+    const bossFlow: FlowHistoryItem = {
+      flow_id: "flow-single-boss",
+      profile_id: "profile-flow",
+      selection: "boss",
+      status: "done",
+      legacy: false,
+      tracks: [
+        { platform: "boss", status: "done", result_run_id: "single-b-r", scrape_run_id: "single-b-s", jobs: [{ job_id: "sb1" }] },
+      ],
+    };
+    const wrapper = await mountDrawer({
+      items: [
+        item({ run_id: "agg-b-r", platform: "boss" }),
+        item({ run_id: "agg-z-r", platform: "zhilian" }),
+        item({ run_id: "single-b-r", platform: "boss", scrape_task_id: "single-b-s" }),
+      ],
+      flowItems: [aggFlow, bossFlow],
+    });
+
+    await wrapper.get('[data-testid="history-platform-tab-boss"]').trigger("click");
+    const singleFlowRow = wrapper.get('[data-testid="history-round-row"][data-run-id="single-b-r"]');
+    expect(singleFlowRow.attributes("role")).toBe("button");
+    expect(singleFlowRow.find('[data-testid="history-delete-trigger"]').exists()).toBe(true);
+    await singleFlowRow.trigger("click");
+    expect(wrapper.emitted("open-round")).toEqual([["single-b-r"]]);
+    expect(wrapper.emitted("open-flow")).toBeUndefined();
+
+    await singleFlowRow.get('[data-testid="history-delete-trigger"]').trigger("click");
+    expect(wrapper.emitted("confirm-delete")).toHaveLength(1);
+    expect(wrapper.emitted("open-round")).toEqual([["single-b-r"]]);
+
+    // 聚合流程里的 BOSS 轮次在 BOSS 页签平铺列表中仍按单轮打开
+    await wrapper.get('[data-testid="history-platform-tab-zhilian"]').trigger("click");
+    const flatZl = wrapper.get('[data-testid="history-round-row"][data-run-id="agg-z-r"]');
+    await flatZl.trigger("click");
+    expect(wrapper.emitted("open-round")).toEqual([["single-b-r"], ["agg-z-r"]]);
+    expect(wrapper.emitted("open-flow")).toBeUndefined();
   });
 });

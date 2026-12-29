@@ -386,4 +386,50 @@ describe("JobWorkspace scene handoff", () => {
 
     expect(wrapper.emitted("selection-fallback")).toHaveLength(1);
   });
+
+  it("区分待确认岗位的三类原因：未抓到 JD、AI 筛选失败、AI 拿不准需核实", async () => {
+    const wrapper = mount(JobWorkspace, {
+      props: {
+        jobs: [
+          job({
+            job_id: "jd-missing", platform_job_id: "jd-missing", platform: "boss",
+            title: "未抓到JD岗", verdict: "uncertain", jd: "",
+            verdict_reason: "未抓到 JD（岗位详情请求超时），无法精筛",
+          }),
+          job({
+            job_id: "ai-failed", platform_job_id: "ai-failed", platform: "boss",
+            title: "AI失败岗", verdict: "uncertain", jd: "负责后端开发",
+            verdict_reason: "AI 响应超时，请稍后重试，待人工确认",
+          }),
+          job({
+            job_id: "ai-unsure", platform_job_id: "ai-unsure", platform: "boss",
+            title: "AI拿不准岗", verdict: "uncertain", jd: "负责后端开发",
+            verdict_reason: "信息不足，仍需人工确认",
+          }),
+        ],
+        emptyMessage: "暂无岗位",
+        sceneIdentity: { profileId: "profile-uncertain-kind", runEpoch: "run-uncertain-kind", platform: "boss" },
+      },
+    });
+    await wrapper.vm.$nextTick();
+
+    const badges = wrapper.findAll('[data-testid="job-row-uncertain-kind"]');
+    expect(badges).toHaveLength(3);
+    expect(badges.map((b) => [b.attributes("data-kind"), b.text()])).toEqual([
+      ["jd_missing", "未抓到 JD"],
+      ["ai_failed", "AI 筛选失败"],
+      ["ai_unsure", "AI 拿不准需核实"],
+    ]);
+
+    await wrapper.findAll('[data-testid="job-row"]')[1]!.trigger("click");
+    await wrapper.vm.$nextTick();
+    const detailTag = wrapper.get('[data-testid="detail-uncertain-kind"]');
+    expect(detailTag.attributes("data-kind")).toBe("ai_failed");
+    expect(detailTag.text()).toBe("AI 筛选失败");
+
+    await wrapper.findAll('[data-testid="job-row"]')[2]!.trigger("click");
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get('[data-testid="detail-uncertain-kind"]').attributes("data-kind")).toBe("ai_unsure");
+    await wrapper.unmount();
+  });
 });

@@ -141,6 +141,199 @@ describe("DiscoveryView", () => {
     vi.unstubAllGlobals();
   });
 
+  it("切结果分类页签导致选中岗位不在新列表时静默选中第一条，不发原选中岗位丢失通知", async () => {
+    const profileId = "profile-silent-fallback";
+    const matchedJobs = [
+      { job_id: "m-1", platform_job_id: "m-1", platform: "boss", title: "匹配岗一", verdict: "match", verdict_reason: "技能匹配" },
+      { job_id: "m-2", platform_job_id: "m-2", platform: "boss", title: "匹配岗二", verdict: "match", verdict_reason: "技能匹配" },
+    ];
+    const uncertainJobs = [
+      { job_id: "u-1", platform_job_id: "u-1", platform: "boss", title: "待定岗一", verdict: "uncertain", verdict_reason: "信息不足，仍需人工确认" },
+      { job_id: "u-2", platform_job_id: "u-2", platform: "boss", title: "待定岗二", verdict: "uncertain", verdict_reason: "拿不准，需核实" },
+    ];
+    const allJobs = [...matchedJobs, ...uncertainJobs];
+    sessionStorage.setItem(`career-scout-round-epoch:${profileId}`, "round-silent-fallback");
+    sessionStorage.setItem(`career-scout-workflow:${profileId}`, JSON.stringify({
+      version: 2, unfinished: false, completed: true, activeStep: "results", analysisReady: true,
+      keywords: [{ word: "Python", recommended: false }], selectedKeywords: ["Python"], cityText: "上海",
+      filterValues: { boss: {}, zhilian: {} }, profileSummary: "画像", profileFacts: {},
+      scrapeTaskId: "scrape-sf", screenTaskId: "screen-sf", pausedRunId: "", interruptedRunId: "", recrawlTaskId: "",
+      scrapeCompleted: true, scrapeSnapshot: { status: "completed", progress: {}, logs: [], platform: "boss" },
+      screenSnapshot: { status: "completed", progress: {}, logs: [], platform: "boss" }, recrawlSnapshot: null,
+      pipelineResult: { ok: true, platform: "boss", jobs: allJobs, dropped: [], total_scraped: 4, total_kept: 4, total_matched: 2, total_dropped: 0 },
+      pipelineResultRunId: "run-sf", currentRoundStatus: "screened", resultLoaded: true,
+      resultsPageSeen: true, activeCategory: "matched", resultPlatformFilter: "all", platform: "boss", resultPlatform: "boss",
+    }));
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/latest-pipeline-result")) {
+        return response({
+          ok: true, has_result: true, source_run_id: "run-sf", platform: "boss",
+          status: "done", result_status: "done", started_at: 1000, finished_at: 2000,
+          result: {
+            jobs: allJobs.map((j) => ({ ...j })), dropped: [],
+            total_kept: 4, total_dropped: 0, total_scraped: 4, profile_summary: "画像",
+          },
+        });
+      }
+      if (url.includes("/api/latest-running-task")) return response(NO_TASK_PAYLOAD);
+      if (url.includes("/api/flows/current")) return singleFlowCurrentResponse(profileId);
+      return response({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const wrapper = mount(DiscoveryView, { props: { profileId } });
+    await flushPromises();
+
+    await wrapper.findAll('[data-testid="job-row"]')[1]!.trigger("click");
+    await flushPromises();
+    expect(wrapper.get('[data-testid="job-detail"]').text()).toContain("匹配岗二");
+
+    await wrapper.get(".result-tabs .vtab--uncertain").trigger("click");
+    await flushPromises();
+    expect(wrapper.get('[data-testid="job-detail"]').text()).toContain("待定岗一");
+
+    await wrapper.get(".result-tabs .vtab--matched").trigger("click");
+    await flushPromises();
+    expect(wrapper.get('[data-testid="job-detail"]').text()).toContain("匹配岗一");
+
+    await wrapper.get(".result-tabs .vtab--uncertain").trigger("click");
+    await flushPromises();
+    expect(wrapper.get('[data-testid="job-detail"]').text()).toContain("待定岗一");
+
+    const fallbackNotices = (wrapper.emitted("notify") || []).filter((args) => {
+      const notice = args[0] as { message?: string } | undefined;
+      return String(notice?.message || "").includes("原选中岗位已不在新结果中");
+    });
+    expect(fallbackNotices).toEqual([]);
+    wrapper.unmount();
+    vi.unstubAllGlobals();
+  });
+
+  it("聚合历史卡打开合并两平台四桶、历史标记与灵动岛显示全部，回最新可用，单平台页签仍正常", async () => {
+    const profileId = "profile-agg-history-view";
+    const flowResultsPayload = {
+      flow_id: "flow-agg-view", selection: "all", status: "done", result_status: "done",
+      integrity: { conclusion: "succeeded", label: "完整成功" },
+      tracks: [
+        {
+          platform: "boss", status: "done", result_status: "done", result_run_id: "rb-agg", scrape_run_id: "sb-agg",
+          jobs: [
+            { job_id: "bm1", platform: "boss", verdict: "match", title: "聚合BOSS匹配" },
+            { job_id: "bu1", platform: "boss", verdict: "uncertain", title: "聚合BOSS待定", verdict_reason: "仍需人工确认" },
+          ],
+          dropped: [{ platform: "boss", platform_job_id: "bd1", title: "聚合BOSS剔除" }],
+        },
+        {
+          platform: "zhilian", status: "done", result_status: "done", result_run_id: "rz-agg", scrape_run_id: "sz-agg",
+          jobs: [
+            { job_id: "zm1", platform: "zhilian", verdict: "match", title: "聚合智联匹配1" },
+            { job_id: "zm2", platform: "zhilian", verdict: "match", title: "聚合智联匹配2" },
+            { job_id: "zn1", platform: "zhilian", verdict: "not_match", title: "聚合智联不匹配" },
+          ],
+          dropped: [
+            { platform: "zhilian", platform_job_id: "zd1", title: "聚合智联剔除1" },
+            { platform: "zhilian", platform_job_id: "zd2", title: "聚合智联剔除2" },
+          ],
+        },
+      ],
+    };
+    const historyItems = [
+      {
+        run_id: "single-b-r", platform: "boss", status: "done", created_at: "2026-12-28 10:00:00", started_at: null, finished_at: "2026-12-28 10:05:00",
+        total_scraped: 2, total_kept: 2, total_matched: 2, mismatch_count: 0, pending_count: 0, total_dropped: 0,
+        keyword_summary: "后端 / 上海", profile_summary_preview: "后端", archived_at: null, is_latest: true,
+      },
+    ];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/latest-running-task")) return response(NO_TASK_PAYLOAD);
+      if (url.includes("/api/latest-pipeline-result")) {
+        return response({
+          ok: true, has_result: true, source_run_id: "latest-view-1", platform: "boss", status: "done", result_status: "done",
+          result: {
+            ok: true, jobs: [{ job_id: "lv1", platform: "boss", title: "最新单匹配岗", verdict: "match" }],
+            dropped: [], total_scraped: 1, total_kept: 1, total_matched: 1, total_dropped: 0, profile_summary: "画像",
+          },
+          integrity: { conclusion: "succeeded", label: "完整成功" },
+        });
+      }
+      if (url.includes("/api/result-history/flows")) {
+        return response({
+          ok: true,
+          items: [{
+            flow_id: "flow-agg-view", profile_id: profileId, selection: "all", status: "done",
+            created_at: "2026-12-28 10:00:00", updated_at: "2026-12-28 10:05:00", legacy: false, screened_count: 6,
+            tracks: [
+              { platform: "boss", status: "done", result_status: "done", result_run_id: "rb-agg", scrape_run_id: "sb-agg", jobs: [{ job_id: "bm1" }] },
+              { platform: "zhilian", status: "done", result_status: "done", result_run_id: "rz-agg", scrape_run_id: "sz-agg", jobs: [{ job_id: "zm1" }] },
+            ],
+          }],
+        });
+      }
+      if (url.includes("/api/result-history?") || url.endsWith("/api/result-history")) {
+        return response({ ok: true, items: historyItems });
+      }
+      if (url.includes("/api/result-history/single-b-r")) {
+        return response({
+          ok: true, has_result: true, source_run_id: "single-b-r", platform: "boss", status: "done", result_status: "done",
+          result: {
+            ok: true, jobs: [
+              { job_id: "s1", platform: "boss", title: "单平台BOSS岗1", verdict: "match" },
+              { job_id: "s2", platform: "boss", title: "单平台BOSS岗2", verdict: "match" },
+            ],
+            dropped: [], total_scraped: 2, total_kept: 2, total_matched: 2, total_dropped: 0, profile_summary: "画像",
+          },
+        });
+      }
+      if (url.includes("/api/flows/flow-agg-view/results")) return response({ ok: true, results: flowResultsPayload });
+      if (url.includes("/api/flows/current")) return response({ ok: true, flow: null });
+      if (url.includes("/api/task-state/")) return response({ total: 0 });
+      return response({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const wrapper = mount(DiscoveryView, { props: { profileId } });
+    await flushPromises();
+
+    (wrapper.vm as unknown as { openHistoryDrawer(): void }).openHistoryDrawer();
+    await flushPromises();
+    // 默认就在聚合页签，直接真实点击 BOSS 小块
+    await wrapper.get('[data-testid="history-flow-track"][data-platform="boss"]').trigger("click");
+    await flushPromises();
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.find('[data-testid="history-round-marker"]').exists()).toBe(true);
+    expect(wrapper.get('[data-testid="history-round-marker"]').text()).toContain("全部");
+    expect(wrapper.get('[data-testid="result-platform-filter-all"]').attributes("aria-selected")).toBe("true");
+    const tabTexts = wrapper.findAll(".result-tabs .vtab").map((t) => t.text().replace(/\s+/g, ""));
+    expect(tabTexts).toEqual(["匹配3", "不匹配1", "待确认1", "已筛除3"]);
+    expect(wrapper.findAll('[data-testid="job-row"]')).toHaveLength(3);
+    const platforms = wrapper.findAll('[data-testid="job-row-platform-badge"]').map((b) => b.text());
+    expect(platforms).toContain("BOSS");
+    expect(platforms).toContain("智联");
+
+    const roundEvents = (wrapper.emitted("round-status") || []).map((args) => args[0] as { capsule?: { platform?: string } } | null);
+    expect(roundEvents.at(-1)?.capsule?.platform).toBe("all");
+
+    // 回到最新结果退出聚合历史
+    await wrapper.get('[data-testid="back-to-latest"]').trigger("click");
+    await flushPromises();
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('[data-testid="history-round-marker"]').exists()).toBe(false);
+    expect(wrapper.findAll('[data-testid="job-row"]').map((r) => r.text()).join(" ")).toContain("最新单匹配岗");
+
+    // BOSS 页签单平台历史打开仍正常（单平台，不显示聚合全部标记）
+    (wrapper.vm as unknown as { openHistoryDrawer(): void }).openHistoryDrawer();
+    await flushPromises();
+    await wrapper.get('[data-testid="history-platform-tab-boss"]').trigger("click");
+    await wrapper.get('[data-testid="history-round-row"][data-run-id="single-b-r"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.get('[data-testid="history-round-marker"]').text()).not.toContain("全部");
+    expect(wrapper.findAll('[data-testid="job-row"]')).toHaveLength(2);
+
+    wrapper.unmount();
+    vi.unstubAllGlobals();
+  });
+
   it("B068: refresh keeps the unfinished 02 page state and does not load an old result over a live task", async () => {
     sessionStorage.clear();
     sessionStorage.setItem("career-scout-workflow:profile-b068", JSON.stringify({
@@ -877,9 +1070,9 @@ describe("DiscoveryView", () => {
     expect(track.text()).not.toContain("{");
     expect(track.text()).not.toContain("salary");
     expect(track.text()).not.toContain("mappingVersion");
-    // 整坨 JSON 之前还成了这一轮按钮的可访问名
-    const openButton = track.find(".history-flow-track-line[role=button]");
-    expect(openButton.text()).not.toContain("\"");
+    // 聚合子块不再是单轨按钮，文本中也不回显原始 JSON 引号
+    expect(track.find(".history-flow-track-line[role=button]").exists()).toBe(false);
+    expect(track.get(".history-flow-track-line").text()).not.toContain("\"");
     wrapper.unmount();
     vi.unstubAllGlobals();
   });
@@ -1902,6 +2095,54 @@ describe("DiscoveryView", () => {
     expect(wrapper.find('[data-testid="platform-current-boss"]').exists()).toBe(true);
     expect(bossBtn.attributes("aria-selected")).toBe("true");
 
+    vi.unstubAllGlobals();
+  });
+
+  it("第 1 页平台按钮标明「新任务目标」，第 1/2 步可切、第 3/4 步锁按钮", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/filter-labels")) {
+        const platform = url.includes("platform=boss") ? "boss" : "zhilian";
+        return response({ ok: true, platform, schema_version: 1, enabled_for_new_tasks: true, fields: [] });
+      }
+      if (url.includes("/api/options")) {
+        const platform = url.includes("platform=boss") ? "boss" : "zhilian";
+        return response({ ok: true, platform, city_mapping_version: 1, cities: [] });
+      }
+      if (url.includes("/api/latest-running-task")) return response(NO_TASK_PAYLOAD);
+      if (url.endsWith("/api/advanced-settings")) {
+        return response({
+          ok: true, selection: "balanced", settings: {
+            inter_combo_delay: 10, detail_batch_size: 15, detail_interval: 2,
+            detail_reset_every: 4, detail_batch_cooldown: 5, detail_tab_pool_size: 5,
+            screen_batch_size: 50, screen_concurrency: 5, match_batch_size: 4, match_concurrency: 10,
+          }, last_custom: null, mode_version: null, manual_ranges: {}, config_schema_version: 1,
+        });
+      }
+      return response({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const wrapper = mount(DiscoveryView, { props: { profileId: "profile-plat-label-lock" } });
+    await flushPromises();
+
+    expect(wrapper.get(".platform-segment").text()).toContain("新任务目标");
+    for (const id of ["all", "boss", "zhilian"]) {
+      const btn = wrapper.get(`[data-testid="platform-segment-${id}"]`);
+      expect(btn.attributes("aria-label")).toContain("新任务目标");
+      expect(btn.attributes("disabled")).toBeUndefined();
+    }
+
+    (wrapper.vm as unknown as { activeStep: string }).activeStep = "search";
+    await flushPromises();
+    expect(wrapper.get('[data-testid="platform-segment-boss"]').attributes("disabled")).toBeUndefined();
+    expect(wrapper.get('[data-testid="custom-keyword"]').attributes("disabled")).toBeUndefined();
+
+    (wrapper.vm as unknown as { activeStep: string }).activeStep = "screen";
+    await flushPromises();
+    expect(wrapper.get('[data-testid="platform-segment-boss"]').attributes("disabled")).toBeDefined();
+    expect(wrapper.get('[data-testid="platform-segment-all"]').attributes("disabled")).toBeDefined();
+    expect(wrapper.get('[data-testid="platform-segment-boss"]').attributes("title")).toContain("平台已锁定");
+    wrapper.unmount();
     vi.unstubAllGlobals();
   });
 

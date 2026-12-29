@@ -857,6 +857,23 @@ describe("App", () => {
     }
   });
 
+  it("万花筒下普通点击主题按钮不退出万花筒，而是打开选择框供显式切回亮/暗", async () => {
+    toggleTheme("kaleido");
+    const wrapper = mount(App);
+    await flushPromises();
+
+    const toggle = wrapper.get('[data-testid="theme-toggle"]');
+    expect(toggle.attributes("aria-label")).toBe("选择主题");
+    await toggle.trigger("click");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("kaleido");
+    expect(wrapper.find('[data-testid="theme-picker"]').exists()).toBe(true);
+
+    const options = wrapper.get('[data-testid="theme-picker"]').findAll('[role="option"]');
+    await options[1]!.trigger("click");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+    toggleTheme("light");
+  });
+
   // ---------- 更新提示：自动弹窗 / 忽略 / 项目名红点 ----------
 
   function updateResponse() {

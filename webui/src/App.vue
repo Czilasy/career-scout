@@ -29,7 +29,11 @@ import type { CandidateProfile, Notice } from "./types";
 const { mode, toggleTheme } = useTheme();
 
 const themeToggleLabel = computed(() =>
-  mode.value === "light" ? "切换到暗色模式" : "切换到浅色模式");
+  mode.value === "light"
+    ? "切换到暗色模式"
+    : mode.value === "dark"
+      ? "切换到浅色模式"
+      : "选择主题");
 
 // ---------------------------------------------------------------------------
 // 顶栏本轮状态胶囊（036 灵动岛）：数据来自 DiscoveryView 上抛的 round-status，
@@ -381,6 +385,11 @@ function handleThemeToggle(event: MouseEvent) {
     themePickerOpen.value = false;
     return;
   }
+  if (mode.value === "kaleido") {
+    // 万花筒下普通点击不直接退出彩蛋主题：打开选择框，由用户显式选亮/暗退出。
+    themePickerOpen.value = true;
+    return;
+  }
   if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
     toggleTheme();
     return;
@@ -404,7 +413,7 @@ function handleThemePick(id: string) {
   toggleTheme(id);
 }
 
-// ---- 主题长按蓄力（彩蛋主题入口；普通点击仍是明暗切换，互不干扰）----
+// ---- 主题长按蓄力（彩蛋主题入口；亮/暗下普通点击仍是明暗切换，万花筒下普通点击开选择框）----
 // 视觉契约：图标小幅发抖且抖动幅度随进度增大、图标本身略微放大，图标线条与
 // 按钮外框逐渐发亮；外框只发光不抖动。1 秒蓄满弹出选择框并整体还原（单向动画）。
 const THEME_CHARGE_MS = 1000;

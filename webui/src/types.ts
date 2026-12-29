@@ -65,25 +65,25 @@ export type CapsuleTarget = IslandNavTarget;
 
 /** 灵动岛展示状态；analyzing 是简历分析尚未结束的真实状态。 */
 export type DynamicIslandState =
-  | { state: "idle"; platform: Platform }
+  | { state: "idle"; platform: Platform | "all" }
   | {
       state: "analyzing";
-      platform: Platform;
+      platform: Platform | "all";
       progress?: { done: number; total?: number };
     }
   | {
       state: "running";
-      platform: Platform;
+      platform: Platform | "all";
       progress: { phase: "scraping" | "jd" | "screening"; done: number; total?: number };
     }
   | {
       state: "completed";
-      platform: Platform;
+      platform: Platform | "all";
       results: { matched: number; pending: number };
     }
   | {
       state: "attention";
-      platform: Platform;
+      platform: Platform | "all";
       attention: {
         kind: "paused" | "error" | "pending";
         message: string;

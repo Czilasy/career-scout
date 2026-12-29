@@ -512,6 +512,29 @@ function verdictLabel(job: JobItem): string {
   return "";
 }
 
+// 与后端 ai_screen_fine.is_failure_uncertain_job 同一文本口径：区分未抓到 JD / AI 失败 / AI 正常拿不准。
+const AI_FAILED_UNCERTAIN_MARKERS = [
+  "AI 精筛失败", "AI 未返回该岗位判定", "AI 判定与已选条件矛盾",
+  "AI 响应超时", "API 密钥无效", "无法连接 AI 服务", "AI 返回了无法解析",
+  "AI 返回内容被截断", "AI 服务限流", "AI 额度已", "AI 服务暂时不可用",
+  "AI 服务调用失败", "AI 未配置", "AI 密钥失效", "AI 网络或服务故障",
+  "AI 漏回", "AI 失败",
+];
+
+function uncertainReasonKind(job: JobItem): "jd_missing" | "ai_failed" | "ai_unsure" {
+  const reason = String(job.verdict_reason || job.reason || "");
+  if (reason.includes("未抓到 JD")) return "jd_missing";
+  if (AI_FAILED_UNCERTAIN_MARKERS.some((marker) => reason.includes(marker))) return "ai_failed";
+  return "ai_unsure";
+}
+
+function uncertainReasonLabel(job: JobItem): string {
+  const kind = uncertainReasonKind(job);
+  if (kind === "jd_missing") return "未抓到 JD";
+  if (kind === "ai_failed") return "AI 筛选失败";
+  return "AI 拿不准需核实";
+}
+
 // 平台筛选到无数据的平台时给出专属空态；「全部」档位沿用分类空态文案。
 // 应用了筛选条件后列表为空 → 专属“无符合条件岗位”空态（含清除筛选按钮）。
 const emptyTitle = computed(() => {
@@ -626,6 +649,13 @@ function saveFilterDraft(state: FilterState): void {
                 data-testid="job-row-dual-platform-badge"
               >双平台在招</span>
               <span v-if="job._applied" class="job-row-applied" data-testid="job-row-applied-badge">已投</span>
+              <span
+                v-if="normalizeResultVerdict(job.verdict) === 'uncertain'"
+                class="job-row-uncertain-kind"
+                :class="`kind-${uncertainReasonKind(job)}`"
+                :data-kind="uncertainReasonKind(job)"
+                data-testid="job-row-uncertain-kind"
+              >{{ uncertainReasonLabel(job) }}</span>
             </span>
             <span class="job-row-company">{{ company(job) }}</span>
           </span>
@@ -671,6 +701,13 @@ function saveFilterDraft(state: FilterState): void {
               {{ verdictLabel(selectedJob) }}
             </span>
             <span v-if="verdictLabel(selectedJob)" class="verdict-by">AI 判定</span>
+            <span
+              v-if="normalizeResultVerdict(selectedJob.verdict) === 'uncertain'"
+              class="uncertain-kind-pill"
+              :class="`kind-${uncertainReasonKind(selectedJob)}`"
+              :data-kind="uncertainReasonKind(selectedJob)"
+              data-testid="detail-uncertain-kind"
+            >{{ uncertainReasonLabel(selectedJob) }}</span>
             <span
               v-if="selectedJob.platform"
               class="status-pill platform-pill"
@@ -852,5 +889,25 @@ function saveFilterDraft(state: FilterState): void {
 }
 .job-also-on-link:hover {
   text-decoration: underline;
+}
+.job-row-uncertain-kind,
+.uncertain-kind-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.6;
+  white-space: nowrap;
+  color: var(--unsure-deep);
+  background: color-mix(in srgb, var(--unsure-wash) 82%, var(--panel));
+  border: 1px solid var(--unsure-edge);
+}
+.job-row-uncertain-kind.kind-jd_missing,
+.job-row-uncertain-kind.kind-ai_failed,
+.uncertain-kind-pill.kind-jd_missing,
+.uncertain-kind-pill.kind-ai_failed {
+  background: var(--unsure-wash);
 }
 </style>

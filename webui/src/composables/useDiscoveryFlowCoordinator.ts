@@ -88,6 +88,7 @@ export interface DiscoveryFlowCoordinatorOptions {
 export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOptions) {
   const { state, flow, parallelMode, results } = options;
   let userModeIntent = 0;
+  let userExplicitAll = false;
   let profileRestoreInProgress: number | null = null;
   let flowNavigationOwned = false;
   let restoreNavigationPending = Boolean(state.restoredWorkflowSnapshot.value?.activeStep);
@@ -121,16 +122,16 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
       options.notify("本轮仍在进行，结束当前流程后才能切换平台", "warning");
       return;
     }
-    const leavingAllFlow = selection !== "all" && flow.flow.value?.selection === "all";
     userModeIntent += 1;
+    userExplicitAll = selection === "all";
     invalidate();
     flow.clearFlowError();
     if (selection === "all" && flow.flow.value?.selection !== "all" && !flow.hasUnfinishedRound.value) {
       flow.restore(null);
     }
     parallelMode.value = selection === "all";
+    state.setParallelAllSelected(parallelMode.value);
     if (selection !== "all") options.requestDraftPlatform(selection);
-    if (leavingAllFlow && state.activeStep.value === "results") void results.loadLatestResult();
   }
 
   let intent = 0;
@@ -141,6 +142,7 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
 
   function beginProfileSwitch(): number {
     invalidate();
+    userExplicitAll = false;
     parallelMode.value = true;
     flow.restore(null);
     return intent;
@@ -285,7 +287,19 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
   // 顺序，pre flush 时它会先跑，而 loadLatestResult 的闸门要求 resultsPageSeen 已置位——
   // 于是恢复现场进 04 的结果永远载入不进来。
   watch(state.activeStep, (step) => {
-    if (step === "results") void results.loadLatestResult({ preservePresentation: Boolean(flow.flow.value?.id) });
+    if (step !== "results") return;
+    const current = flow.flow.value;
+    const ownsCurrentFlow = Boolean(current?.id) && (
+      (parallelMode.value && current?.selection === "all")
+      || (!parallelMode.value && current?.selection === state.draftPlatform.value)
+    );
+    // 「全部」目标且已有可用四桶、无活体交付：切目标/回页直接保留当前四桶。
+    if (parallelMode.value && state.pipelineResult.value && state.resultLoaded.value
+      && !state.isScrapedOnly.value
+      && !state.scrapeBusy.value && !state.screenBusy.value && !flow.hasLiveWorker.value) return;
+    // 单平台目标若未归属当前 Flow，全量替换为该来源结果（不拼接旧 Flow 岗位）；
+    // 若 latest 只回未筛快照，applyFetchedLatestResult 会拒绝它顶掉现有四桶。
+    void results.loadLatestResult({ preservePresentation: ownsCurrentFlow && Boolean(current?.id) });
   }, { flush: "post" });
   watch(
     [parallelMode, () => flow.flow.value?.id, () => flow.flow.value?.selection, state.draftPlatform],
@@ -811,11 +825,20 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
     });
   });
   watch(state.activeTaskRestored, (restored) => {
-    if (restored && !flow.flow.value && profileRestoreInProgress === null) parallelMode.value = false;
+    if (restored && !flow.flow.value && profileRestoreInProgress === null) {
+      userExplicitAll = false;
+      parallelMode.value = false;
+    }
   });
   watch(state.pipelineResult, (result) => {
-    if (result && !flow.flow.value && profileRestoreInProgress === null) parallelMode.value = false;
+    // 用户显式选了「全部」（或正在看「全部」聚合历史）时，结果落位不得把它强改回单平台；
+    // 未显式选全部的 legacy 单平台结果恢复仍按原契约落到对应单平台。
+    if (result && !flow.flow.value && profileRestoreInProgress === null
+      && !userExplicitAll && !(state.historyMode.value && state.resultPlatformFilter.value === "all")) {
+      parallelMode.value = false;
+    }
   });
+  watch(parallelMode, (all) => state.setParallelAllSelected(all), { immediate: true });
 
   // Initial Flow/legacy recovery belongs to the same coordinator as profile
   // replacement recovery.  Capturing this intent at mount prevents a late
