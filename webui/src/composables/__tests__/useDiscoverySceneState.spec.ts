@@ -97,9 +97,9 @@ describe("useDiscoverySceneState", () => {
 
     scene.saveCurrent(current, { selectedJobKey: "boss:immediate-job", listScrollTop: 88 });
 
-    const raw = sessionStorage.getItem(`career-scout-workflow:${profileId}`);
+    const raw = sessionStorage.getItem(`career-scout-page-scene:${profileId}`);
     expect(raw).not.toBeNull();
-    expect(JSON.parse(String(raw)).pageScene.current[`${profileId}::run-immediate::boss`]).toMatchObject({
+    expect(JSON.parse(String(raw)).current[`${profileId}::run-immediate::boss`]).toMatchObject({
       selectedJobKey: "boss:immediate-job",
       listScrollTop: 88,
     });

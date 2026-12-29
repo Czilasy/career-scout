@@ -22,6 +22,7 @@ import type {
 import type { StepId } from "./useDiscoveryState";
 import type { WorkflowNeeds } from "./discoveryDeps";
 import { setThemePlatform } from "./useTheme";
+import { migratePageSceneToOwnKey } from "./useDiscoverySceneState";
 
 // 会话快照的「本轮未结束」清单（问题 B）：排队/运行/暂停/中断都还没收口。
 // 名字与内容一致：这里不是活体清单，暂停与中断按词表属于未结束。
@@ -39,7 +40,8 @@ function isCompletedWorkflowSnapshot(saved: Record<string, any>): boolean {
   // 标记视为过期的完成态快照；02/03 页的半截现场仍按未完成流程恢复。
   if (saved.activeStep !== "results" && !saved.completed && !saved.resultsPageSeen) return false;
   if (saved.resultLoaded === false) return false;
-  if (!saved.pipelineResult || typeof saved.pipelineResult !== "object") return false;
+  if (saved.activeStep === "results" && !saved.pipelineResultRunId
+    && (!saved.pipelineResult || typeof saved.pipelineResult !== "object")) return false;
   if (saved.pausedRunId || saved.interruptedRunId) return false;
   // Spec041：已抓取未筛选轮只是先看一眼结果，流程未结束；刷新要回到该现场，
   // 不能按完成态快照清掉（否则刷新被带回 01 页）。
@@ -56,7 +58,15 @@ export function useDiscoveryWorkflow(state: DiscoveryState, deps: WorkflowNeeds)
   const { WORKFLOW_STATE_VERSION, activeCategory, activeStep, advancedPanelsOpen, analysisReady, cityText, currentRoundStatus, draftPlatform, ensureSearchDraftLoaded, filterValues, finishedPartial, historyMode, interruptedRunId, keywords, loadSearchDraftFor, pausedRunId, pipelineResult, pipelineResultRunId, platformState, profileFacts, profileSummary, recrawlBusy, recrawlSnapshot, recrawlTaskId, restoredWorkflowSnapshot, resultLoaded, resultPlatformFilter, resultsBootstrapPending, resultsPageSeen, saveSearchDraftFor, sceneSnapshot, scrapeBusy, scrapeCompleted, scrapeSnapshot, scrapeTaskId, screenBusy, screenPanelOpen, screenSnapshot, screenTaskId, searchPanelsOpen, selectedKeywords, unfinishedWorkflowRestored, workflowStateKey, workflowStateRestored } = state;
 
 
+function currentSceneProfileId(): string {
+  const prefix = "career-scout-workflow:";
+  return workflowStateKey.value.startsWith(prefix)
+    ? workflowStateKey.value.slice(prefix.length)
+    : workflowStateKey.value;
+}
+
 function readStoredPayload(): Record<string, any> | null {
+  migratePageSceneToOwnKey(currentSceneProfileId());
   try {
     const raw = sessionStorage.getItem(workflowStateKey.value);
     if (!raw) return null;
@@ -81,12 +91,9 @@ function readWorkflowState(): Record<string, any> | null {
 
 function clearWorkflowState(): void {
   try {
-    const pageScene = readStoredPayload()?.pageScene;
-    if (pageScene && typeof pageScene === "object") {
-      sessionStorage.setItem(workflowStateKey.value, JSON.stringify({ pageScene }));
-    } else {
-      sessionStorage.removeItem(workflowStateKey.value);
-    }
+    migratePageSceneToOwnKey(currentSceneProfileId());
+    // 页面现场存在独立的 page-scene key，清理工作流书签不影响滚动/选中现场。
+    sessionStorage.removeItem(workflowStateKey.value);
   } catch { /* storage unavailable */ }
 }
 
@@ -167,7 +174,6 @@ watch(
     scrapeSnapshot,
     screenSnapshot,
     recrawlSnapshot,
-    pipelineResult,
     pipelineResultRunId,
     currentRoundStatus,
     resultLoaded,
@@ -184,7 +190,8 @@ watch(
 /** 把当前现场写成会话快照（完成态快照保留结果与现场，供刷新原地接回）。 */
 function writeWorkflowSnapshot(completed: boolean): void {
   try {
-    const existingPageScene = readStoredPayload()?.pageScene;
+    migratePageSceneToOwnKey(currentSceneProfileId());
+    // 只记书签：整份岗位明细由后端数据库持有，刷新时按 run_id/最新轮接口取回。
     sessionStorage.setItem(workflowStateKey.value, JSON.stringify({
       version: WORKFLOW_STATE_VERSION,
       unfinished: !completed,
@@ -206,7 +213,6 @@ function writeWorkflowSnapshot(completed: boolean): void {
       scrapeSnapshot: scrapeSnapshot.value,
       screenSnapshot: screenSnapshot.value,
       recrawlSnapshot: recrawlSnapshot.value,
-      pipelineResult: pipelineResult.value,
       pipelineResultRunId: pipelineResultRunId.value,
       currentRoundStatus: currentRoundStatus.value,
       resultLoaded: resultLoaded.value,
@@ -217,9 +223,6 @@ function writeWorkflowSnapshot(completed: boolean): void {
       // 轮次平台身份：刷新后同步恢复平台与品牌色，不让默认 BOSS 先糊一屏。
       platform: draftPlatform.value,
       resultPlatform: platformState.result || "",
-      ...(existingPageScene && typeof existingPageScene === "object"
-        ? { pageScene: existingPageScene }
-        : {}),
     }));
   } catch {
     // sessionStorage is best effort; the backend remains authoritative.
@@ -260,7 +263,7 @@ function persistWorkflowState(): void {
   // 完成态：结果页现场要留下（刷新原地接回）；没有结果的完成标记仍清掉。
   if (workflowIsFinished() || isCompletedWorkflowSnapshot(snapshot)) {
     const restorable = resultLoaded.value
-      && Boolean(pipelineResult.value)
+      && (Boolean(pipelineResult.value) || Boolean(pipelineResultRunId.value))
       && !scrapeBusy.value && !screenBusy.value && !recrawlBusy.value
       && !pausedRunId.value && !interruptedRunId.value;
     if (!restorable) {
@@ -345,7 +348,9 @@ function restoreSnapshotPayload(saved: Record<string, any>): void {
   scrapeSnapshot.value = saved.scrapeSnapshot || null;
   screenSnapshot.value = saved.screenSnapshot || null;
   recrawlSnapshot.value = saved.recrawlSnapshot || null;
-  pipelineResult.value = saved.pipelineResult || null;
+  pipelineResult.value = saved.pipelineResult && typeof saved.pipelineResult === "object"
+    ? saved.pipelineResult
+    : null;
   pipelineResultRunId.value = String(saved.pipelineResultRunId || "");
   currentRoundStatus.value = String(saved.currentRoundStatus || "");
   resultLoaded.value = Boolean(saved.resultLoaded);
@@ -366,6 +371,8 @@ function restoreWorkflowStateInner(): void {
   // 快照本身是不是完成态结果页现场，而不是标记写没写。
   if (saved && isCompletedWorkflowSnapshot(saved)) {
     restoreSnapshotPayload(saved);
+    // 书签快照不含岗位明细：显示骨架，由 maybeAutoStartNewRound 从后端取回。
+    if (!pipelineResult.value) resultsBootstrapPending.value = true;
     resultsPageSeen.value = true;
     workflowStateRestored.value = true;
     persistFinishedState();

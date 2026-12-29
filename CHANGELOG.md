@@ -2,6 +2,13 @@
 
 本文件记录 Career Scout 的所有重要变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [未发布]
+
+优化：
+- 第 04 页切换分类和滚动列表更跟手
+- 历史轮次抽屉打开更快、计数不变
+- 看岗位详情时不再被后台刷新打断
+
 ## [1.10.4] - 2026-12-29
 
 修复：

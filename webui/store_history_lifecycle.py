@@ -59,6 +59,22 @@ class HistoryDeletionEligibilityMixin:
         with self._connection() as conn:
             return self._history_eligibility_at(conn, target, profile_id=profile_id)
 
+    def analyze_history_deletions(self, targets, *, profile_id=None) -> dict[str, dict]:
+        """Batch read-only eligibility for a list view on one shared connection."""
+        unique = list(dict.fromkeys(str(t or "").strip() for t in targets))
+        if not unique:
+            return {}
+        results: dict[str, dict] = {}
+        with self._connection() as conn:
+            for target in unique:
+                if not target:
+                    results[target] = self._history_eligibility(False, "找不到要删除的历史轮次")
+                else:
+                    results[target] = self._history_eligibility_at(
+                        conn, target, profile_id=profile_id,
+                    )
+        return results
+
     def _history_eligibility_at(self, conn, target, *, profile_id=None) -> dict:
         track = conn.execute(
             "SELECT ft.*, f.profile_id AS flow_profile_id FROM flow_tracks ft "

@@ -301,6 +301,22 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
     // 若 latest 只回未筛快照，applyFetchedLatestResult 会拒绝它顶掉现有四桶。
     void results.loadLatestResult({ preservePresentation: ownsCurrentFlow && Boolean(current?.id) });
   }, { flush: "post" });
+  // 书签恢复（完成态快照只记书签、不含岗位明细）：当前 Flow 就绪后补拉本轮结果，
+  // 让「正在恢复上次的结果…」骨架落到真实岗位；正常进入 04 已有结果时不会触发。
+  watch(
+    [state.resultsBootstrapPending, () => flow.flow.value?.id],
+    async ([pending, flowId]) => {
+      if (!pending || !flowId) return;
+      try {
+        await results.loadLatestResult({ preservePresentation: true });
+      } finally {
+        if (flow.flow.value?.id === flowId && state.resultsBootstrapPending.value) {
+          state.resultsBootstrapPending.value = false;
+        }
+      }
+    },
+    { immediate: true, flush: "post" },
+  );
   watch(
     [parallelMode, () => flow.flow.value?.id, () => flow.flow.value?.selection, state.draftPlatform],
     ([allPlatforms, flowId, selection]) => {

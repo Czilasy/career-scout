@@ -243,6 +243,18 @@ async function loadLatestResult(opts?: { skipTerminalSnapshot?: boolean; preserv
 }
 
 
+function sameResultContent(a: PipelineResult, b: PipelineResult): boolean {
+  const lists: Array<JobItem[]> = [a.jobs || [], b.jobs || []];
+  const keyOf = (job: JobItem) => {
+    const id = job.platform_job_id || job.job_id || (job as { id?: string }).id || job.canonical_url || "";
+    const flags = job as unknown as Record<string, unknown>;
+    return `${job.platform || ""}:${id}:${job.verdict || ""}:${flags._marked ? 1 : 0}:${flags._applied ? 1 : 0}`;
+  };
+  const sig = (jobs: JobItem[], dropped: JobItem[]) => `${jobs.length}/${dropped.length}|${jobs.map(keyOf).join(",")}|${dropped.map(keyOf).join(",")}`;
+  return Number(a.total_scraped || 0) === Number(b.total_scraped || 0)
+    && sig(lists[0], a.dropped || []) === sig(lists[1], b.dropped || []);
+}
+
 async function applyFetchedLatestResult(
   fetched: MergedLatestResult,
   opts?: { skipTerminalSnapshot?: boolean; preservePresentation?: boolean },
@@ -277,7 +289,8 @@ async function applyFetchedLatestResult(
   pipelineResultRunId.value = newer.data.source_run_id || "";
   if (opts?.preservePresentation) {
     const previous = pipelineResult.value;
-    if (previous) {
+    const unchanged = Boolean(previous) && sameResultContent(previous!, merged);
+    if (previous && !unchanged) {
       const previousJobs = Array.isArray(previous.jobs) ? previous.jobs : [];
       const nextJobs = Array.isArray(merged.jobs) ? merged.jobs : [];
       const identity = (job: JobItem): string => {
@@ -296,7 +309,7 @@ async function applyFetchedLatestResult(
         return true;
       }).map((job) => latestByKey.get(identity(job)) || job);
     }
-    setPipelineResult(merged, { preservePresentation: true });
+    if (!unchanged) setPipelineResult(merged, { preservePresentation: true });
   } else {
     setPipelineResult(merged);
   }

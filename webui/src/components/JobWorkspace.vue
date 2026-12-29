@@ -13,7 +13,7 @@ import type { FilterState, SortKey } from "../listFilter";
 import type { JobItem, PageScene, SceneIdentity } from "../types";
 import { cleanJobLocation } from "../location";
 import { normalizeResultVerdict, platformLabel as platformDisplayName } from "../discovery";
-import { useDiscoverySceneState } from "../composables/useDiscoverySceneState";
+import { createThrottle, useDiscoverySceneState } from "../composables/useDiscoverySceneState";
 
 const props = withDefaults(defineProps<{
   jobs: JobItem[];
@@ -131,6 +131,8 @@ function saveScene(patch: Partial<PageScene> = {}): void {
     sceneStore.saveCurrent(identity, next);
   }
 }
+
+const throttledSaveScene = createThrottle(() => saveScene(), 150);
 
 function restoreScene(): void {
   restoringScene = true;
@@ -396,12 +398,12 @@ function selectJob(job: JobItem) {
   });
 }
 
-function persistListScroll(event: Event): void {
-  saveScene({ listScrollTop: (event.currentTarget as HTMLElement).scrollTop });
+function persistListScroll(_event: Event): void {
+  throttledSaveScene();
 }
 
-function persistJdScroll(event: Event): void {
-  saveScene({ jdScrollTop: (event.currentTarget as HTMLElement).scrollTop });
+function persistJdScroll(_event: Event): void {
+  throttledSaveScene();
 }
 
 onBeforeUnmount(() => saveScene());

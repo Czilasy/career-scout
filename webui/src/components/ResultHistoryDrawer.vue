@@ -178,6 +178,7 @@ function roundDeleteTitle(item: HistoryRoundItem): string {
 }
 
 function flowTrackJobCount(track: FlowHistoryTrack): number {
+  if (typeof track.job_count === "number") return track.job_count;
   const jobs = Array.isArray(track.jobs) ? track.jobs.length : 0;
   const dropped = Array.isArray(track.dropped) ? track.dropped.length : 0;
   return jobs + dropped;

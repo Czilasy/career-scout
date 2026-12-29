@@ -91,8 +91,10 @@ class B096FlowHistoryTests(unittest.TestCase):
         boss = next(track for track in item["tracks"] if track["platform"] == "boss")
         self.assertEqual(zhilian["message"], "未完成 AI 筛选")
         self.assertEqual(zhilian["screened_count"], 0)
-        self.assertEqual(zhilian["jobs"][0]["platform_job_id"], "z-history-1")
+        self.assertEqual(zhilian["jobs"], [])
+        self.assertEqual(zhilian["job_count"], 1)
         self.assertEqual(boss["jobs"], [])
+        self.assertEqual(boss["job_count"], 0)
         self.assertEqual(boss["status"], "failed")
 
     def test_archive_flow_only_archives_bound_result_snapshots(self):

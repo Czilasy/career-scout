@@ -950,4 +950,17 @@ describe("ResultHistoryDrawer", () => {
     expect(wrapper.emitted("open-round")).toEqual([["single-b-r"], ["agg-z-r"]]);
     expect(wrapper.emitted("open-flow")).toBeUndefined();
   });
+  it('历史卡片列表只回计数不含 jobs 明细时，仍按 job_count 显示岗位总数', async () => {
+    const flow: FlowHistoryItem = {
+      flow_id: 'slim-flow', profile_id: 'p1', selection: 'all', status: 'done',
+      tracks: [
+        { id: 'tb', platform: 'boss', status: 'done', result_run_id: '', jobs: [], dropped: [], job_count: 12, screened_count: 12, can_delete: true },
+        { id: 'tz', platform: 'zhilian', status: 'done', result_run_id: '', jobs: [], dropped: [], job_count: 7, screened_count: 7, can_delete: true },
+      ],
+    } as unknown as FlowHistoryItem;
+    const wrapper = await mountDrawer({ items: [], flowItems: [flow] });
+    const totals = wrapper.findAll('[data-testid="history-round-total"]').map((el) => el.text());
+    expect(totals.some((text) => text.includes('12'))).toBe(true);
+    expect(totals.some((text) => text.includes('7'))).toBe(true);
+  });
 });

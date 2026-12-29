@@ -142,8 +142,13 @@ async function pollTask(taskId: string, kind: "scrape" | "screen") {
         ? { ...incoming, progress: { ...next, ...patch } }
         : incoming;
     };
-    if (kind === "scrape") scrapeSnapshot.value = applyProgressFloor(data, scrapeSnapshot.value);
-    else screenSnapshot.value = applyProgressFloor(data, screenSnapshot.value);
+    if (kind === "scrape") {
+      const next = applyProgressFloor(data, scrapeSnapshot.value);
+      if (!sameTaskProgress(next, scrapeSnapshot.value)) scrapeSnapshot.value = next;
+    } else {
+      const next = applyProgressFloor(data, screenSnapshot.value);
+      if (!sameTaskProgress(next, screenSnapshot.value)) screenSnapshot.value = next;
+    }
 
     const integrityConclusion = data.integrity?.conclusion || "";
     // The public status keeps completed_with_pending for compatibility, but
@@ -1060,7 +1065,7 @@ async function maybeAutoStartNewRound(): Promise<boolean> {
     const outcome = await deps.fetchMergedLatestResult(), fetched = outcome.kind === "ok" ? outcome.value : null;
     if (!isCurrentRecovery()) return false;
     if (fetched) {
-      await deps.loadLatestResult();
+      await deps.loadLatestResult({ preservePresentation: true });
       if (!isCurrentRecovery()) return false;
       if (resultLoaded.value && pipelineResult.value) {
         resultsBootstrapPending.value = false;
@@ -1281,6 +1286,19 @@ return {
 
 // ---------------------------------------------------------------------------
 // 036 B088：顶栏胶囊进度数字提取由 useDiscoveryState 数据层提供（实现在
+/** 轮询响应的关键进度字段是否未变：未变则不替换快照引用，避免触发页面级联动。 */
+export function sameTaskProgress(current: TaskSnapshot | null | undefined, previous: TaskSnapshot | null | undefined): boolean {
+  if (!current || !previous) return false;
+  const progressKeys = ["overall_percent", "current", "total", "message"];
+  const a = (current.progress || {}) as Record<string, unknown>;
+  const b = (previous.progress || {}) as Record<string, unknown>;
+  if (progressKeys.some((key) => String(a[key] ?? "") !== String(b[key] ?? ""))) return false;
+  const keys = ["status", "stage", "total", "success_count", "fail_count", "pending_count", "unstarted_count", "scraped_count"];
+  const currentFields = current as unknown as Record<string, unknown>;
+  const previousFields = previous as unknown as Record<string, unknown>;
+  return keys.every((key) => String(currentFields[key] ?? "") === String(previousFields[key] ?? ""));
+}
+
 // 数据层，避免 tasks→state 反向运行时依赖）。本域 re-export 标记「进度
 // 数据源自任务快照」，消费方（roundStatusPayload 派生）统一经此处取用。
 // ---------------------------------------------------------------------------

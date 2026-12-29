@@ -2,7 +2,57 @@ import { ref, type Ref } from "vue";
 import type { CityPanelScene, PageScene, Platform, SceneIdentity } from "../types";
 
 const SESSION_KEY_PREFIX = "career-scout-workflow:";
+// 页面现场独立成一份小 key，与工作流快照互不读-改-写整包覆盖。
+const SCENE_STORAGE_KEY_PREFIX = "career-scout-page-scene:";
 const SESSION_LIVE_MARKER_PREFIX = "career-scout-scene-live:";
+
+/** Leading + trailing throttle for high-frequency scroll persistence. */
+const migratedSceneProfiles = new Set<string>();
+
+/** 把旧版嵌在 workflow key 里的 pageScene 一次性搬到独立 key（幂等）。 */
+export function migratePageSceneToOwnKey(profileId: string): void {
+  if (!profileId || migratedSceneProfiles.has(profileId)) return;
+  const store = storage();
+  if (!store) return;
+  migratedSceneProfiles.add(profileId);
+  try {
+    const sceneKey = `${SCENE_STORAGE_KEY_PREFIX}${profileId}`;
+    if (store.getItem(sceneKey) !== null) return;
+    const raw = store.getItem(`${SESSION_KEY_PREFIX}${profileId}`);
+    if (!raw) return;
+    const obj = JSON.parse(raw) as Record<string, unknown>;
+    const legacyScene = obj?.pageScene;
+    if (!legacyScene || typeof legacyScene !== "object") return;
+    store.setItem(sceneKey, JSON.stringify(legacyScene));
+    delete obj.pageScene;
+    store.setItem(`${SESSION_KEY_PREFIX}${profileId}`, JSON.stringify(obj));
+  } catch { /* best effort */ }
+}
+
+export function createThrottle(fn: () => void, ms: number): () => void {
+  let lastRun = -Infinity;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  return () => {
+    const now = Date.now();
+    const remaining = ms - (now - lastRun);
+    if (remaining <= 0) {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      lastRun = now;
+      fn();
+      return;
+    }
+    if (!timer) {
+      timer = setTimeout(() => {
+        timer = null;
+        lastRun = Date.now();
+        fn();
+      }, remaining);
+    }
+  };
+}
 // Spec041 返工：轮次身份独立存档。它必须跨刷新稳定（同一轮刷新后仍接回同一份现场），
 // 又不能跟着 task_id / 结果 run id 走（旧实现用任务 id 当身份，抓取→筛选→结果每推进一步
 // 就换一次键，组件把阶段推进误当成身份切换，现场被重置成空）。
@@ -352,6 +402,11 @@ export function useDiscoverySceneState() {
   function persistToSession(profileId: string): void {
     const store = storage();
     if (!store) return;
+    migratePageSceneToOwnKey(profileId);
+    // 尚未恢复该画像现场时先把旧现场读进内存，防止用空现场覆盖存档。
+    if (!restoredProfiles.has(profileId) && !clearedProfiles.has(profileId)) {
+      ensureProfileRestored(profileId);
+    }
     const current: Record<string, PageScene> = {};
     for (const [key, scene] of currentScenes.entries()) {
       if (key.startsWith(`${profileId}::`)) current[key] = cloneScene(scene);
@@ -368,13 +423,9 @@ export function useDiscoverySceneState() {
       if (key.startsWith(`${profileId}::`)) runIds[key] = runId;
     }
     try {
-      const existing = readStoredWorkflow(profileId);
       store.setItem(
-        `${SESSION_KEY_PREFIX}${profileId}`,
-        JSON.stringify({
-          ...existing,
-          pageScene: { version: SCENE_VERSION, current, history, runIds },
-        }),
+        `${SCENE_STORAGE_KEY_PREFIX}${profileId}`,
+        JSON.stringify({ version: SCENE_VERSION, current, history, runIds }),
       );
       markProfileLive(profileId, store);
     } catch (error) {
@@ -383,7 +434,18 @@ export function useDiscoverySceneState() {
   }
 
   function restoreFromSession(profileId: string): void {
-    const saved = readStoredWorkflow(profileId).pageScene;
+    migratePageSceneToOwnKey(profileId);
+    let saved: unknown = null;
+    const store = storage();
+    if (store) {
+      try {
+        const raw = store.getItem(`${SCENE_STORAGE_KEY_PREFIX}${profileId}`);
+        if (raw) saved = JSON.parse(raw);
+      } catch { /* fall back to legacy key below */ }
+    }
+    if (!saved || typeof saved !== "object") {
+      saved = readStoredWorkflow(profileId).pageScene;
+    }
     if (!saved || typeof saved !== "object") return;
     const payload = saved as {
       version?: unknown;
