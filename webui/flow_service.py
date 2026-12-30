@@ -580,7 +580,7 @@ class FlowService:
             return FLOW_PLATFORMS
         if selection in cls._PLATFORM_SET:
             return (selection,)
-        raise ValueError("selection must be all, boss, or zhilian")
+        raise ValueError("selection must be all or a registered platform")
 
 
 __all__ = [

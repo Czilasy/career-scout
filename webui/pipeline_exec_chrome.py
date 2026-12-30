@@ -99,14 +99,33 @@ def ensure_chrome_ready(cdp_port: int | None = None, *,
             for info in load_browser_accounts().values()
         }
         try:
-            from webui.platforms import derive_zhilian_profile_dir, get_platform
+            from webui.platforms import (
+                derive_zhilian_profile_dir,
+                derive_zhitong_profile_dir,
+                get_platform,
+            )
             zhilian_port = int(get_platform("zhilian").default_cdp_port)
+            zhitong_port = int(get_platform("zhitong").default_cdp_port)
         except Exception:
-            zhilian_port = 9223
+            zhilian_port, zhitong_port = 9223, 9224
+
+            def derive_zhilian_profile_dir(base: str) -> str:
+                return str(base).rstrip("/\\") + ".zhilian"
+
+            def derive_zhitong_profile_dir(base: str) -> str:
+                return str(base).rstrip("/\\") + ".zhitong"
         if port == zhilian_port:
             known_profiles.update(
                 boss.normalize_profile_path(effective_data_dir(
                     derive_zhilian_profile_dir(str(info["profile_dir"])),
+                    data_dir_key))
+                for info in load_browser_accounts().values()
+                if str(info.get("profile_dir") or "").strip()
+            )
+        if port == zhitong_port:
+            known_profiles.update(
+                boss.normalize_profile_path(effective_data_dir(
+                    derive_zhitong_profile_dir(str(info["profile_dir"])),
                     data_dir_key))
                 for info in load_browser_accounts().values()
                 if str(info.get("profile_dir") or "").strip()

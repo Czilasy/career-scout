@@ -2,6 +2,7 @@
 import type { Ref } from "vue";
 import { apiRequest } from "../api";
 import type { Platform } from "../types";
+import { PLATFORMS } from "../types";
 import type { FetchLatestOutcome, MergedLatestResult } from "./useDiscoveryState";
 import { setThemePlatform } from "./useTheme";
 
@@ -29,7 +30,9 @@ export interface LatestRoundDescriptor {
 
 export function latestRoundMode(descriptor: LatestRoundDescriptor | null | undefined): LatestRoundMode {
   const selection = descriptor?.selection;
-  if (selection === "all" || selection === "boss" || selection === "zhilian") return selection;
+  if (selection === "all" || (PLATFORMS as readonly string[]).includes(String(selection))) {
+    return selection as LatestRoundMode;
+  }
   return null;
 }
 
@@ -45,7 +48,7 @@ function normalizeDescriptor(raw: unknown): LatestRoundDescriptor {
   if (state !== "empty" && (!flowId || !selection)) throw new Error("最新轮描述符无效");
   const resultRunIds: Partial<Record<Platform, string>> = {};
   if (value.result_run_ids && typeof value.result_run_ids === "object") {
-    for (const platform of ["boss", "zhilian"] as const) {
+    for (const platform of ["boss", "zhilian", "zhitong"] as const) {
       const runId = (value.result_run_ids as Record<string, unknown>)[platform];
       if (typeof runId === "string" && runId.trim()) resultRunIds[platform] = runId;
     }
@@ -61,7 +64,7 @@ function normalizeDescriptor(raw: unknown): LatestRoundDescriptor {
     result_run_ids: resultRunIds,
     tracks: Array.isArray(value.tracks)
       ? (value.tracks as Array<Record<string, unknown>>)
-        .filter((track) => track && (track.platform === "boss" || track.platform === "zhilian"))
+        .filter((track) => track && (PLATFORMS as readonly string[]).includes(String(track.platform)))
         .map((track) => ({
           platform: track.platform as Platform,
           status: String(track.status || ""),
@@ -130,12 +133,12 @@ export function createLatestRoundContextApplier(ctx: LatestRoundContextApplierCo
       ctx.state.setParallelAllSelected(true);
       ctx.state.platformState?.setResultPlatform?.(null);
       setThemePlatform("all");
-    } else if (mode === "boss" || mode === "zhilian") {
+    } else if ((PLATFORMS as readonly string[]).includes(String(mode))) {
       ctx.parallelMode.value = false;
       ctx.state.setParallelAllSelected(false);
-      ctx.setDraftPlatform?.(mode);
-      ctx.state.platformState?.setResultPlatform?.(mode);
-      setThemePlatform(mode);
+      ctx.setDraftPlatform?.(mode as Platform);
+      ctx.state.platformState?.setResultPlatform?.(mode as Platform);
+      setThemePlatform(mode as Platform);
     }
 
     const flowId = String(descriptor.flow_id || "").trim();

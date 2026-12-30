@@ -335,7 +335,7 @@ function restoreSnapshotPayload(saved: Record<string, any>): void {
     if (roundPlatform) saveSearchDraftFor(roundPlatform);
   }
   if (saved.filterValues && typeof saved.filterValues === "object") {
-    filterValues.value = { boss: {}, zhilian: {}, ...saved.filterValues };
+    filterValues.value = { boss: {}, zhilian: {}, zhitong: {}, ...saved.filterValues };
   }
   profileSummary.value = String(saved.profileSummary || "");
   profileFacts.value = saved.profileFacts && typeof saved.profileFacts === "object" ? saved.profileFacts : {};
@@ -416,7 +416,7 @@ function restoreSaved02State(options?: { preserveResult?: boolean }): void {
   selectedKeywords.value = Array.isArray(saved.selectedKeywords) ? saved.selectedKeywords : [];
   cityText.value = String(saved.cityText || "");
   if (saved.filterValues && typeof saved.filterValues === "object") {
-    filterValues.value = { boss: {}, zhilian: {}, ...saved.filterValues };
+    filterValues.value = { boss: {}, zhilian: {}, zhitong: {}, ...saved.filterValues };
   }
   profileSummary.value = String(saved.profileSummary || "");
   profileFacts.value = saved.profileFacts && typeof saved.profileFacts === "object" ? saved.profileFacts : {};

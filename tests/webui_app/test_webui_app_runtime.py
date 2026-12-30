@@ -499,7 +499,7 @@ class BrowserAccountApiTests(unittest.TestCase):
         resp = self.client.post("/api/browser-accounts", json={"name": "账号 Z"})
         account = resp.get_json()["account"]
         zhilian_dir = account["profile_dir"].rstrip("/\\") + ".zhilian"
-        with mock.patch("scripts.boss.browser.is_cdp_ready", side_effect=[False, True]), \
+        with mock.patch("scripts.boss.browser.is_cdp_ready", side_effect=[False, True, False]), \
                 mock.patch("scripts.boss.browser.chrome_user_data_dirs_for_cdp_port",
                            side_effect=lambda port: [] if port == 9222 else [zhilian_dir]):
             deleted = self.client.delete(f"/api/browser-accounts/{account['id']}")
@@ -546,7 +546,7 @@ class BrowserAccountApiTests(unittest.TestCase):
         account = resp.get_json()["account"]
         profile_dir = account["profile_dir"]
         self._seed_paused_run(account="b")
-        with mock.patch("scripts.boss.browser.is_cdp_ready", side_effect=[True, False]), \
+        with mock.patch("scripts.boss.browser.is_cdp_ready", side_effect=[True, False, False]), \
                 mock.patch("scripts.boss.browser.chrome_user_data_dirs_for_cdp_port",
                            side_effect=lambda port: [profile_dir] if port == 9222 else []), \
                 mock.patch("webui.pipeline_exec.close_debug_chrome",
@@ -581,7 +581,7 @@ class BrowserAccountApiTests(unittest.TestCase):
         resp = self.client.post("/api/browser-accounts", json={"name": "账号 C"})
         account = resp.get_json()["account"]
         profile_dir = account["profile_dir"]
-        with mock.patch("scripts.boss.browser.is_cdp_ready", side_effect=[True, False]), \
+        with mock.patch("scripts.boss.browser.is_cdp_ready", side_effect=[True, False, False]), \
                 mock.patch("scripts.boss.browser.chrome_user_data_dirs_for_cdp_port",
                            side_effect=lambda port: [profile_dir] if port == 9222 else []):
             deleted = self.client.delete(f"/api/browser-accounts/{account['id']}")

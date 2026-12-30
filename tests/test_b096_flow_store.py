@@ -47,6 +47,7 @@ class B096FlowStoreTests(unittest.TestCase):
             confirmed_filters={
                 "boss": {"keywords": ["python"]},
                 "zhilian": {"keywords": ["python", "sql"]},
+                "zhitong": {"keywords": ["python"]},
             },
         )
 
@@ -54,7 +55,7 @@ class B096FlowStoreTests(unittest.TestCase):
         self.assertEqual(flow["profile_id"], self.profile_one)
         self.assertEqual(
             {track["platform"] for track in flow["tracks"]},
-            {"boss", "zhilian"},
+            {"boss", "zhilian", "zhitong"},
         )
         with self.store._connection() as conn:
             self.assertEqual(
@@ -65,7 +66,7 @@ class B096FlowStoreTests(unittest.TestCase):
                     "SELECT COUNT(*) FROM flow_tracks WHERE flow_id = ?",
                     (flow["id"],),
                 ).fetchone()[0],
-                2,
+                3,
             )
 
         self._finish_flow(flow)
@@ -724,7 +725,7 @@ class B096FlowEnvelopeStatusTests(unittest.TestCase):
             profile_id=self.profile_id,
             selection="all",
             start_key=start_key,
-            confirmed_filters={"boss": {}, "zhilian": {}},
+            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}},
         )
 
     def _finish_track(self, flow, platform):
@@ -776,6 +777,7 @@ class B096FlowEnvelopeStatusTests(unittest.TestCase):
     def test_interrupted_track_without_a_pending_track_is_not_reported_as_queued(self):
         flow = self._flow("envelope-interrupted")
         self._finish_track(flow, "boss")
+        self._finish_track(flow, "zhitong")
         restarted = self._interrupt_track_through_restart(flow, "zhilian")
 
         current = restarted.get_current_flow(self.profile_id)
@@ -802,6 +804,7 @@ class B096FlowEnvelopeStatusTests(unittest.TestCase):
 
     def test_running_track_outranks_an_interrupted_sibling(self):
         flow = self._flow("envelope-running")
+        self._finish_track(flow, "zhitong")
         self.store.update_flow_track(
             flow["id"], "boss",
             profile_id=self.profile_id, status="running", stage="scrape",
@@ -811,7 +814,7 @@ class B096FlowEnvelopeStatusTests(unittest.TestCase):
         current = restarted.get_current_flow(self.profile_id)
         self.assertEqual(
             {track["status"] for track in current["tracks"]},
-            {"running", "interrupted"},
+            {"done", "running", "interrupted"},
         )
         self.assertEqual(current["status"], "running")
 

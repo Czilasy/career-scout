@@ -2126,8 +2126,8 @@ describe("DiscoveryView", () => {
     await flushPromises();
 
     expect(wrapper.get(".platform-segment").text()).not.toContain("新任务目标");
-    expect(wrapper.findAll(".platform-segment [data-testid^='platform-segment-']")).toHaveLength(3);
-    for (const id of ["all", "boss", "zhilian"]) {
+    expect(wrapper.findAll(".platform-segment [data-testid^='platform-segment-']")).toHaveLength(4);
+    for (const id of ["all", "boss", "zhilian", "zhitong"]) {
       const btn = wrapper.get(`[data-testid="platform-segment-${id}"]`);
       expect(btn.attributes("aria-label")).toContain("新任务目标");
       expect(btn.attributes("disabled")).toBeUndefined();
@@ -3098,7 +3098,7 @@ describe("DiscoveryView", () => {
     await flushPromises();
 
     expect(createdFlows[0]?.profile_id).toBe("profile-new");
-    expect(executedSearches).toHaveLength(2);
+    expect(executedSearches).toHaveLength(3);
     expect(executedSearches.every((payload) => payload.profile_id === "profile-new")).toBe(true);
     wrapper.unmount();
     vi.unstubAllGlobals();
@@ -3320,7 +3320,7 @@ describe("DiscoveryView", () => {
     await flushPromises();
     await flushPromises();
 
-    expect(executeBodies.length).toBe(2);
+    expect(executeBodies.length).toBe(3);
     expect(executeBodies.every((body) => String((body.script_params as Record<string, unknown>).keyword).includes("新关键词"))).toBe(true);
     expect(executeBodies.every((body) => String((body.script_params as Record<string, unknown>).keyword).includes("旧关键词") === false)).toBe(true);
     wrapper.unmount();

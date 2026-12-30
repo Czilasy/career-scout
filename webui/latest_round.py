@@ -12,7 +12,7 @@ from typing import Any
 
 def _normalize_platform(value: Any) -> str:
     platform = str(value or "boss").strip().lower()
-    return platform if platform in {"boss", "zhilian"} else "boss"
+    return platform if platform in {"boss", "zhilian", "zhitong"} else "boss"
 
 
 def _track_summary(track: dict[str, Any]) -> dict[str, Any]:
@@ -84,7 +84,7 @@ def _empty_descriptor() -> dict[str, Any]:
 def _descriptor(store, flow: dict[str, Any], state: str) -> dict[str, Any]:
     tracks, run_ids = _collect_tracks(flow)
     selection = flow.get("selection")
-    if selection not in {"all", "boss", "zhilian"}:
+    if selection not in {"all", "boss", "zhilian", "zhitong"}:
         selection = None
     return {
         "state": state,

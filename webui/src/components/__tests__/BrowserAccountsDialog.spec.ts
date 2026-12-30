@@ -211,6 +211,38 @@ describe("BrowserAccountsDialog", () => {
     expect(JSON.parse(String(calls[1]?.[1]?.body))).toEqual({ platform: "zhilian" });
   });
 
+  it("opens a zhitong login window from its own platform entry", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/browser-accounts") {
+        return response({
+          accounts: [{
+            id: "a",
+            name: "账号 A",
+            platforms: {
+              boss: { cdp_port: 9222 },
+              zhilian: { cdp_port: 9223 },
+              zhitong: { cdp_port: 9224 },
+            },
+          }],
+          active_account: "a",
+        });
+      }
+      return response({ init, message: "已打开" });
+    });
+
+    const wrapper = await mountOpen(fetchMock);
+    expect(wrapper.get('[data-testid="account-platforms-a"]').find('[data-platform="zhitong"]').text())
+      .toContain("智通");
+
+    await wrapper.get('[data-testid="open-zhitong-a"]').trigger("click");
+    await flushPromises();
+
+    const calls = fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/api/browser-accounts/a/open"));
+    expect(calls.length).toBe(1);
+    expect(JSON.parse(String(calls[0]?.[1]?.body))).toEqual({ platform: "zhitong" });
+  });
+
   it("single-platform account sends only that platform", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);

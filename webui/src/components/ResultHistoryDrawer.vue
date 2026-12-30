@@ -58,7 +58,7 @@ function observeHeader() {
   window.addEventListener("resize", measureHeader);
 }
 
-const activePlatform = ref<"aggregate" | "boss" | "zhilian">("aggregate");
+const activePlatform = ref<"aggregate" | "boss" | "zhilian" | "zhitong">("aggregate");
 // Flow 卡片视图只承载有 durable flow 身份的真实流程；后端会把每一条旧结果轮
 // 合成为 legacy Flow（flowItems 因此恒非空），legacy 轮必须继续走平铺轮次列表，
 // 否则 043 的「删除轮次」「查看运行日志」与计数明细会在界面上整块消失。
@@ -77,12 +77,19 @@ const flowOwnedRunIds = computed(() => new Set(
 const roundItems = computed(() => (props.items || []).filter((item) => !flowOwnedRunIds.value.has(item.run_id)));
 const bossItems = computed(() => roundItems.value.filter((item) => item.platform === "boss"));
 const zhilianItems = computed(() => roundItems.value.filter((item) => item.platform === "zhilian"));
+const zhitongItems = computed(() => roundItems.value.filter((item) => item.platform === "zhitong"));
 const platformCounts = computed(() => ({
   aggregate: aggregateFlowItems.value.length,
   boss: bossItems.value.length + singlePlatformFlowItems.value.filter((flow) => flow.selection === "boss").length,
   zhilian: zhilianItems.value.length + singlePlatformFlowItems.value.filter((flow) => flow.selection === "zhilian").length,
+  zhitong: zhitongItems.value.length + singlePlatformFlowItems.value.filter((flow) => flow.selection === "zhitong").length,
 }));
 const roundItemsById = computed(() => new Map(props.items.map((item) => [item.run_id, item])));
+const platformRoundItems = computed(() => ({
+  boss: bossItems.value,
+  zhilian: zhilianItems.value,
+  zhitong: zhitongItems.value,
+}));
 
 /** 聚合流程级删除资格：任一轨道被服务端权威拦住或仍活动，整条流程都不可删。 */
 function flowDeleteAllowed(flow: FlowHistoryItem): boolean {
@@ -383,7 +390,7 @@ function onAggregateCardKeydown(event: KeyboardEvent, flow: FlowHistoryItem): vo
         <div class="history-drawer-navigation">
           <div class="history-platform-tabs" role="tablist" aria-label="按流程与平台查看历史轮次">
             <button
-              v-for="platform in (['aggregate', 'boss', 'zhilian'] as const)"
+              v-for="platform in (['aggregate', 'boss', 'zhilian', 'zhitong'] as const)"
               :key="platform"
               type="button"
               role="tab"
@@ -572,7 +579,7 @@ function onAggregateCardKeydown(event: KeyboardEvent, flow: FlowHistoryItem): vo
 
             <template v-if="activePlatform !== 'aggregate' && roundItems.length">
               <section
-                v-for="platform in (['boss', 'zhilian'] as const)"
+                v-for="platform in (['boss', 'zhilian', 'zhitong'] as const)"
                 :key="platform"
                 v-show="activePlatform === platform"
                 class="history-platform-group"
@@ -580,7 +587,7 @@ function onAggregateCardKeydown(event: KeyboardEvent, flow: FlowHistoryItem): vo
                 :aria-hidden="activePlatform !== platform"
               >
                 <div
-                  v-for="item in platform === 'boss' ? bossItems : zhilianItems"
+                  v-for="item in platformRoundItems[platform]"
                   :key="item.run_id"
                   :class="['history-round-row', { 'history-round-row--confirming': deleteTarget?.run_id === item.run_id }]"
                   data-testid="history-round-row"

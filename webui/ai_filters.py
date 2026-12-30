@@ -61,7 +61,8 @@ def _resolve_platform(platform=None, job=None):
     if not candidate and isinstance(job, dict):
         candidate = job.get("platform")
     normalized = str(candidate or "boss").strip().lower()
-    return normalized if normalized in {"boss", "zhilian"} else "boss"
+    from webui.platforms import KNOWN_PLATFORM_KEYS
+    return normalized if normalized in KNOWN_PLATFORM_KEYS else "boss"
 
 
 def _platform_option_maps(platform, field):

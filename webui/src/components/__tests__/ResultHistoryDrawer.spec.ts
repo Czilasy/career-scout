@@ -590,6 +590,24 @@ describe("ResultHistoryDrawer", () => {
     expect(meta.text()).not.toContain("·");
   });
 
+  it("shows zhitong rounds in their own platform tab", async () => {
+    const wrapper = mount(ResultHistoryDrawer, {
+      props: {
+        open: true,
+        items: [
+          item({ run_id: "h-b", platform: "boss" }),
+          item({ run_id: "h-t", platform: "zhitong" }),
+        ],
+        loading: false, error: "", deleting: false, deleteTarget: null,
+      },
+    });
+    expect(wrapper.get('[data-testid="history-platform-tab-zhitong"]').text()).toContain("智通");
+    expect(wrapper.get('[data-testid="history-platform-tab-zhitong"]').text()).toContain("1");
+    await wrapper.get('[data-testid="history-platform-tab-zhitong"]').trigger("click");
+    expect(wrapper.get('[data-platform="zhitong"]').attributes("aria-hidden")).toBe("false");
+    expect(wrapper.get('[data-platform="zhitong"] [data-run-id="h-t"]').text()).toContain("完成");
+  });
+
   it("switches the visible round group with the top platform tabs", async () => {
     const wrapper = await mountDrawer();
     expect(wrapper.get('[data-platform="boss"]').attributes("aria-hidden")).toBe("false");

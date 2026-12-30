@@ -6,7 +6,9 @@ from __future__ import annotations
 
 from typing import Any
 
-_KNOWN_PLATFORMS = ("boss", "zhilian")
+from webui.platforms_schema import KNOWN_PLATFORM_KEYS
+
+_KNOWN_PLATFORMS = KNOWN_PLATFORM_KEYS
 
 
 def _validate_platform(platform: str) -> str:
@@ -48,6 +50,45 @@ def location_label(location: dict) -> str:
     return " · ".join(part for part in parts if part)
 
 
+def _platform_display_name(platform: str) -> str:
+    from webui.platforms_registry import get_platform_or_none
+
+    registry = get_platform_or_none(platform)
+    return str(getattr(registry, "display_name", "") or platform)
+
+
+def _supports_business_area(platform: str) -> bool:
+    from webui.platforms_registry import get_platform_or_none
+
+    registry = get_platform_or_none(platform)
+    return bool(getattr(registry, "supports_business_area", True))
+
+
+def platform_districts(platform: str, city_name: str) -> list[dict]:
+    """按平台取区县目录：平台注册了区县钩子时走钩子，其余沿用在线码表。"""
+    from webui.platforms_registry import get_platform_or_none
+
+    registry = get_platform_or_none(platform)
+    provider = getattr(registry, "districts_provider", None)
+    if provider is not None:
+        return provider(city_name)
+    from webui.location_catalog import get_districts
+
+    return get_districts(platform, city_name)
+
+
+def _find_platform_district(platform: str, city_name: str, district_code: str):
+    from webui.platforms_registry import get_platform_or_none
+
+    registry = get_platform_or_none(platform)
+    finder = getattr(registry, "district_finder", None)
+    if finder is not None:
+        return finder(city_name, district_code)
+    from webui.location_catalog import find_district
+
+    return find_district(platform, city_name, district_code)
+
+
 def normalize_locations(platform: str, locations: Any) -> list[dict]:
     """规范化并校验地点条件；非法组合抛 ValueError，码表不可用抛 catalog 异常。"""
     platform = _validate_platform(platform)
@@ -55,7 +96,6 @@ def normalize_locations(platform: str, locations: Any) -> list[dict]:
         return []
     if not isinstance(locations, list):
         raise ValueError("locations 必须是数组")
-    from webui.location_catalog import find_district, validate_business
     from webui.platforms import resolve_platform_city
 
     normalized: list[dict] = []
@@ -74,17 +114,20 @@ def normalize_locations(platform: str, locations: Any) -> list[dict]:
         district_code = str(raw.get("district_code") or "")
         if not district_name or not district_code:
             raise ValueError("地点条件缺少区/县")
-        district = find_district(platform, city_name, district_code)
+        district = _find_platform_district(platform, city_name, district_code)
         if district is None:
             raise ValueError("区/县不属于所选城市")
         business_name = _norm(raw.get("business_name") or "")
         business_code = str(raw.get("business_code") or "")
-        if platform == "zhilian" and business_code:
-            raise ValueError("智联不支持商圈/镇")
-        if business_code and not validate_business(
-            platform, city_name, district_code, business_code
-        ):
-            raise ValueError("商圈/镇不属于所选区")
+        if business_code and not _supports_business_area(platform):
+            raise ValueError(f"{_platform_display_name(platform)}不支持商圈/镇")
+        if business_code:
+            from webui.location_catalog import validate_business
+
+            if not validate_business(
+                platform, city_name, district_code, business_code
+            ):
+                raise ValueError("商圈/镇不属于所选区")
         key = (district_code, business_code)
         if key in seen:
             continue

@@ -29,6 +29,9 @@ def switch_browser_account(
     if str(platform or "boss") == "zhilian":
         from webui.platforms import derive_zhilian_profile_dir
         profile = derive_zhilian_profile_dir(profile)
+    elif str(platform or "boss") == "zhitong":
+        from webui.platforms import derive_zhitong_profile_dir
+        profile = derive_zhitong_profile_dir(profile)
     set_active_cdp_data_dir(profile)
     port = int(cdp_port) if cdp_port else None
     ok, _err = _facade.ensure_chrome_ready(port, minimize_after_launch=True)
@@ -58,6 +61,22 @@ def clone_source(source: Any, account_id: str, *, run_id: str = "") -> Any:
             list_runner=getattr(source, "_list_runner", None),
             detail_runner=getattr(source, "_detail_runner", None),
             batch_detail_runner=getattr(source, "_batch_detail_runner", None),
+            run_id=str(run_id or getattr(source, "run_id", "") or ""),
+            cancel_event=cancel_event,
+        )
+    if platform == "zhitong":
+        from webui.zhitong.source import ZhitongCdpSource
+        return ZhitongCdpSource(
+            browser_account=str(account_id),
+            cdp_port=int(getattr(source, "cdp_port", 9224) or 9224),
+            profile_key=f"zhitong:{account_id}",
+            breaker=None,
+            preflight_runner=getattr(source, "_preflight_runner", None),
+            list_runner=getattr(source, "_list_runner", None),
+            detail_runner=getattr(source, "_detail_runner", None),
+            batch_detail_runner=getattr(source, "_batch_detail_runner", None),
+            coarse_filter_provider=getattr(source, "_coarse_filter_provider", None),
+            on_detail_extra=getattr(source, "_on_detail_extra", None),
             run_id=str(run_id or getattr(source, "run_id", "") or ""),
             cancel_event=cancel_event,
         )

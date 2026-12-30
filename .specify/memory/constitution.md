@@ -285,6 +285,39 @@ Python 业务文件不超过 800 行，Vue 单文件组件不超过 1200 行。�
 - webui/latest_round.py — 050 最新一轮归属统一解析：最后完成轮/进行中新一轮占位/取消回退与历史轮次投影
 - webui/flow_abandon.py — 050 未完成 Flow 原子放弃与活动任务探针；由 flow_api 路由薄接线
 - webui/src/composables/useLatestRound.ts — 050 最新轮描述符读取、未完成 Flow 放弃调用与回到最新上下文应用
+- `webui/platforms_zhitong.py` — 051 智通平台注册：12 字段筛选 schema、城市目录、URL 归一、`.zhitong` profile 派生与登录空间解析；只调注册表公共件，不 import 平台门面
+- `webui/zhitong/__init__.py` — 051 智通私有树枝包说明，不导入子模块避免副作用
+- `webui/zhitong/filters.py` — 051 智通字典快照、远端参数映射、城市/区镇查询与字段标签
+- `webui/zhitong/input_adapter.py` — 051 智通计划项构造、输入哈希、简历字段套用与白名单校验
+- `webui/zhitong/list_parser.py` — 051 智通列表行映射、推广剔除、核心词根过滤与页内计数
+- `webui/zhitong/detail_parser.py` — 051 智通详情 `data-state` 状态机、字段提取与岗位合并
+- `webui/zhitong/ai_adapter.py` — 051 智通 AI 筛选字段/薪资/领域适配；独占键返回空集
+- `webui/zhitong/source.py` — 051 智通 CDP Source 主类与工厂，实现 JobSource 鸭子接口
+- `webui/zhitong/source_support.py` — 051 智通 Source 常量、信号映射、脱敏日志与默认依赖装配；由 source.py 单向调用
+- `scripts/zhitong/__init__.py` — 051 智通抓取脚本包说明
+- `scripts/zhitong/cdp.py` — 051 智通最小 CDP 客户端：页面会话、求值与后台标签管理
+- `scripts/zhitong/search.py` — 051 智通列表预检、页内同源请求、分页 runner 与信号分类
+- `scripts/zhitong/detail.py` — 051 智通详情后台标签读取与批量抓取
+- `webui/zhitong_migration.py` — 051 迁移 041：Flow/Track CHECK 放宽、存量预检、表重建与备份判定
+- `webui/store_migrations_v9.py` — 051 迁移 041 薄壳，委托 `webui/zhitong_migration.py`
+- `data/zhitong_city_codes.json` — 051 智通城市与区镇码快照
+- `data/zhitong_filter_options.json` — 051 智通筛选字典与 URL 档位快照
+- `tests/fixtures/zhitong/` — 051 脱敏列表/详情/DOM fixture 与推广标记核实记录
+- `tests/test_zhitong_platform.py` — 051 智通注册、schema、城市、URL、登录空间测试
+- `tests/test_zhitong_filters.py` — 051 智通远端参数映射与地点查询测试
+- `tests/test_zhitong_input_adapter.py` — 051 智通计划项与输入哈希测试
+- `tests/test_zhitong_list_parser.py` — 051 智通列表解析与推广过滤测试
+- `tests/test_zhitong_detail_parser.py` — 051 智通详情状态机测试
+- `tests/test_zhitong_ai_adapter.py` — 051 智通 AI 适配测试
+- `tests/test_zhitong_search_runner.py` — 051 智通列表 runner 测试
+- `tests/test_zhitong_detail_runner.py` — 051 智通详情 runner 测试
+- `tests/test_zhitong_source.py` — 051 智通 Source 契约测试
+- `tests/test_zhitong_app_wiring.py` — 051 智通注册表/路由/打包接线测试
+- `tests/test_zhitong_migration.py` — 051 迁移 041 聚焦测试
+- `tests/test_zhitong_dedupe.py` — 051 三平台单向去重矩阵测试
+- `tests/test_zhitong_integration.py` — 051 智通周边血管集成测试
+- `tests/test_zhitong_boundaries.py` — 051 树枝边界、只读扫描与 BOSS/智联黄金等价测试
+- `webui/src/__tests__/zhitongPlatform.spec.ts` — 051 前端三平台标签、映射、快照兼容与智通链接测试
 
 ## 文件布局约束
 

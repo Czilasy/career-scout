@@ -265,10 +265,23 @@ def create_app(config=None):
         artifact = artifact_root or app.config["RESULT_DIR"]
         try:
             if platform == "zhilian":
-                from webui.source import ZhilianCdpSource
+                from webui.source import ZhilianCdpSource as source_cls
                 if not browser_account or not cdp_port:
                     return None
-                return ZhilianCdpSource(
+                return source_cls(
+                    browser_account=browser_account,
+                    cdp_port=int(cdp_port),
+                    profile_key=profile_key,
+                    run_id=run_id,
+                )
+            if platform == "zhitong":
+                # 051：智通必须经工厂注入粗筛读取与详情 extra 持久化，
+                # 否则 _remote_params() 恒空、列表筛选全部不下发。
+                from webui.zhitong.source import make_zhitong_cdp_source
+                if not browser_account or not cdp_port:
+                    return None
+                return make_zhitong_cdp_source(
+                    store,
                     browser_account=browser_account,
                     cdp_port=int(cdp_port),
                     profile_key=profile_key,

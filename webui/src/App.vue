@@ -197,7 +197,9 @@ function favoriteMeta(job: Record<string, unknown>): string {
 
 function favoriteJobUrl(job: Record<string, unknown>): string {
   const raw = String(job.job_link || job.canonical_url || "");
-  const platform = job.platform === "zhilian" ? "zhilian" : "boss";
+  const value = String(job.platform ?? "");
+  // 三平台都按各自 host 白名单复验；缺失平台身份时才退化为 BOSS 兼容旧收藏。
+  const platform = value === "zhilian" || value === "zhitong" ? value : "boss";
   return safeCanonicalUrl(platform, raw) || "#";
 }
 

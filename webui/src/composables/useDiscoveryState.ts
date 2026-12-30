@@ -380,6 +380,7 @@ const fieldLabels = ref<Record<string, FieldLabel>>({});
 const filterValues = ref<Record<Platform, Record<string, string[]>>>({
   boss: {},
   zhilian: {},
+  zhitong: {},
 });
 
 
@@ -460,7 +461,7 @@ const finishedPartial = ref(false);
 // “全部”视图重抓的平台选择引导：展示各平台待确认数量，数量为 0 的平台禁用。
 
 // “全部”视图重抓的平台选择引导：展示各平台待确认数量，数量为 0 的平台禁用。
-const recrawlPlatformGuide = ref<{ boss: number; zhilian: number } | null>(null);
+const recrawlPlatformGuide = ref<{ boss: number; zhilian: number; zhitong?: number } | null>(null);
 
 
 const exportBusy = ref(false);
@@ -503,7 +504,7 @@ const pipelineResultRunId = ref("");
 // 结果页平台筛选（全部/BOSS/智联）：纯展示层过滤，不改草稿/任务身份（不变式 1）。
 
 // 结果页平台筛选（全部/BOSS/智联）：纯展示层过滤，不改草稿/任务身份（不变式 1）。
-const resultPlatformFilter = ref<"all" | "boss" | "zhilian">("all");
+const resultPlatformFilter = ref<"all" | "boss" | "zhilian" | "zhitong">("all");
 // specs/004：结果加载代次。pipelineResult 被新 run 结果替换时递增，
 // JobWorkspace 据此重置列表筛选/排序（切分类/切平台不重置，contracts §6 D3）。
 
@@ -537,7 +538,7 @@ watch(resultEpoch, () => {
   recrawlCapsuleDismissed.value = false;
 });
 // 最新轮的结果来源 run；保留平台键以兼容岗位动作和导出调用方。
-const resultRunIds = ref<{ boss: string; zhilian: string }>({ boss: "", zhilian: "" });
+const resultRunIds = ref<{ boss: string; zhilian: string; zhitong: string }>({ boss: "", zhilian: "", zhitong: "" });
 // 历史轮次：抽屉状态由独立 composable 持有，历史模式状态留在本视图。
 
 // 历史轮次：抽屉状态由独立 composable 持有，历史模式状态留在本视图。
@@ -637,6 +638,7 @@ const executionSelection = ref<ExecutionSelection>("custom");
 const scopePreviewByPlatform = ref<Record<Platform, FrozenSearchScope | null>>({
   boss: null,
   zhilian: null,
+  zhitong: null,
 });
 
 const scopePreview = computed<FrozenSearchScope | null>({
@@ -1239,13 +1241,14 @@ const uncertainByPlatform = computed(() => {
   return {
     boss: jobs.filter((job) => job.platform === "boss").length,
     zhilian: jobs.filter((job) => job.platform === "zhilian").length,
+    zhitong: jobs.filter((job) => job.platform === "zhitong").length,
   };
 });
 
 // B096 V3 SC-007：可重抓判定唯一实现（按钮、计数、弹窗与发起共用）。
 function isRecrawlableJob(job: JobItem): boolean {
   const platform = job.platform;
-  if (platform !== "boss" && platform !== "zhilian") return false;
+  if (platform !== "boss" && platform !== "zhilian" && platform !== "zhitong") return false;
   const owner = String(job._result_run_id || "");
   if (!owner || owner !== String(resultRunIds.value[platform] || "")) return false;
   if (normalizeResultVerdict(job.verdict) !== "uncertain") return false;
@@ -1358,7 +1361,7 @@ function resetForProfileSwitch(this: NavigationOwner | undefined): void {
   // 不回写（否则会把新画像的草稿清掉）。
   clearSearchDraftRefs();
   fieldLabels.value = {};
-  filterValues.value = { boss: {}, zhilian: {} };
+  filterValues.value = { boss: {}, zhilian: {}, zhitong: {} };
   profileSummary.value = "";
   profileFacts.value = {};
   resumeAnalysis.value = null;
@@ -1396,7 +1399,7 @@ function resetForProfileSwitch(this: NavigationOwner | undefined): void {
   interruptedRunId.value = "";
   restoredTaskHint.value = "";
   recrawlPlatformGuide.value = null;
-  scopePreviewByPlatform.value = { boss: null, zhilian: null };
+  scopePreviewByPlatform.value = { boss: null, zhilian: null, zhitong: null };
   scopePreviewBusy.value = false;
   scopePreviewReqId.value += 1;
   autoScreenArmed.value = false;
@@ -2171,7 +2174,7 @@ export interface AiScreenLaunch {
 export interface MergedLatestResult {
   merged: PipelineResult;
   newer: {
-    platform: "boss" | "zhilian";
+    platform: "boss" | "zhilian" | "zhitong";
     data: {
       source_run_id?: string;
       status?: string;
@@ -2187,8 +2190,8 @@ export interface MergedLatestResult {
     };
   };
   /** 025 B078：各平台最新轮状态（供完成态判定；无该平台轮则缺省）。 */
-  platformStatuses?: Partial<Record<"boss" | "zhilian", string>>;
-  platformResultStatuses?: Partial<Record<"boss" | "zhilian", string>>;
+  platformStatuses?: Partial<Record<import("../types").Platform, string>>;
+  platformResultStatuses?: Partial<Record<import("../types").Platform, string>>;
   /**
    * B096 返修：这一轮牵到的全部任务线（抓取线 + AI/结果线）。合并结果一个轮次
    * 挂两条平台线，恢复时的面板计数必须按全部任务线汇总；缺省表示单线结果，

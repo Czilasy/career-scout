@@ -238,6 +238,7 @@ def _register_zhilian() -> PlatformRegistry:
         normalize_job_url_fn=normalize_zhilian_job_url,
         resolve_login_space_fn=resolve_zhilian_login_space,
         source_factory=None,  # 由 app.py 在启动时注入（tasks004+）
+        supports_business_area=False,
     )
     register_platform(registry)
     return registry

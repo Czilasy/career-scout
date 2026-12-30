@@ -25,8 +25,8 @@ function platformsOf(account: BrowserAccount): Platform[] {
     const keys = Object.keys(account.platforms) as Platform[];
     if (keys.length) return keys;
   }
-  // 旧响应回退：未带 platforms 时按双平台渲染。
-  return ["boss", "zhilian"];
+  // 旧响应回退：未带 platforms 时按三平台渲染。
+  return ["boss", "zhilian", "zhitong"];
 }
 
 interface LoginStateRecord {
@@ -433,7 +433,7 @@ async function confirmRemoveAccount() {
     id="browser-accounts"
     :open="open"
     title="账号"
-    description="每个账号使用独立的浏览器环境，BOSS 与智联窗口可分别打开；登录一次后长期有效，任务会使用「当前账号」的登录态抓取。多账号勾选进 R1/R2 共用账号池后，开抓会按勾选顺序轮询分摊（每轮每账号抓固定配额就换下一个，总量不够自动多轮覆盖），撞墙顺次切下一个预选账号继续。"
+    description="每个账号使用独立的浏览器环境，BOSS、智联与智通窗口可分别打开；登录一次后长期有效，任务会使用「当前账号」的登录态抓取。多账号勾选进 R1/R2 共用账号池后，开抓会按勾选顺序轮询分摊（每轮每账号抓固定配额就换下一个，总量不够自动多轮覆盖），撞墙顺次切下一个预选账号继续。"
     size="account"
     @close="$emit('close')"
   >

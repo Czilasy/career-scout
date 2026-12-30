@@ -7,6 +7,7 @@ import { useDiscoverySceneState } from "../useDiscoverySceneState";
 import { useDiscoverySearch } from "../useDiscoverySearch";
 import { useDiscoveryFlowCoordinator } from "../useDiscoveryFlowCoordinator";
 import { flushPromises } from "@vue/test-utils";
+import type { Platform } from "../../types";
 
 function unfinishedAllFlow() {
   return {
@@ -40,7 +41,7 @@ function build() {
     restoreRunningTask: vi.fn(async () => {}),
     startScrape: vi.fn(async () => {}),
   });
-  const requestDraftPlatform = vi.fn((platform: "boss" | "zhilian") => search.requestDraftPlatform(platform));
+  const requestDraftPlatform = vi.fn((platform: Platform) => search.requestDraftPlatform(platform));
   const scope = effectScope();
   const loadLatestResult = vi.fn(async () => {});
   const coordinator = scope.run(() => useDiscoveryFlowCoordinator({
@@ -107,7 +108,7 @@ describe("useDiscoveryFlowCoordinator 灵动岛轨道事实与新轮清旧成绩
     flow.canStartNewRound = computed(() => true);
     vi.spyOn(flow, "start").mockResolvedValue(unfinishedAllFlow() as never);
 
-    await coordinator.confirmParallelOneClick({ boss: {}, zhilian: {} });
+    await coordinator.confirmParallelOneClick({ boss: {}, zhilian: {}, zhitong: {} });
 
     expect(state.pipelineResult.value).toBeNull();
     expect(state.resultLoaded.value).toBe(false);
@@ -218,7 +219,7 @@ describe("useDiscoveryFlowCoordinator 未结束切换守卫（SC-009）", () => 
     const startSpy = vi.spyOn(flow, "start");
 
     expect(flow.hasSearchContext.value).toBe(false);
-    await coordinator.confirmParallelOneClick({ boss: {}, zhilian: {} });
+    await coordinator.confirmParallelOneClick({ boss: {}, zhilian: {}, zhitong: {} });
 
     // start() 是唯一建 Flow 的入口：它没被调用就意味着没有空 Flow。
     expect(startSpy).not.toHaveBeenCalled();

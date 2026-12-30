@@ -50,6 +50,7 @@ from webui.platforms_schema import (
     ZHILIAN_CITY_MAPPING_VERSION,
     ZHILIAN_DEFAULT_CDP_PORT,
     ZHILIAN_FILTER_SCHEMA_VERSION,
+    ZHITONG_DEFAULT_CDP_PORT,
     _BOSS_ALLOWED_HOSTS,
     _BOSS_COMMON_FIELDS,
     _BOSS_EXCLUSIVE_FIELDS,
@@ -121,6 +122,20 @@ from webui.platforms_zhilian import (
     _build_zhilian_filter_schema,
     _register_zhilian,
 )
+from webui.platforms_zhitong import (
+    ZHITONG_AVAILABILITY_REASON,
+    ZHITONG_CITY_MAPPING_VERSION,
+    ZHITONG_FILTER_SCHEMA_VERSION,
+    ZHITONG_NATIONWIDE_CODE,
+    ZHITONG_NATIONWIDE_NAME,
+    _register_zhitong,
+    build_zhitong_city_catalog,
+    build_zhitong_filter_schema,
+    build_zhitong_job_url,
+    derive_zhitong_profile_dir,
+    normalize_zhitong_job_url,
+    resolve_zhitong_login_space,
+)
 
 
 __all__ = [
@@ -136,6 +151,12 @@ __all__ = [
     "ZHILIAN_FILTER_SCHEMA_VERSION",
     "ZHILIAN_NATIONWIDE_CODE",
     "ZHILIAN_NATIONWIDE_NAME",
+    "ZHITONG_AVAILABILITY_REASON",
+    "ZHITONG_CITY_MAPPING_VERSION",
+    "ZHITONG_DEFAULT_CDP_PORT",
+    "ZHITONG_FILTER_SCHEMA_VERSION",
+    "ZHITONG_NATIONWIDE_CODE",
+    "ZHITONG_NATIONWIDE_NAME",
     "CityEntry",
     "FilterField",
     "FilterOption",
@@ -155,6 +176,10 @@ __all__ = [
     "check_login_space_conflict",
     "check_platform_fixture_integrity",
     "derive_zhilian_profile_dir",
+    "derive_zhitong_profile_dir",
+    "build_zhitong_job_url",
+    "normalize_zhitong_job_url",
+    "resolve_zhitong_login_space",
     "get_platform",
     "get_platform_or_none",
     "is_known_platform_key",

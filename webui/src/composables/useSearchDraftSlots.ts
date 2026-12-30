@@ -246,9 +246,9 @@ export function useSearchDraftSlots(profileId?: MaybeRefOrGetter<string>) {
     reset,
     resetAll,
     hasStoredSlots,
-    /** 只读投影：两个平台指向同一份共用输入。 */
+    /** 只读投影：三个平台指向同一份共用输入。 */
     get byPlatform() {
-      return { boss: sharedSlot(), zhilian: sharedSlot() };
+      return { boss: sharedSlot(), zhilian: sharedSlot(), zhitong: sharedSlot() };
     },
   };
 }

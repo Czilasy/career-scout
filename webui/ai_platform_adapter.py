@@ -418,9 +418,26 @@ _ADAPTERS: dict[str, PlatformAiAdapter] = {
     "zhilian": ZhilianAiAdapter(),
 }
 
+def _load_zhitong_ai_adapter() -> PlatformAiAdapter:
+    """051：智通适配器懒加载，避免树干顶层 import 树枝形成循环依赖。"""
+    from webui.zhitong.ai_adapter import ZhitongAiAdapter
+
+    return ZhitongAiAdapter()
+
+
+# 与 platform_input_adapter 同一范式：树叶实现由加载器按需装配，树干不反向 import。
+_LAZY_AI_ADAPTERS = {"zhitong": _load_zhitong_ai_adapter}
+
 
 def resolve_platform_ai_adapter(platform: object = None, job: dict | None = None) -> PlatformAiAdapter:
     candidate = platform
     if not candidate and isinstance(job, dict):
         candidate = job.get("platform")
-    return _ADAPTERS.get(str(candidate or "boss").strip().lower(), _ADAPTERS["boss"])
+    key = str(candidate or "boss").strip().lower()
+    adapter = _ADAPTERS.get(key)
+    if adapter is None:
+        loader = _LAZY_AI_ADAPTERS.get(key)
+        if loader is not None:
+            adapter = loader()
+            _ADAPTERS[key] = adapter
+    return adapter or _ADAPTERS["boss"]

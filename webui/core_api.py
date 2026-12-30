@@ -250,8 +250,11 @@ def register_core_routes(app, ctx):
                 }), 503
             login_space = resolve_login_space(
                 check_platform, account, boss_profile_dir=boss_dir)
-            from webui.source import ZhilianCdpSource
-            source = ZhilianCdpSource(
+            if check_platform == "zhitong":
+                from webui.zhitong.source import ZhitongCdpSource as source_cls
+            else:
+                from webui.source import ZhilianCdpSource as source_cls
+            source = source_cls(
                 browser_account=account, cdp_port=login_space.cdp_port,
                 profile_key=login_space.profile_key)
             outcome = source.preflight()

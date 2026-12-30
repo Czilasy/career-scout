@@ -2,7 +2,7 @@
 import type { Platform } from "../types";
 
 defineProps<{
-  guide: { boss: boolean; zhilian: boolean };
+  guide: { boss: boolean; zhilian: boolean; zhitong?: boolean };
 }>();
 
 const emit = defineEmits<{
@@ -17,6 +17,7 @@ const emit = defineEmits<{
     <div class="recrawl-guide-actions">
       <button type="button" class="button secondary small" data-testid="continue-choose-boss" :disabled="!guide.boss" @click="emit('choose', 'boss')">继续 BOSS</button>
       <button type="button" class="button secondary small" data-testid="continue-choose-zhilian" :disabled="!guide.zhilian" @click="emit('choose', 'zhilian')">继续 智联</button>
+      <button type="button" class="button secondary small" data-testid="continue-choose-zhitong" :disabled="!guide.zhitong" @click="emit('choose', 'zhitong')">继续 智通</button>
       <button type="button" class="button danger small" data-testid="continue-guide-cancel" @click="emit('cancel')">取消</button>
     </div>
   </div>

@@ -64,18 +64,21 @@ const values = ref<Record<string, string[]>>({});
 const parallelValues = ref<Record<Platform, Record<string, string[]>>>({
   boss: {},
   zhilian: {},
+  zhitong: {},
 });
 type ParallelPage = "unified" | Platform;
 const activeParallelPage = ref<ParallelPage>("unified");
 const activeParallelPlatform = computed<Platform>(() =>
-  activeParallelPage.value === "boss" ? "boss" : "zhilian");
+  activeParallelPage.value === "unified"
+    ? (parallelPlatforms.value[0] ?? "boss")
+    : activeParallelPage.value);
 const isUnifiedPage = computed(() => activeParallelPage.value === "unified");
 const isParallel = computed(() => props.mode === "all");
 const parallelPlatforms = computed<Platform[]>(() => {
   const configured = props.platforms?.filter((item): item is Platform =>
-    item === "boss" || item === "zhilian",
+    item === "boss" || item === "zhilian" || item === "zhitong",
   );
-  return configured?.length ? configured : ["boss", "zhilian"];
+  return configured?.length ? configured : ["boss", "zhilian", "zhitong"];
 });
 const unifiedGroupEntries = Object.entries(UNIFIED_FILTER_SCHEMA) as Array<
   [UnifiedFilterField, { label: string; options: Array<[string, string]> }]
@@ -106,7 +109,7 @@ function syncValues() {
 syncValues();
 
 function syncParallelValues() {
-  const next = { boss: {}, zhilian: {} } as Record<Platform, Record<string, string[]>>;
+  const next = { boss: {}, zhilian: {}, zhitong: {} } as Record<Platform, Record<string, string[]>>;
   for (const platform of parallelPlatforms.value) {
     const source = props.platformModelValues?.[platform] || {};
     next[platform] = Object.fromEntries(
@@ -176,14 +179,12 @@ function confirm() {
 }
 
 function confirmParallel() {
-  const copied = {
-    boss: Object.fromEntries(
-      Object.entries(parallelValues.value.boss || {}).map(([key, list]) => [key, [...list]]),
+  const copied = Object.fromEntries(parallelPlatforms.value.map((platform) => [
+    platform,
+    Object.fromEntries(
+      Object.entries(parallelValues.value[platform] || {}).map(([key, list]) => [key, [...list]]),
     ),
-    zhilian: Object.fromEntries(
-      Object.entries(parallelValues.value.zhilian || {}).map(([key, list]) => [key, [...list]]),
-    ),
-  } as Record<Platform, Record<string, string[]>>;
+  ])) as Record<Platform, Record<string, string[]>>;
   emit("parallel-confirm", copied);
 }
 </script>

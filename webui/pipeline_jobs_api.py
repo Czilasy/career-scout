@@ -207,8 +207,8 @@ def register_pipeline_jobs_routes(app, ctx):
             return (jsonify({'ok': False, 'error': '缺少合法 source_url'}), 400)
         if frozen_platform == 'zhilian' and _ZHILIAN_HOST_TOKEN not in source_url.lower():
             return (jsonify({'ok': False, 'error': 'platform_url_mismatch', 'message': '智联岗位 URL 必须包含 zhaopin.com'}), 422)
-        if frozen_platform == 'zhilian' and (not (frozen_browser_account and frozen_cdp_port and frozen_profile_key)):
-            return (jsonify({'ok': False, 'error': 'run_identity_conflict', 'error_code': 'run_identity_conflict', 'message': '智联来源 run 缺少冻结浏览器身份'}), 409)
+        if frozen_platform in ('zhilian', 'zhitong') and (not (frozen_browser_account and frozen_cdp_port and frozen_profile_key)):
+            return (jsonify({'ok': False, 'error': 'run_identity_conflict', 'error_code': 'run_identity_conflict', 'message': '该平台来源 run 缺少冻结浏览器身份'}), 409)
         if source_run_id and parent_run is not None:
             from webui.frozen_browser_identity import FrozenBrowserBindingError
             try:
@@ -217,7 +217,7 @@ def register_pipeline_jobs_routes(app, ctx):
                 return (jsonify({'ok': False, 'error': user_visible_failure_reason(
                     FrozenBrowserBindingError.failed_code, '', frozen_platform,
                 )}), 503)
-        chrome_ok, chrome_err = ensure_chrome_ready(frozen_cdp_port if frozen_platform == 'zhilian' else None, minimize_after_launch=True)
+        chrome_ok, chrome_err = ensure_chrome_ready(frozen_cdp_port if frozen_platform in ('zhilian', 'zhitong') else None, minimize_after_launch=True)
         if not chrome_ok:
             return (jsonify({'ok': False, 'error': user_visible_failure_reason(
                 'source_cdp_unavailable', chrome_err, frozen_platform,

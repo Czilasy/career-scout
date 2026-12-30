@@ -3,13 +3,14 @@ import type { JobItem, Platform } from "../types";
 export type ResultRunSlots = Record<Platform, string>;
 
 export function emptyResultRunSlots(): ResultRunSlots {
-  return { boss: "", zhilian: "" };
+  return { boss: "", zhilian: "", zhitong: "" };
 }
 
-/** Reset both result-source slots; the only allowed full reset. */
+/** Reset all result-source slots; the only allowed full reset. */
 export function resetResultRunIds(target: ResultRunSlots): void {
   target.boss = "";
   target.zhilian = "";
+  target.zhitong = "";
 }
 
 /**

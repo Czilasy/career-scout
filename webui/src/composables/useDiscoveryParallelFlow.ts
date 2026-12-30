@@ -276,6 +276,7 @@ export function useDiscoveryParallelFlow(options: ParallelFlowOptions) {
   const platformValues = reactive<Record<Platform, PlatformFilterValues>>({
     boss: {},
     zhilian: {},
+    zhitong: {},
   });
   const unifiedValues = reactive<UnifiedFilterValues>({
     salary: [], experience: [], degree: [], industry: [], scale: [], recruiter_activity: [],
@@ -285,10 +286,12 @@ export function useDiscoveryParallelFlow(options: ParallelFlowOptions) {
   const platformGroups = reactive<Partial<Record<Platform, OneClickFilterGroup[]>>>({
     boss: [],
     zhilian: [],
+    zhitong: [],
   });
   const platformSchemas = reactive<Partial<Record<Platform, PlatformFilterSchema>>>({
     boss: undefined,
     zhilian: undefined,
+    zhitong: undefined,
   });
   const searchContext = ref<ParallelSearchContext | null>(null);
   // Resume semantic projection is a one-time initializer. Once a V2 snapshot
@@ -339,6 +342,7 @@ export function useDiscoveryParallelFlow(options: ParallelFlowOptions) {
   const tracks = computed(() => ({
     boss: flow.value?.tracks.find((track) => track.platform === "boss") || null,
     zhilian: flow.value?.tracks.find((track) => track.platform === "zhilian") || null,
+    zhitong: flow.value?.tracks.find((track) => track.platform === "zhitong") || null,
   }));
   const trackList = computed(() => Object.values(tracks.value).filter(Boolean) as ParallelTrackState[]);
 
@@ -425,6 +429,7 @@ export function useDiscoveryParallelFlow(options: ParallelFlowOptions) {
     unifiedValues[field] = normalizeUnifiedValues({ [field]: values })[field];
     platformValues.boss = next.boss;
     platformValues.zhilian = next.zhilian;
+    platformValues.zhitong = next.zhitong;
     conditionSource.value = "edited";
   }
 
@@ -437,7 +442,7 @@ export function useDiscoveryParallelFlow(options: ParallelFlowOptions) {
   function restoreConditionSnapshot(snapshot: ConditionSnapshotV2): void {
     const validated = validateConditionSnapshot(snapshot);
     Object.assign(unifiedValues, validated.unifiedValues);
-    for (const platform of ["boss", "zhilian"] as const) {
+    for (const platform of ["boss", "zhilian", "zhitong"] as const) {
       platformValues[platform] = {
         ...(validated.platformValues[platform] || {}),
       };
@@ -451,6 +456,7 @@ export function useDiscoveryParallelFlow(options: ParallelFlowOptions) {
     for (const field of UNIFIED_FILTER_FIELDS) unifiedValues[field] = [];
     platformValues.boss = {};
     platformValues.zhilian = {};
+    platformValues.zhitong = {};
     searchContext.value = null;
     conditionSource.value = "uninitialized";
   }
@@ -500,6 +506,7 @@ export function useDiscoveryParallelFlow(options: ParallelFlowOptions) {
     await Promise.all(([
       "boss",
       "zhilian",
+      "zhitong",
     ] as Platform[]).map(async (platform) => {
       try {
         const response = await request<unknown>(
@@ -520,7 +527,7 @@ export function useDiscoveryParallelFlow(options: ParallelFlowOptions) {
   }
 
   function syncDrafts(values: Partial<Record<Platform, Record<string, string[]>>>) {
-    for (const platform of ["boss", "zhilian"] as Platform[]) {
+    for (const platform of ["boss", "zhilian", "zhitong"] as Platform[]) {
       if (values[platform]) setPlatformFilters(platform, values[platform] || {});
     }
   }
@@ -606,6 +613,9 @@ export function useDiscoveryParallelFlow(options: ParallelFlowOptions) {
         Object.assign(unifiedValues, projected.unifiedValues);
         platformValues.boss = projected.platformValues.boss;
         platformValues.zhilian = projected.platformValues.zhilian;
+        if (projected.platformValues.zhitong) {
+          platformValues.zhitong = projected.platformValues.zhitong;
+        }
         conditionSource.value = "resume";
       }
     } else {
@@ -615,9 +625,10 @@ export function useDiscoveryParallelFlow(options: ParallelFlowOptions) {
       // 预览失败不在这里报错：交给 start() 同一条链去报真实原因。
       // 只有影响范围的输入变了才重预览，画像文本等无关输入不重复请求。
       const previewKey = scopePreviewKey(context);
+      const allPlatforms: Platform[] = ["boss", "zhilian", "zhitong"];
       const alreadyPreviewed = previewedScopeKey === previewKey
-        && (["boss", "zhilian"] as Platform[]).every((platform) => previewedScopes.has(platform));
-      if (!alreadyPreviewed) await previewScopes(context, ["boss", "zhilian"]);
+        && allPlatforms.every((platform) => previewedScopes.has(platform));
+      if (!alreadyPreviewed) await previewScopes(context, allPlatforms);
     }
     return platformGroups;
   }
@@ -733,7 +744,8 @@ export function useDiscoveryParallelFlow(options: ParallelFlowOptions) {
   ) {
     if (loading.value) throw new Error("流程启动中");
     const profile = profileSnapshot();
-    const platforms: Platform[] = selection === "all" ? ["boss", "zhilian"] : [selection];
+    const platforms: Platform[] = selection === "all"
+      ? ["boss", "zhilian", "zhitong"] : [selection];
     const profileId = profile.id;
     if (!profileId) throw new Error("当前画像不可用");
     if (!canStartNewRound.value) {
@@ -1007,7 +1019,7 @@ export function useDiscoveryParallelFlow(options: ParallelFlowOptions) {
       flow.value = next;
       if (next?.selection === "all") {
         let restoredSnapshot = false;
-        for (const platform of ["boss", "zhilian"] as Platform[]) {
+        for (const platform of ["boss", "zhilian", "zhitong"] as Platform[]) {
           const track = next.tracks.find((item) => item.platform === platform);
           const snapshot = track?.confirmed_filters_snapshot;
           if (!restoredSnapshot && snapshot && typeof snapshot === "object"

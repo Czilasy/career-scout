@@ -20,8 +20,8 @@ const props = withDefaults(defineProps<{
   batchSize?: number;
   emptyMessage: string;
   deferMobileDetail?: boolean;
-  /** 结果页平台筛选档位；非空时列表头部渲染全部/智联/BOSS 滑块（纯展示层过滤由父组件做）。 */
-  platformFilter?: "" | "all" | "boss" | "zhilian";
+  /** 结果页平台筛选档位；非空时列表头部渲染全部/BOSS/智联/智通滑块（纯展示层过滤由父组件做）。 */
+  platformFilter?: "" | "all" | "boss" | "zhilian" | "zhitong";
   /**
    * 结果加载代次（contracts/filter-sort.md §6 resultEpoch 信号）：
    * 父组件在 pipelineResult 被新 run 结果替换时递增；本组件 watch 它重置筛选/排序/分片。
@@ -43,7 +43,7 @@ const props = withDefaults(defineProps<{
 });
 
 const emit = defineEmits<{
-  (e: "update:platformFilter", value: "all" | "boss" | "zhilian"): void;
+  (e: "update:platformFilter", value: "all" | "boss" | "zhilian" | "zhitong"): void;
   (e: "selection-fallback"): void;
 }>();
 
@@ -52,6 +52,7 @@ const PLATFORM_FILTER_OPTIONS = [
   { id: "all" as const, label: "全部" },
   { id: "boss" as const, label: platformDisplayName("boss") },
   { id: "zhilian" as const, label: platformDisplayName("zhilian") },
+  { id: "zhitong" as const, label: platformDisplayName("zhitong") },
 ];
 
 function platformLabel(job: JobItem): string {
@@ -423,6 +424,15 @@ function jobUrl(job: JobItem): string {
     if (parsed.username || parsed.password) return "";
     const port = parsed.port;
     if (port && port !== "443") return "";
+    if (job.platform === "zhitong") {
+      // 智通：job5156.com 子域 + /<城市>/job_<编号> 详情路径；剥离 query 与 fragment。
+      if (host !== "job5156.com" && !host.endsWith(".job5156.com")) return "";
+      if (!/^\/[^/]+\/job_[^/]+$/.test(parsed.pathname)) return "";
+      const clean = new URL(parsed.toString());
+      clean.search = "";
+      clean.hash = "";
+      return clean.toString();
+    }
     if (job.platform === "zhilian") {
       // 智联：host 恰为 zhaopin.com 或 www.zhaopin.com；
       // path 符合 jobdetail/<id>.htm；http 升级为 https；移除 query 和 fragment。
@@ -541,15 +551,15 @@ function uncertainReasonLabel(job: JobItem): string {
 // 应用了筛选条件后列表为空 → 专属“无符合条件岗位”空态（含清除筛选按钮）。
 const emptyTitle = computed(() => {
   if (filterCount.value) return "没有符合条件的岗位";
-  if (props.platformFilter === "boss" || props.platformFilter === "zhilian") {
+  if (props.platformFilter === "boss" || props.platformFilter === "zhilian" || props.platformFilter === "zhitong") {
     return "该平台暂无数据";
   }
   return props.emptyMessage;
 });
 const emptyHint = computed(() => {
   if (filterCount.value) return "试试调整筛选条件。";
-  if (props.platformFilter === "boss" || props.platformFilter === "zhilian") {
-    return "切回「全部」可查看另一平台的岗位。";
+  if (props.platformFilter === "boss" || props.platformFilter === "zhilian" || props.platformFilter === "zhitong") {
+    return "切回「全部」可查看其它平台的岗位。";
   }
   return "完成当前步骤后，岗位会集中显示在这里。";
 });
@@ -649,7 +659,7 @@ function saveFilterDraft(state: FilterState): void {
                 v-if="job._also_on_copies?.length"
                 class="job-row-dual"
                 data-testid="job-row-dual-platform-badge"
-              >双平台在招</span>
+              >多平台在招</span>
               <span v-if="job._applied" class="job-row-applied" data-testid="job-row-applied-badge">已投</span>
               <span
                 v-if="normalizeResultVerdict(job.verdict) === 'uncertain'"
@@ -778,9 +788,9 @@ function saveFilterDraft(state: FilterState): void {
         v-if="selectedJob._also_on_copies?.length"
         class="job-also-on"
         data-testid="job-also-on"
-        aria-label="双平台在招"
+        aria-label="多平台在招"
       >
-        <h3><span class="sec-mk" aria-hidden="true"></span>双平台在招</h3>
+        <h3><span class="sec-mk" aria-hidden="true"></span>多平台在招</h3>
         <div
           v-for="(copy, i) in selectedJob._also_on_copies"
           :key="`${copy.platform}:${copy.platform_job_id}:${i}`"
@@ -833,7 +843,7 @@ function saveFilterDraft(state: FilterState): void {
 </template>
 
 <style scoped>
-/* 019：双平台在招徽标 + 详情成组区（复用全局徽标视觉语言）。 */
+/* 019：多平台在招徽标 + 详情成组区（复用全局徽标视觉语言）。 */
 .job-row-dual {
   display: inline-flex;
   align-items: center;

@@ -6,7 +6,9 @@ import type { ErrorCode } from "./errorCodes";
 import type { FilterState, SortKey } from "./listFilter";
 
 /** 平台稳定键。注册表权威来源是后端 `webui/platforms.py`。 */
-export type Platform = "boss" | "zhilian";
+export type Platform = "boss" | "zhilian" | "zhitong";
+/** 前端平台顺序唯一真源；新增平台先改这里，再补各 Record 的键。 */
+export const PLATFORMS = ["boss", "zhilian", "zhitong"] as const;
 
 /** Spec041：页面现场归属的三段身份。任一段变化都代表另一份现场。 */
 export interface SceneIdentity {
@@ -481,6 +483,10 @@ export interface ConditionSnapshotV2 {
   exclusiveValues: {
     boss?: { stage?: string[] };
     zhilian?: { company_nature?: string[] };
+    zhitong?: {
+      company_property?: string[]; welfare_tags?: string[]; job_category?: string[];
+      update_in?: string[]; urgent_only?: string[]; sort_by?: string[];
+    };
   };
 }
 

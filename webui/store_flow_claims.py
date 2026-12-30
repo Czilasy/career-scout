@@ -29,7 +29,7 @@ class StoreFlowClaimsMixin:
             """
             profile_id = self._flow_required_id(profile_id, "profile_id")
             selection = self._flow_selection(selection)
-            platforms = ("boss", "zhilian") if selection == "all" else (selection,)
+            platforms = self._flow_enabled_platforms() if selection == "all" else (selection,)
             filters = self._flow_filters(confirmed_filters, platforms)
             start_key = self._flow_optional_text(start_key)
 
@@ -48,7 +48,8 @@ class StoreFlowClaimsMixin:
                             row["platform"]
                             for row in conn.execute(
                                 "SELECT platform FROM flow_tracks WHERE flow_id = ? "
-                                "ORDER BY CASE platform WHEN 'boss' THEN 0 ELSE 1 END",
+                                "ORDER BY CASE platform WHEN 'boss' THEN 0 "
+                                "WHEN 'zhilian' THEN 1 ELSE 2 END",
                                 (existing["id"],),
                             )
                         )
@@ -102,6 +103,17 @@ class StoreFlowClaimsMixin:
                     if existing is not None and existing["selection"] == selection:
                         return existing
                 raise
+
+    def _flow_enabled_platforms(self) -> tuple[str, ...]:
+        """当前允许新任务的平台顺序：读注册表，注册表未加载时回退全部已知平台。"""
+        from webui.platforms_registry import get_platform_or_none
+        from webui.platforms_schema import KNOWN_PLATFORM_KEYS
+
+        enabled = tuple(
+            key for key in KNOWN_PLATFORM_KEYS
+            if getattr(get_platform_or_none(key), "enabled_for_new_tasks", True)
+        )
+        return enabled or tuple(KNOWN_PLATFORM_KEYS)
 
     def get_flow(self, flow_id, *, profile_id=None) -> dict:
             flow_id = self._flow_required_id(flow_id, "flow_id")

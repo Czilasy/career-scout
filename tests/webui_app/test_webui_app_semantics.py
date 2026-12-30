@@ -1344,7 +1344,7 @@ class B054LocationApiTests(unittest.TestCase):
         self.assertEqual(resp.get_json()["error_code"], "scope_validation_failed")
 
     def test_location_catalog_empty_districts_returns_200(self):
-        with mock.patch("webui.location_api.get_districts", return_value=[]):
+        with mock.patch("webui.location_catalog.get_districts", return_value=[]):
             resp = self.client.get("/api/location-catalog?platform=boss&city=上海")
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.get_json()["districts"], [])
@@ -1352,7 +1352,7 @@ class B054LocationApiTests(unittest.TestCase):
     def test_location_catalog_unavailable_returns_503(self):
         from webui.location_catalog import LocationCatalogUnavailable
         with mock.patch(
-            "webui.location_api.get_districts",
+            "webui.location_catalog.get_districts",
             side_effect=LocationCatalogUnavailable("down"),
         ):
             resp = self.client.get("/api/location-catalog?platform=boss&city=上海")

@@ -142,7 +142,9 @@ class B096ProductionFlowPathTests(unittest.TestCase):
         self.assertTrue(finished["boss"].wait(timeout=3))
         self.assertTrue(finished["zhilian"].wait(timeout=3))
         ready = self.store.get_flow(flow["id"], profile_id=self.profile_id)
-        self.assertEqual({track["status"] for track in ready["tracks"]}, {"done"})
+        by_platform = {track["platform"]: track for track in ready["tracks"]}
+        self.assertEqual(by_platform["boss"]["status"], "done")
+        self.assertEqual(by_platform["zhilian"]["status"], "done")
 
     def test_ai_submission_failure_closes_boss_and_zhilian_track_from_durable_binding(self):
         from webui.flow_ai_coordinator import FlowAiCoordinator

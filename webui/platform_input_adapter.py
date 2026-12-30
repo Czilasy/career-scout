@@ -170,7 +170,23 @@ _PLATFORM_INPUT_ADAPTERS = {
 }
 
 
+def _load_zhitong_input_adapter() -> PlatformInputAdapter:
+    """延迟加载智通 adapter，避免与 webui.zhitong 形成顶层循环导入。"""
+    from webui.zhitong.input_adapter import ZHITONG_INPUT_ADAPTER
+
+    return ZHITONG_INPUT_ADAPTER
+
+
+_LAZY_INPUT_ADAPTERS = {"zhitong": _load_zhitong_input_adapter}
+
+
 def resolve_platform_input_adapter(platform: str | None) -> PlatformInputAdapter:
     """返回平台输入 hash 能力；空/未知平台保持 BOSS 兼容默认。"""
     key = str(platform or "boss")
-    return _PLATFORM_INPUT_ADAPTERS.get(key, _PLATFORM_INPUT_ADAPTERS["boss"])
+    adapter = _PLATFORM_INPUT_ADAPTERS.get(key)
+    if adapter is None:
+        loader = _LAZY_INPUT_ADAPTERS.get(key)
+        if loader is not None:
+            adapter = loader()
+            _PLATFORM_INPUT_ADAPTERS[key] = adapter
+    return adapter or _PLATFORM_INPUT_ADAPTERS["boss"]

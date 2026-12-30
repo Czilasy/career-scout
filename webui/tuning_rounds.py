@@ -186,9 +186,9 @@ class TuningRoundsMixin:
         manifest = manifest_record["manifest"]
         fixed_platform = manifest.get("fixed_fields", {}).get("platform")
         frozen_platform = manifest.get("frozen_input", {}).get("platform")
-        if fixed_platform == "zhilian" or frozen_platform == "zhilian":
+        if fixed_platform in ("zhilian", "zhitong") or frozen_platform in ("zhilian", "zhitong"):
             raise ValueError(
-                "manifest JSON 显式声明 platform=zhilian，不能证明为 BOSS"
+                "manifest JSON 显式声明 platform=zhilian/zhitong，不能证明为 BOSS"
             )
         canonical = json.dumps(
             {k: v for k, v in manifest.items() if k != "manifest_digest"},

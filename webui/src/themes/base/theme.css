@@ -173,6 +173,27 @@
 }
 
 /* ===========================================================================
+ * 智通浅色（官网取样：#0052ff 主色，选中态/链接/描边）
+ * ========================================================================= */
+:root[data-theme="light"][data-platform="zhitong"] {
+  --brand: #0052ff;
+  --brand-strong: #0041cc;
+  --brand-ink: #00246e;
+  --brand-wash: #e9f0ff;
+
+  --logo-north: #0052ff;
+
+  --brand-edge: #bcd2ff;
+  --canvas-tint: #e9edf1;
+  --dot-rgba: rgba(28, 45, 62, 0.045);
+
+  --ai-wash: #e9f0ff;
+  --ai-wash-deep: #0041cc;
+
+  color-scheme: light;
+}
+
+/* ===========================================================================
  * 暗色共用中性基座：平台只负责品牌强调色，不再给整页套绿/蓝底。
  * =========================================================================== */
 :root[data-theme="dark"] {
@@ -324,6 +345,46 @@
 
   --ai-wash: rgba(91, 150, 238, 0.13);
   --ai-wash-deep: #aecbf8;
+
+  color-scheme: dark;
+}
+
+/* ===========================================================================
+ * 智通暗色
+ * ========================================================================= */
+:root[data-theme="dark"][data-platform="zhitong"] {
+  --brand: #4d86ff;
+  --brand-strong: #3f78f0;
+  --brand-ink: #cfe0ff;
+  --brand-wash: rgba(77, 134, 255, 0.14);
+  --zhitong-accent: #4d86ff;
+  --zhitong-accent-wash: rgba(77, 134, 255, 0.14);
+  --zhitong-accent-edge: rgba(77, 134, 255, 0.35);
+
+  --canvas: #14181d;
+  --panel: #1d232a;
+  --panel-2: #262e37;
+  --panel-3: #181e25;
+  --hover-row: #2d3742;
+  --ink-1: #f3f6f8;
+  --ink-2: #b1bcc7;
+  --ink-3: #8b98a5;
+  --hair: #3b4652;
+  --hair-2: #2e3741;
+
+  --brand-edge: rgba(77, 134, 255, 0.35);
+
+  --canvas-tint: #171c22;
+  --dot-rgba: rgba(255, 255, 255, 0.045);
+
+  --on-bright-bg: #06183d;
+
+  --logo-a: #e4ebf7;
+  --logo-b: #5a6b8c;
+  --logo-north: #4d86ff;
+
+  --ai-wash: rgba(77, 134, 255, 0.14);
+  --ai-wash-deep: #cfe0ff;
 
   color-scheme: dark;
 }

@@ -143,9 +143,15 @@ def check_login_space_conflict(
     data_dir_key = selection_data_dir_key()
     if platform == "boss":
         expected = effective_data_dir(str(boss_profile_dir), data_dir_key)
-    else:  # zhilian
+    elif platform == "zhilian":
         expected = effective_data_dir(
             derive_zhilian_profile_dir(boss_profile_dir), data_dir_key
+        )
+    else:  # zhitong
+        from webui.platforms_zhitong import derive_zhitong_profile_dir
+
+        expected = effective_data_dir(
+            derive_zhitong_profile_dir(boss_profile_dir), data_dir_key
         )
 
     if not port_profile_paths:
@@ -174,6 +180,7 @@ def check_browser_account_delete(
     running_locks: list[dict],
     port_profiles_boss: list[str],
     port_profiles_zhilian: list[str],
+    port_profiles_zhitong: list[str] | None = None,
 ) -> tuple[bool, str]:
     """检查账号删除是否允许（T210）。
 
@@ -212,6 +219,15 @@ def check_browser_account_delete(
         )
         if zhilian_dir in port_profiles_zhilian:
             return False, "browser_in_use: zhilian profile"
+
+        if port_profiles_zhitong:
+            from webui.platforms_zhitong import derive_zhitong_profile_dir
+
+            zhitong_dir = effective_data_dir(
+                derive_zhitong_profile_dir(boss_profile_dir), data_dir_key
+            )
+            if zhitong_dir in port_profiles_zhitong:
+                return False, "browser_in_use: zhitong profile"
 
     return True, ""
 

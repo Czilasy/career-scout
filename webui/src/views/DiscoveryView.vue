@@ -54,13 +54,8 @@ import { useProfileInputScene } from "../composables/useProfileInputScene";
 import { useDiscoveryIslandBridge } from "../composables/useDiscoveryIslandBridge";
 import { useDiscoveryLogViewer } from "../composables/useDiscoveryLogViewer";
 import { useSearchPackages } from "../composables/useSearchPackages";
-import {
-  useDiscoveryParallelFlow,
-} from "../composables/useDiscoveryParallelFlow";
-import {
-  createDiscoveryFlowResultProjection,
-  useDiscoveryFlowCoordinator,
-} from "../composables/useDiscoveryFlowCoordinator";
+import { useDiscoveryParallelFlow } from "../composables/useDiscoveryParallelFlow";
+import { createDiscoveryFlowResultProjection, useDiscoveryFlowCoordinator } from "../composables/useDiscoveryFlowCoordinator";
 type ResultCategory = "matched" | "unmatched" | "uncertain" | "dropped";
 type FieldLabel = [string, unknown, string | Record<string, string>];
 interface AnalyzeResponse {
@@ -454,7 +449,6 @@ const {
 const parallelPlannedPages = computed(() => parallelMode.value ? scopePreviewTotalPages.value : 0);
 const modeWarnings = useModeWarnings(executionSelection, scopePreview, parallelPlannedPages);
 const searchPackages = useSearchPackages({ keywords, selectedKeywords, customKeyword, cityText, customCity, profileSummary, profileFacts, conditionSnapshot, analysisReady }, { persistDraft: () => { state.saveSearchDraftFor(draftPlatform.value); if (conditionSnapshot.value) parallelFlow.restoreConditionSnapshot(conditionSnapshot.value); }, prepareSnapshot: () => { conditionSnapshot.value = parallelFlow.createConditionSnapshot(); }, restoreDraft: () => state.saveSearchDraftFor(draftPlatform.value), restoreConditions: (snapshot) => { if (snapshot) parallelFlow.restoreConditionSnapshot(snapshot); else parallelFlow.resetConditionState(); }, restoreStep: () => state.navigateStep("upload", { source: "system" }), enterSearchStep: () => { skipAvailabilityPrecheckForPackageRestore(); enterSearchStep(); }, notify }, { profileId: () => props.profileId, roundKey: () => sceneIdentity.value.runEpoch, analysisKey: () => state.resumeAnalysisPhase.value, fileKey: () => selectedFile.value ? `${selectedFile.value.name}:${selectedFile.value.size}:${selectedFile.value.lastModified}` : "" });
-
 // 结果已可渲染的判定在 useDiscoveryState（hasRenderableResult），页面只绑定。
 const roundFlow = reactive(useScreenRoundFlow({
   refs: {
@@ -591,7 +585,7 @@ watch(restoredTaskHint, (value) => {
       :data-loaded-city-platform="cityCatalogRef?.platform || ''"
     >
       <button
-        v-for="platform in (['all', 'boss', 'zhilian'] as const)"
+        v-for="platform in (['all', 'boss', 'zhilian', 'zhitong'] as const)"
         :key="platform"
         type="button"
         role="tab"
@@ -1051,10 +1045,11 @@ watch(restoredTaskHint, (value) => {
         <ContinuePlatformGuide v-if="!historyMode && roundFlow.continueGuide" :guide="roundFlow.continueGuide" @choose="roundFlow.chooseContinuePlatform" @cancel="roundFlow.cancelContinueGuide" />
         <div v-if="!historyMode && activeCategory === 'uncertain' && recrawlPlatformGuide" class="recrawl-guide" data-testid="recrawl-platform-guide" role="dialog" aria-label="选择重抓平台">
           <p class="recrawl-guide-title">选择要重抓的平台</p>
-          <p class="recrawl-guide-counts">BOSS {{ recrawlPlatformGuide.boss }} · 智联 {{ recrawlPlatformGuide.zhilian }}</p>
+          <p class="recrawl-guide-counts">BOSS {{ recrawlPlatformGuide.boss }} · 智联 {{ recrawlPlatformGuide.zhilian }} · 智通 {{ recrawlPlatformGuide.zhitong || 0 }}</p>
           <div class="recrawl-guide-actions">
             <button type="button" class="button secondary small" data-testid="recrawl-choose-boss" :disabled="recrawlPlatformGuide.boss === 0" @click="chooseRecrawlPlatform('boss')">重抓 BOSS（{{ recrawlPlatformGuide.boss }}）</button>
             <button type="button" class="button secondary small" data-testid="recrawl-choose-zhilian" :disabled="recrawlPlatformGuide.zhilian === 0" @click="chooseRecrawlPlatform('zhilian')">重抓 智联（{{ recrawlPlatformGuide.zhilian }}）</button>
+            <button type="button" class="button secondary small" data-testid="recrawl-choose-zhitong" :disabled="(recrawlPlatformGuide.zhitong || 0) === 0" @click="chooseRecrawlPlatform('zhitong')">重抓 智通（{{ recrawlPlatformGuide.zhitong || 0 }}）</button>
             <button type="button" class="button danger small" data-testid="recrawl-guide-cancel" @click="recrawlPlatformGuide = null">取消</button>
           </div>
         </div>
@@ -1182,7 +1177,7 @@ watch(restoredTaskHint, (value) => {
     <OneClickScreenDialog
       :open="oneClickOpen" :platform="draftPlatform" :groups="oneClickGroups"
       v-model="filterValues[draftPlatform]" :has-old-result="hasOldResult"
-      :mode="parallelMode ? 'all' : 'single'" :platforms="['boss', 'zhilian']"
+      :mode="parallelMode ? 'all' : 'single'" :platforms="['boss', 'zhilian', 'zhitong']"
       :platform-groups="parallelPlatformGroups" :platform-model-values="parallelFlow.platformValues"
       :unified-values="parallelFlow.unifiedValues" :confirm-disabled="Boolean(parallelMappingError) || parallelFlow.stale.value"
       :preparing="parallelDialogPreparing" :loading="parallelFlow.loading.value"

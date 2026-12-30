@@ -146,7 +146,7 @@ export interface InstanceActionTarget {
 export function useScreenRoundFlow(deps: ScreenRoundFlowDeps) {
   const roundContext = ref<RoundContext | null>(null);
   const roundContexts = ref<Partial<Record<Platform, RoundContext | null>>>({});
-  const continueGuide = ref<{ boss: boolean; zhilian: boolean } | null>(null);
+  const continueGuide = ref<{ boss: boolean; zhilian: boolean; zhitong?: boolean } | null>(null);
   const busyAction = ref("");
   const suppressProfileWatch = ref(false);
   // 025 B076：批中二选一弹窗状态（批内信号 → 弹窗；任务状态变化自动关闭）。
@@ -541,6 +541,7 @@ export function useScreenRoundFlow(deps: ScreenRoundFlowDeps) {
         continueGuide.value = {
           boss: targets.includes("boss"),
           zhilian: targets.includes("zhilian"),
+          zhitong: targets.includes("zhitong"),
         };
         return;
       }

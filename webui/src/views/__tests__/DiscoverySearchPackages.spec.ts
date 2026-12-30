@@ -344,12 +344,16 @@ describe("DiscoveryView 常用搜索配置包", () => {
     await flushPromises();
     await flushPromises();
 
-    expect(launches).toHaveLength(2);
+    expect(launches).toHaveLength(3);
     expect(Object.fromEntries(launches.map((body) => [body.platform, body.auto_screen_fields]))).toEqual({
       boss: { stage: ["boss-stage"], industry: ["boss-industry"] },
       zhilian: {
         company_nature: ["state-owned"], degree: ["206"], industry: ["002"],
         zhilian_mba_tuning: ["emba"],
+      },
+      zhitong: {
+        company_property: [], welfare_tags: [], job_category: [],
+        update_in: [], urgent_only: [], sort_by: [],
       },
     });
     wrapper.unmount();

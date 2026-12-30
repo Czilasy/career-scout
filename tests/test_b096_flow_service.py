@@ -70,16 +70,18 @@ class B096FlowServiceTests(unittest.TestCase):
             profile_id=self.profile_id,
             selection="all",
             start_key="service-all-1",
-            confirmed_filters={"boss": {}, "zhilian": {}},
+            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}},
         )
-        self.assertEqual(calls, ["boss", "zhilian"])
+        self.assertEqual(calls, ["boss", "zhilian", "zhitong"])
         boss = next(track for track in flow["tracks"] if track["platform"] == "boss")
         zhilian = next(track for track in flow["tracks"] if track["platform"] == "zhilian")
+        zhitong = next(track for track in flow["tracks"] if track["platform"] == "zhitong")
         self.assertEqual(boss["status"], "running")
         self.assertEqual(boss["stage"], "scrape")
         self.assertEqual(zhilian["status"], "failed")
         self.assertEqual(zhilian["error_code"], "track_submit_failed")
         self.assertEqual(zhilian["reason"], "平台任务提交失败")
+        self.assertEqual(zhitong["status"], "running")
         with self.store._connection() as conn:
             event = conn.execute(
                 "SELECT line FROM task_logs WHERE task_id = ? ORDER BY seq DESC LIMIT 1",
@@ -261,7 +263,7 @@ class B096FlowServiceTests(unittest.TestCase):
 
     def test_all_flow_submits_platform_callbacks_concurrently(self):
         self.capacity = PlatformExecutionCapacity()
-        barrier = threading.Barrier(2)
+        barrier = threading.Barrier(3)
         entered = []
 
         def submit(platform, flow, track):
@@ -279,10 +281,10 @@ class B096FlowServiceTests(unittest.TestCase):
             profile_id=self.profile_id,
             selection="all",
             start_key="service-concurrent",
-            confirmed_filters={"boss": {}, "zhilian": {}},
+            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}},
         )
 
-        self.assertEqual(set(entered), {"boss", "zhilian"})
+        self.assertEqual(set(entered), {"boss", "zhilian", "zhitong"})
         self.assertEqual(
             {track["status"] for track in flow["tracks"]}, {"running"},
         )

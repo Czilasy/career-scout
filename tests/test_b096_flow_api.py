@@ -32,7 +32,7 @@ class B096FlowApiTests(unittest.TestCase):
                     (profile_id, profile_id),
                 )
         self.store = store
-        self.enabled = {"boss": True, "zhilian": True}
+        self.enabled = {"boss": True, "zhilian": True, "zhitong": True}
         self.service = FlowService(
             store,
             platform_enabled=lambda platform: self.enabled[platform],
@@ -52,8 +52,8 @@ class B096FlowApiTests(unittest.TestCase):
             "profile_id": self.profile_id,
             "selection": "all",
             "start_key": "api-start-1",
-            "confirmed": {"boss": True, "zhilian": True},
-            "confirmed_filters": {"boss": {}, "zhilian": {}},
+            "confirmed": {"boss": True, "zhilian": True, "zhitong": True},
+            "confirmed_filters": {"boss": {}, "zhilian": {}, "zhitong": {}},
         }
         body.update(extra)
         return body
@@ -68,7 +68,7 @@ class B096FlowApiTests(unittest.TestCase):
         self.assertEqual(payload["flow"]["selection"], "all")
         self.assertEqual(
             {track["platform"] for track in payload["flow"]["tracks"]},
-            {"boss", "zhilian"},
+            {"boss", "zhilian", "zhitong"},
         )
 
     def test_invalid_selection_uses_safe_public_message(self):
@@ -252,7 +252,7 @@ class B096FlowApiTests(unittest.TestCase):
             profile_id=self.profile_id,
             selection="all",
             start_key="api-interrupted-envelope",
-            confirmed_filters={"boss": {}, "zhilian": {}},
+            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}},
         )
         result_run = self.store.create_screening_run(
             "api-interrupted-envelope-result",
@@ -267,6 +267,11 @@ class B096FlowApiTests(unittest.TestCase):
         self.store.update_flow_track(
             flow["id"], "zhilian",
             profile_id=self.profile_id, status="running", stage="ai",
+        )
+        self.store.update_flow_track(
+            flow["id"], "zhitong",
+            profile_id=self.profile_id, status="failed", stage="scrape",
+            error_code="source_cdp_unavailable", reason="浏览器未就绪",
         )
         screen_run = self.store.create_screening_run(
             "api-interrupted-envelope-screen",
@@ -630,11 +635,16 @@ class B096FlowApiTests(unittest.TestCase):
             profile_id=self.profile_id,
             selection="all",
             start_key="api-finish-flow",
-            confirmed_filters={"boss": {}, "zhilian": {}},
+            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}},
         )
         boss = next(item for item in flow["tracks"] if item["platform"] == "boss")
         self.store.update_flow_track(
             flow["id"], "zhilian", profile_id=self.profile_id,
+            status="failed", stage="scrape", error_code="source_login_required",
+            reason="登录已失效",
+        )
+        self.store.update_flow_track(
+            flow["id"], "zhitong", profile_id=self.profile_id,
             status="failed", stage="scrape", error_code="source_login_required",
             reason="登录已失效",
         )
@@ -2202,7 +2212,7 @@ class B096V2FlowApiContractTests(unittest.TestCase):
                 (self.profile_id, self.profile_id),
             )
         self.store = store
-        self.enabled = {"boss": True, "zhilian": True}
+        self.enabled = {"boss": True, "zhilian": True, "zhitong": True}
         self.service = FlowService(
             store,
             platform_enabled=lambda platform: self.enabled[platform],
@@ -2227,6 +2237,7 @@ class B096V2FlowApiContractTests(unittest.TestCase):
                 "confirmed_filters": {
                     "boss": {"snapshotVersion": 2},
                     "zhilian": {"snapshotVersion": 2},
+                    "zhitong": {"snapshotVersion": 2},
                 },
             },
         )
@@ -2236,7 +2247,8 @@ class B096V2FlowApiContractTests(unittest.TestCase):
         self.assertNotIn("confirmations_required", response.get_data(as_text=True))
         tracks = payload["flow"]["tracks"]
         self.assertEqual(
-            {track["platform"] for track in tracks}, {"boss", "zhilian"},
+            {track["platform"] for track in tracks},
+            {"boss", "zhilian", "zhitong"},
         )
 
     def test_profile_selection_and_platform_availability_are_still_checked(self):
@@ -2296,6 +2308,7 @@ class B096PreflightFlowActionTests(unittest.TestCase):
             confirmed_filters={
                 "boss": {"keyword": ["Python"], "city": ["上海"], "pages": 1},
                 "zhilian": {"keyword": ["Python"], "city": ["上海"], "pages": 1},
+                "zhitong": {"keyword": ["Python"], "city": ["上海"], "pages": 1},
             },
         )
         service = self.app.config["PIPELINE_CONTEXT"].flow_service
@@ -2333,7 +2346,10 @@ class B096PreflightFlowActionTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 200, response.get_json())
 
         current = self.store.get_flow(flow["id"], profile_id=self.profile_id)
-        tracks = {track["platform"]: track for track in current["tracks"]}
+        tracks = {
+            track["platform"]: track for track in current["tracks"]
+            if track["platform"] in ("boss", "zhilian")
+        }
         self.assertEqual({track["status"] for track in tracks.values()}, {"running"})
         self.assertTrue(all(track["scrape_run_id"] for track in tracks.values()))
         self.assertEqual(
@@ -2573,8 +2589,12 @@ class B096PreflightFlowActionTests(unittest.TestCase):
                     response.get_json()["error_code"], "source_login_required",
                 )
         current = self.store.get_flow(flow["id"], profile_id=self.profile_id)
-        self.assertEqual({track["status"] for track in current["tracks"]}, {"paused"})
-        self.assertTrue(all(track["scrape_run_id"] is None for track in current["tracks"]))
+        lanes = [
+            track for track in current["tracks"]
+            if track["platform"] in ("boss", "zhilian")
+        ]
+        self.assertEqual({track["status"] for track in lanes}, {"paused"})
+        self.assertTrue(all(track["scrape_run_id"] is None for track in lanes))
         submit.assert_not_called()
 
     def test_stop_and_submission_claim_race_has_one_winner(self):

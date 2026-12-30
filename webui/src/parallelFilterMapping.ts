@@ -93,12 +93,29 @@ type MappingTable = Record<UnifiedFilterField, Record<Platform, Record<string, s
 
 const UNRESTRICTED = "__unrestricted__";
 const MAPPED_FIELDS = new Set<UnifiedFilterField>(UNIFIED_FILTER_FIELDS);
-const EXCLUSIVE_KEYS: Record<Platform, string[]> = { boss: ["stage"], zhilian: ["company_nature"] };
+const EXCLUSIVE_KEYS: Record<Platform, string[]> = {
+  boss: ["stage"],
+  zhilian: ["company_nature"],
+  zhitong: [
+    "company_property", "welfare_tags", "job_category",
+    "update_in", "urgent_only", "sort_by",
+  ],
+};
 const EXCLUSIVE_ALL: Record<Platform, PlatformFilterValues> = {
-  boss: { stage: [] }, zhilian: { company_nature: [] },
+  boss: { stage: [] },
+  zhilian: { company_nature: [] },
+  zhitong: {
+    company_property: [], welfare_tags: [], job_category: [],
+    update_in: [], urgent_only: [], sort_by: [],
+  },
 };
 
-const MAPPING: MappingTable = {
+/** 智通参与映射的前提是已加载其筛选 schema；旧调用方只传两平台时保持原行为。 */
+function extraPlatforms(schemas: Partial<Record<Platform, PlatformFilterSchema>>): Platform[] {
+  return schemas.zhitong ? ["zhitong"] : [];
+}
+
+export const MAPPING: MappingTable = {
   salary: {
     boss: {
       "5K 以下": ["3K以下", "3-5K"], "5K-10K": ["5-10K"], "10K-20K": ["10-20K"],
@@ -108,6 +125,10 @@ const MAPPING: MappingTable = {
       "5K 以下": ["4K以下", "4K-6K"], "5K-10K": ["4K-6K", "6K-8K", "8K-10K"],
       "10K-20K": ["10K-15K", "15K-25K"], "20K-50K": ["15K-25K", "25K-35K", "35K-50K"],
       "50K 以上": ["50K以上"],
+    },
+    zhitong: {
+      "5K 以下": ["5K以下"], "5K-10K": ["5K-10K"], "10K-20K": ["10K-20K"],
+      "20K-50K": ["20K-50K"], "50K 以上": ["50K以上"],
     },
   },
   experience: {
@@ -119,6 +140,10 @@ const MAPPING: MappingTable = {
       "经验不限": ["经验不限"], "1年以下": ["经验不限", "1年以下"],
       "1-3年": ["1-3年"], "3-5年": ["3-5年"], "5-10年": ["5-10年"], "10年以上": ["10年以上"],
     },
+    zhitong: {
+      "经验不限": ["不限"], "1年以下": ["1年以内"],
+      "1-3年": ["1-3年"], "3-5年": ["3-5年"], "5-10年": ["5-10年"], "10年以上": ["10年以上"],
+    },
   },
   degree: {
     boss: {
@@ -128,6 +153,10 @@ const MAPPING: MappingTable = {
     zhilian: {
       "初中及以下": ["初中及以下"], "高中": ["高中"], "中专/中技": ["中专/中技"],
       "大专": ["大专"], "本科": ["本科"], "硕士": ["硕士"], "博士": ["博士"],
+    },
+    zhitong: {
+      "初中及以下": ["初中及以下"], "高中": ["高中"], "中专/中技": ["中专"],
+      "大专": ["大专"], "本科": ["本科"], "硕士": ["硕士及以上"], "博士": ["硕士及以上"],
     },
   },
   industry: {
@@ -145,6 +174,15 @@ const MAPPING: MappingTable = {
       "社交网络": ["互联网/AI/软件/IT服务"], "医疗健康": ["生物/制药/医疗/医美"],
       "生活服务": ["生活服务"], "广告营销/传媒": ["广告/传媒/文化/体育"],
     },
+    zhitong: {
+      "互联网/AI/软件/IT服务": ["互联网/IT/电子/通信"],
+      "电子商务/零售贸易": ["消费品/批发/贸易/零售"],
+      "金融": ["金融"],
+      "游戏/数字文娱": ["互联网/IT/电子/通信", "广告/传媒/文化/体育"],
+      "企业/专业服务": ["专业服务"], "教育培训": ["教育/培训"],
+      "社交网络": ["互联网/IT/电子/通信"], "医疗健康": ["制药/医疗"],
+      "生活服务": ["生活服务"], "广告营销/传媒": ["广告/传媒/文化/体育"],
+    },
   },
   scale: {
     boss: {
@@ -156,10 +194,16 @@ const MAPPING: MappingTable = {
       "100-499人": ["100-299人", "300-499人"], "500-999人": ["500-999人"],
       "1000-9999人": ["1000-9999人"], "10000人以上": ["10000人以上"],
     },
+    zhitong: {
+      "20人以下": ["1-100人"], "20-99人": ["1-100人"],
+      "100-499人": ["100-200人", "200-500人"], "500-999人": ["500-1000人"],
+      "1000-9999人": ["1000-2000人", "2000人以上"], "10000人以上": ["2000人以上"],
+    },
   },
   recruiter_activity: {
     boss: { "近一周": ["近一周"], "近一个月": ["近一个月"], "近三个月": ["近三个月"], "近半年": ["近半年"] },
     zhilian: { "近一周": ["近一周"], "近一个月": ["近一个月"], "近三个月": ["近三个月"], "近半年": ["近半年"] },
+    zhitong: { "近一周": ["近一周"], "近一个月": ["近一个月"], "近三个月": ["近三个月"], "近半年": ["近半年"] },
   },
 };
 function normalizeList(value: unknown): string[] {
@@ -182,6 +226,7 @@ const FIELD_UNRESTRICTED_CODES: Record<Platform, Partial<Record<UnifiedFilterFie
     salary: ["0000,9999999"], experience: ["-99"], degree: ["-1"],
     industry: ["-1"], scale: ["-1"],
   },
+  zhitong: { experience: ["exp_any"] },
 };
 
 function dropTiersBelowUnrestricted(
@@ -284,22 +329,25 @@ export function applyUnifiedToPlatforms(
   current: Partial<Record<Platform, PlatformFilterValues>> | null | undefined,
   schemas: Partial<Record<Platform, PlatformFilterSchema>>,
 ): Record<Platform, PlatformFilterValues> {
-  const mapped = {
+  const mapped: Partial<Record<Platform, PlatformFilterValues>> = {
     boss: resolveMappedValues("boss", unified, schemas),
     zhilian: resolveMappedValues("zhilian", unified, schemas),
   };
   const merge = (platform: Platform): PlatformFilterValues => {
     const next = normalizePlatformValues(platform, current?.[platform]);
-    for (const field of UNIFIED_FILTER_FIELDS) next[field] = mapped[platform][field] || [];
+    const resolved = mapped[platform] ?? resolveMappedValues(platform, unified, schemas);
+    for (const field of UNIFIED_FILTER_FIELDS) next[field] = resolved[field] || [];
     return next;
   };
-  return {
+  const result: Partial<Record<Platform, PlatformFilterValues>> = {
     boss: merge("boss"),
     zhilian: merge("zhilian"),
   };
+  for (const platform of extraPlatforms(schemas)) result[platform] = merge(platform);
+  return result as Record<Platform, PlatformFilterValues>;
 }
 
-/** 只重算一个统一字段，保留两个平台其它字段和平台专属微调。 */
+/** 只重算一个统一字段，保留各平台其它字段和平台专属微调。 */
 export function applyUnifiedFieldToPlatforms(
   field: UnifiedFilterField,
   values: string[] | null | undefined,
@@ -307,15 +355,18 @@ export function applyUnifiedFieldToPlatforms(
   schemas: Partial<Record<Platform, PlatformFilterSchema>>,
 ): Record<Platform, PlatformFilterValues> {
   const unifiedField = normalizeUnifiedValues({ [field]: values || [] });
-  const next = {
+  const next: Partial<Record<Platform, PlatformFilterValues>> = {
     boss: normalizePlatformValues("boss", current?.boss),
     zhilian: normalizePlatformValues("zhilian", current?.zhilian),
   };
-  for (const platform of ["boss", "zhilian"] as const) {
+  const platforms: Platform[] = ["boss", "zhilian", ...extraPlatforms(schemas)];
+  for (const platform of platforms) {
+    const base = next[platform] ?? normalizePlatformValues(platform, current?.[platform]);
+    next[platform] = base;
     const mapped = resolveMappedValues(platform, unifiedField, schemas);
-    next[platform][field] = mapped[field] || [];
+    base[field] = mapped[field] || [];
   }
-  return next;
+  return next as Record<Platform, PlatformFilterValues>;
 }
 
 export function computeOverrides(
@@ -323,14 +374,15 @@ export function computeOverrides(
   final: Partial<Record<Platform, PlatformFilterValues>> | null | undefined,
   schemas: Partial<Record<Platform, PlatformFilterSchema>>,
 ): Record<Platform, PlatformFilterValues> {
-  const mapped = {
+  const mapped: Partial<Record<Platform, PlatformFilterValues>> = {
     boss: resolveMappedValues("boss", unified, schemas),
     zhilian: resolveMappedValues("zhilian", unified, schemas),
   };
-  const result = { boss: {}, zhilian: {} } as Record<Platform, PlatformFilterValues>;
-  for (const platform of ["boss", "zhilian"] as const) {
+  const platforms: Platform[] = ["boss", "zhilian", ...extraPlatforms(schemas)];
+  const result: Partial<Record<Platform, PlatformFilterValues>> = {};
+  for (const platform of platforms) {
+    const platformMapped = mapped[platform] ?? resolveMappedValues(platform, unified, schemas);
     const platformFinal = normalizePlatformValues(platform, final?.[platform]);
-    const platformMapped = mapped[platform];
     const overrides: PlatformFilterValues = {};
     for (const field of UNIFIED_FILTER_FIELDS) {
       const expected = platformMapped[field] || [];
@@ -345,7 +397,7 @@ export function computeOverrides(
     }
     result[platform] = overrides;
   }
-  return result;
+  return result as Record<Platform, PlatformFilterValues>;
 }
 
 export function projectResumeSemantic(
@@ -387,7 +439,7 @@ function projectSemanticToUnified(
       for (const value of values) {
         if (directField === field && canonicalLabels.has(value)) append(field, value);
         const inferred = new Set<string>();
-        for (const platform of ["boss", "zhilian"] as const) {
+        for (const platform of ["boss", "zhilian", ...extraPlatforms(schemas)] as Platform[]) {
           const platformOptions = optionValues(schemas[platform], field);
           if (!platformOptions.some((option) => option.label === value)) continue;
           const mapping = MAPPING[field][platform] || {};
@@ -410,14 +462,20 @@ export function buildConditionSnapshot(
   schemas: Partial<Record<Platform, PlatformFilterSchema>>,
 ): ConditionSnapshotV2 {
   const unifiedValues = normalizeUnifiedValues(unified);
-  const platformValues = {
+  const platformValues: Partial<Record<Platform, PlatformFilterValues>> = {
     boss: normalizePlatformValues("boss", final?.boss),
     zhilian: normalizePlatformValues("zhilian", final?.zhilian),
   };
-  const exclusiveValues = {
-    boss: Object.fromEntries(EXCLUSIVE_KEYS.boss.map((key) => [key, platformValues.boss[key] || []])),
-    zhilian: Object.fromEntries(EXCLUSIVE_KEYS.zhilian.map((key) => [key, platformValues.zhilian[key] || []])),
-  } as ConditionSnapshotV2["exclusiveValues"];
+  const exclusiveValues: ConditionSnapshotV2["exclusiveValues"] = {
+    boss: Object.fromEntries(EXCLUSIVE_KEYS.boss.map((key) => [key, platformValues.boss?.[key] || []])),
+    zhilian: Object.fromEntries(EXCLUSIVE_KEYS.zhilian.map((key) => [key, platformValues.zhilian?.[key] || []])),
+  };
+  for (const platform of extraPlatforms(schemas)) {
+    platformValues[platform] = normalizePlatformValues(platform, final?.[platform]);
+    exclusiveValues.zhitong = Object.fromEntries(
+      EXCLUSIVE_KEYS.zhitong.map((key) => [key, platformValues.zhitong?.[key] || []]),
+    );
+  }
   return {
     snapshotVersion: 2,
     mappingVersion: MAPPER_VERSION,
@@ -469,14 +527,23 @@ export function validateConditionSnapshot(raw: unknown): ConditionSnapshotV2 {
     return normalized;
   }
 
-  const platformValues = {
+  const platformValues: Partial<Record<Platform, PlatformFilterValues>> = {
     boss: layer(value.platformValues, "boss", "platformValues"),
     zhilian: layer(value.platformValues, "zhilian", "platformValues"),
   };
-  const overrides = {
+  const hasZhitongLayer = (value.platformValues as Record<string, unknown>).zhitong !== undefined;
+  if (hasZhitongLayer) {
+    platformValues.zhitong = layer(value.platformValues, "zhitong", "platformValues");
+  }
+  const overrides: Partial<Record<Platform, PlatformFilterValues>> = {
     boss: layer(value.overrides, "boss", "overrides", false),
     zhilian: layer(value.overrides, "zhilian", "overrides", false),
   };
+  if ((value.overrides as Record<string, unknown>).zhitong !== undefined) {
+    overrides.zhitong = layer(value.overrides, "zhitong", "overrides", false);
+  } else {
+    overrides.zhitong = {};
+  }
   if (!value.exclusiveValues || typeof value.exclusiveValues !== "object" || Array.isArray(value.exclusiveValues)) {
     throw new Error("条件快照缺少专属条件");
   }
@@ -492,15 +559,30 @@ export function validateConditionSnapshot(raw: unknown): ConditionSnapshotV2 {
     }
     return normalizeList(list);
   }
+  const exclusiveValues: ConditionSnapshotV2["exclusiveValues"] = {
+    boss: { stage: exclusive("boss", "stage") },
+    zhilian: { company_nature: exclusive("zhilian", "company_nature") },
+  };
+  const hasZhitongExclusive = exclusiveRaw.zhitong !== undefined;
+  exclusiveValues.zhitong = Object.fromEntries(
+    EXCLUSIVE_KEYS.zhitong.map((key) => [key, hasZhitongExclusive ? exclusive("zhitong", key) : []]),
+  );
+  // 旧两平台快照的内存副本补齐智通空默认；私有键只存在于 exclusiveValues 时
+  // 回填到 platformValues，保证调用方只读 platformValues 也能拿到完整六键。
+  const zhitongPlatformValues = platformValues.zhitong
+    ?? normalizePlatformValues("zhitong", undefined);
+  for (const key of EXCLUSIVE_KEYS.zhitong) {
+    if (!zhitongPlatformValues[key]?.length) {
+      zhitongPlatformValues[key] = (exclusiveValues.zhitong as Record<string, string[]>)[key] || [];
+    }
+  }
+  platformValues.zhitong = zhitongPlatformValues;
   return {
     snapshotVersion: 2,
     mappingVersion: value.mappingVersion,
     unifiedValues,
     platformValues,
     overrides,
-    exclusiveValues: {
-      boss: { stage: exclusive("boss", "stage") },
-      zhilian: { company_nature: exclusive("zhilian", "company_nature") },
-    },
+    exclusiveValues,
   } as ConditionSnapshotV2;
 }

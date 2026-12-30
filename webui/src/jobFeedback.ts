@@ -275,7 +275,7 @@ export function buildJobIdentity(input: JobIdentityInput): JobIdentity {
     return { job_id: input.job_id.trim() };
   }
   const platform = input.platform;
-  if (platform !== "boss" && platform !== "zhilian") {
+  if (platform !== "boss" && platform !== "zhilian" && platform !== "zhitong") {
     throw new JobIdentityIncompleteError("岗位身份不完整：缺少受支持的来源平台");
   }
   if (!nonEmpty(input.platform_job_id)) {
@@ -321,6 +321,16 @@ export function safeCanonicalUrl(platform: Platform, rawUrl: string | null | und
   const port = parsed.port;
   if (port && port !== "443") return null;
   const host = parsed.hostname.toLowerCase();
+  if (platform === "zhitong") {
+    // 智通：job5156.com 子域 + /<城市>/job_<编号> 详情路径；剥离 query 与 fragment。
+    if (parsed.protocol !== "https:") return null;
+    if (host !== "job5156.com" && !host.endsWith(".job5156.com")) return null;
+    if (!/^\/[^/]+\/job_[^/]+$/.test(parsed.pathname)) return null;
+    const clean = new URL(parsed.toString());
+    clean.search = "";
+    clean.hash = "";
+    return clean.toString();
+  }
   if (platform === "zhilian") {
     // 智联：host 恰为 zhaopin.com / www.zhaopin.com；path 为 jobdetail/<id>.htm；
     // http 升级 https；剥离 query 与 fragment。

@@ -394,10 +394,15 @@ describe("B096 V2 unified filter mapping", () => {
     expect(snapshot.overrides).toEqual({
       boss: { salary: ["807"] },
       zhilian: { salary: ["409"] },
+      zhitong: {},
     });
     expect(snapshot.exclusiveValues).toEqual({
       boss: { stage: ["804"] },
       zhilian: { company_nature: ["1"] },
+      zhitong: {
+        company_property: [], welfare_tags: [], job_category: [],
+        update_in: [], urgent_only: [], sort_by: [],
+      },
     });
   });
 });

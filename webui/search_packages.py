@@ -259,27 +259,40 @@ def _normalize_condition_snapshot(raw) -> dict:
         raise _invalid("统一条件字段不完整")
     normalized_unified = {key: _normalize_condition_list(unified.get(key)) for key in fields}
     normalized_platform = {}
-    for platform_name in ("boss", "zhilian"):
+    for platform_name in ("boss", "zhilian", "zhitong"):
         values = platform.get(platform_name)
+        if platform_name == "zhitong" and platform_name not in platform:
+            continue
         if not isinstance(values, dict):
             raise _invalid("平台条件字段不完整")
         normalized_platform[platform_name] = {
             str(key): _normalize_condition_list(value) for key, value in values.items()
         }
     normalized_overrides = {}
-    for platform_name in ("boss", "zhilian"):
+    for platform_name in ("boss", "zhilian", "zhitong"):
         values = overrides.get(platform_name)
+        if platform_name == "zhitong" and platform_name not in overrides:
+            continue
         if not isinstance(values, dict):
             raise _invalid("覆盖条件字段不完整")
         normalized_overrides[platform_name] = {
             str(key): _normalize_condition_list(value) for key, value in values.items()
         }
     normalized_exclusive = {}
-    for platform_name, key in (("boss", "stage"), ("zhilian", "company_nature")):
+    for platform_name, keys in (
+        ("boss", ("stage",)),
+        ("zhilian", ("company_nature",)),
+        ("zhitong", ("company_property", "welfare_tags", "job_category",
+                     "update_in", "urgent_only", "sort_by")),
+    ):
         values = exclusive.get(platform_name)
-        if not isinstance(values, dict) or key not in values:
+        if platform_name == "zhitong" and platform_name not in exclusive:
+            continue
+        if not isinstance(values, dict) or any(key not in values for key in keys):
             raise _invalid("专属条件字段不完整")
-        normalized_exclusive[platform_name] = {key: _normalize_condition_list(values[key])}
+        normalized_exclusive[platform_name] = {
+            key: _normalize_condition_list(values[key]) for key in keys
+        }
     return {
         "snapshotVersion": CONDITION_SNAPSHOT_VERSION,
         "mappingVersion": mapping_version,

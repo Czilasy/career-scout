@@ -1,6 +1,7 @@
 // 021 B8 T027：DiscoveryView results 动作层（自 DiscoveryView.vue script 原样搬运，函数体零改动，跨域引用经 deps 调用时解析）。
 // 031 B8：deps 形参类型 = discoveryDeps.ts 的 ResultsNeeds（跨域依赖契约）。
 import { nextTick } from "vue";
+import { PLATFORMS } from "../types";
 import type { Ref } from "vue";
 import type { DiscoveryState } from "./useDiscoveryState";
 import type { ResultsNeeds } from "./discoveryDeps";
@@ -135,7 +136,7 @@ function setPipelineResult(result: PipelineResult, opts?: { preservePresentation
       // A Flow result is a merged all-platform projection; the first track
       // must not brand the page while the other track is still arriving.
       setThemePlatform("all");
-    } else if (platform === "boss" || platform === "zhilian") {
+    } else if ((PLATFORMS as readonly string[]).includes(String(platform))) {
       // 结果主题必须跟随当前结果快照，不读取新任务草稿平台。
       platformState.setResultPlatform(platform);
       setThemePlatform(platform);
@@ -278,9 +279,9 @@ async function applyFetchedLatestResult(
   // filter_schema_version 触发后端 409）；草稿已是该平台时它直接返回。
   if (!readCurrentFlowId() && !live && !historyMode.value && !draftAlignedToResult) {
     const platform = (merged as PipelineResult & { platform?: string }).platform || "";
-    if (platform === "boss" || platform === "zhilian") {
+    if ((PLATFORMS as readonly string[]).includes(String(platform))) {
       draftAlignedToResult = true;
-      deps.setDraftPlatform(platform);
+      deps.setDraftPlatform(platform as Platform);
     }
   }
   pipelineResultRunId.value = newer.data.source_run_id || "";
@@ -592,9 +593,9 @@ async function fetchCurrentFlowResult(
   // 先算后验再提交：本轮的结果来源先在本地聚合，等调用方确认这条响应仍然新鲜
   // 才落进 state。迟到的 Flow 响应可以把结果整条丢掉，却不能顺手把上一流程的
   // run 写成「当前来源」——「重抓待确认」就按它定位 source_run_id。
-  const nextResultRunIds = { boss: "", zhilian: "" };
-  const parts = tracks.filter((track) => track.platform === "boss" || track.platform === "zhilian").map((track, index) => {
-    const platform = track.platform as "boss" | "zhilian";
+  const nextResultRunIds = { boss: "", zhilian: "", zhitong: "" };
+  const parts = tracks.filter((track) => (PLATFORMS as readonly string[]).includes(String(track.platform))).map((track, index) => {
+    const platform = track.platform as Platform;
     const jobs = Array.isArray(track.jobs) ? track.jobs as JobItem[] : [];
     const dropped = Array.isArray(track.dropped) ? track.dropped as JobItem[] : [];
     const resultRunId = String(track.result_run_id || "");
@@ -679,7 +680,7 @@ async function fetchCurrentFlowResult(
   // 提交点：只有仍然新鲜的响应才允许改写结果来源；过期响应整条留给调用方丢弃。
   if (!isStillCurrent()) return { kind: "stale" };
   resetResultRunIds(resultRunIds.value);
-  for (const platform of ["boss", "zhilian"] as const) {
+  for (const platform of ["boss", "zhilian", "zhitong"] as const) {
     if (nextResultRunIds[platform]) setResultRunId(resultRunIds.value, platform, nextResultRunIds[platform]);
   }
   const topResultStatus = String(payload.result_status || "").trim();
@@ -763,7 +764,7 @@ function closeHistoryDrawer() {
  */
 function currentRoundPlatform(): Platform {
   const resultPlatform = (pipelineResult.value as { platform?: string } | null)?.platform;
-  if (resultPlatform === "boss" || resultPlatform === "zhilian") return resultPlatform;
+  if ((PLATFORMS as readonly string[]).includes(String(resultPlatform))) return resultPlatform as Platform;
   return screenSnapshot.value?.platform
     || recrawlSnapshot.value?.platform
     || scrapeSnapshot.value?.platform
@@ -868,7 +869,9 @@ async function enterHistoryFlow(flowId: string): Promise<boolean> {
   state.historyAggregateFlowId.value = targetFlowId;
   historyRound.value = {
     runId: targetFlowId,
-    platform: merged.platform === "zhilian" ? "zhilian" : "boss",
+    platform: (PLATFORMS as readonly string[]).includes(String(merged.platform))
+      ? (String(merged.platform) as Platform)
+      : "boss",
     status: String(outcome.value.newer.data.result_status || "done"),
     jobCount: Number(merged.total_kept ?? (merged.jobs || []).length),
     integrity: merged.integrity || null,
@@ -883,7 +886,7 @@ async function enterHistoryFlow(flowId: string): Promise<boolean> {
   for (const track of tracks) {
     const platform = String(track.platform || "");
     const rid = String(track.result_run_id || "");
-    if (rid && (platform === "boss" || platform === "zhilian")) setResultRunId(resultRunIds.value, platform, rid);
+    if (rid && (PLATFORMS as readonly string[]).includes(String(platform))) setResultRunId(resultRunIds.value, platform as Platform, rid);
   }
   pipelineResultRunId.value = "";
   platformState.setResultPlatform(null);
@@ -960,8 +963,9 @@ async function returnToLatest(): Promise<StepId | null> {
     currentRoundStatus.value = "";
     rejectedIds.value = new Set();
     // 没有可恢复结果时也要回到当前轮平台，不能把历史轮的品牌色留在新轮页面。
-    setThemePlatform(mode === "all" ? "all" : mode === "boss" || mode === "zhilian"
-      ? mode : (currentFlowId?.value ? "all" : restorePlatform));
+    setThemePlatform(mode === "all" ? "all"
+      : (PLATFORMS as readonly string[]).includes(String(mode)) ? mode as Platform
+        : (currentFlowId?.value ? "all" : restorePlatform));
 
     if (outcome.kind === "active") {
       const activeTarget = unfinishedRoundStep(state) || liveStep
@@ -974,7 +978,7 @@ async function returnToLatest(): Promise<StepId | null> {
     if (outcome.kind === "ok" && (resumePhase === "idle" || resumePhase === "succeeded")) {
       await applyFetchedLatestResult(outcome.value);
       // 上面先拉后清清空了槽位，这里用拉取时的新鲜归属显式恢复两平台来源。
-      for (const p of ["boss", "zhilian"] as const) {
+      for (const p of ["boss", "zhilian", "zhitong"] as const) {
         const runId = okRunIds?.[p] || descriptor?.result_run_ids?.[p] || "";
         if (runId) setResultRunId(resultRunIds.value, p, runId);
       }
@@ -1026,7 +1030,7 @@ function activeStepForDescriptor(descriptor?: LatestRoundDescriptor): StepId | "
 // 复用现有"开始 AI 筛选"全流程；后端把结果升级回同一轮次。
 
 
-function onResultPlatformFilterChange(value: "all" | "boss" | "zhilian") {
+function onResultPlatformFilterChange(value: "all" | "boss" | "zhilian" | "zhitong") {
   if (historyMode.value && !state.isAggregateHistory.value) return;
   resultPlatformFilter.value = value;
 }
@@ -1070,8 +1074,8 @@ async function exportResultCsv() {
       }
     }
     const missingTracks = (singlePlatform || flowRunIds.length)
-      ? [...displayedPlatforms].filter((platform) => (platform === "boss" || platform === "zhilian")
-        && !String(resultRunIds.value[platform] || "").trim())
+      ? [...displayedPlatforms].filter((platform) => (PLATFORMS as readonly string[]).includes(String(platform))
+        && !String(resultRunIds.value[platform as Platform] || "").trim())
       : [];
     const missingQuery = missingTracks.length
       ? `${query ? "&" : "?"}missing_tracks=${missingTracks.map(encodeURIComponent).join(",")}`

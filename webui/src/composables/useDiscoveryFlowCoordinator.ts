@@ -460,6 +460,7 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
   const parallelPlatformGroups = computed(() => ({
     boss: flow.platformGroups.boss?.length ? flow.platformGroups.boss : state.oneClickGroups.value,
     zhilian: flow.platformGroups.zhilian?.length ? flow.platformGroups.zhilian : state.oneClickGroups.value,
+    zhitong: flow.platformGroups.zhitong?.length ? flow.platformGroups.zhitong : state.oneClickGroups.value,
   }));
 
   // ---------------------------------------------------------------------------
@@ -594,6 +595,7 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
         locations: {
           boss: state.locationDraft.allLocations("boss", state.cityList.value),
           zhilian: state.locationDraft.allLocations("zhilian", state.cityList.value),
+          zhitong: state.locationDraft.allLocations("zhitong", state.cityList.value),
         },
         profileSummary: state.profileSummary.value,
         profileFacts: state.profileFacts.value,
@@ -619,13 +621,14 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
       && inputKey === parallelDialogInputKey()
       && state.oneClickOpen.value;
     void prepare("all", (requestIntent) => flow.prepareDialog(
-      { boss: {}, zhilian: {} },
+      { boss: {}, zhilian: {}, zhitong: {} },
       {
         keywords: state.selectedKeywords.value,
         cities: state.effectiveSearchCities.value,
         locations: {
           boss: state.locationDraft.allLocations("boss", state.cityList.value),
           zhilian: state.locationDraft.allLocations("zhilian", state.cityList.value),
+          zhitong: state.locationDraft.allLocations("zhitong", state.cityList.value),
         },
         pages: state.pagesValue.value,
         profileSummary: state.profileSummary.value,

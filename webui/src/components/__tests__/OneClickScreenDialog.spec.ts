@@ -140,6 +140,47 @@ describe("OneClickScreenDialog", () => {
     });
   });
 
+  it("B096 V2 renders the zhitong tab and submits its private draft", async () => {
+    const platformGroups = {
+      boss: [...groups],
+      zhilian: [...groups],
+      zhitong: [...groups],
+    };
+    const wrapper = mount(OneClickScreenDialog, {
+      props: {
+        open: true,
+        platform: "boss",
+        groups,
+        modelValue: {},
+        hasOldResult: false,
+        mode: "all",
+        platforms: ["boss", "zhilian", "zhitong"],
+        platformGroups,
+        platformModelValues: {
+          boss: { salary: ["406"] },
+          zhilian: { salary: ["807"] },
+          zhitong: { salary: ["s_10000_20000"], sort_by: ["8"] },
+        },
+      },
+    });
+    await nextTick();
+
+    expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text()))
+      .toEqual(["全部", "BOSS", "智联", "智通"]);
+    await wrapper.get('[data-testid="one-click-platform-tab-zhitong"]').trigger("click");
+    expect(wrapper.get('[data-testid="one-click-platform-tab-zhitong"]').attributes("aria-selected"))
+      .toBe("true");
+
+    await wrapper.get('[data-testid="one-click-confirm"]').trigger("click");
+    const emitted = wrapper.emitted("parallel-confirm");
+    expect(emitted).toHaveLength(1);
+    expect(emitted![0][0]).toMatchObject({
+      boss: { salary: ["406"] },
+      zhilian: { salary: ["807"] },
+      zhitong: { salary: ["s_10000_20000"], sort_by: ["8"] },
+    });
+  });
+
   it("emits a platform draft immediately when a platform tab is micro-tuned", async () => {
     const wrapper = mount(OneClickScreenDialog, {
       props: {

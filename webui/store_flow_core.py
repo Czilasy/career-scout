@@ -9,7 +9,7 @@ from webui.store_helpers import _decode_json, _now, _uuid
 from webui.store_constants import MAX_DETAIL_BUDGET
 
 
-FLOW_PLATFORMS = ("boss", "zhilian")
+FLOW_PLATFORMS = ("boss", "zhilian", "zhitong")
 _FLOW_PLATFORM_SET = frozenset(FLOW_PLATFORMS)
 _FLOW_SELECTIONS = frozenset(("all", *FLOW_PLATFORMS))
 _ACTIVE_TRACK_STATUSES = frozenset(("queued", "running", "paused", "interrupted"))
@@ -164,14 +164,14 @@ class FlowStoreSupportMixin:
     def _flow_selection(value):
             value = str(value or "").strip().lower()
             if value not in _FLOW_SELECTIONS:
-                raise ValueError("selection must be all, boss, or zhilian")
+                raise ValueError("selection must be all, boss, zhilian, or zhitong")
             return value
 
     @staticmethod
     def _flow_platform(value):
             value = str(value or "").strip().lower()
             if value not in _FLOW_PLATFORM_SET:
-                raise ValueError("platform must be boss or zhilian")
+                raise ValueError("platform must be boss, zhilian, or zhitong")
             return value
 
     @staticmethod

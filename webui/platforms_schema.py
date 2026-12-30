@@ -14,7 +14,7 @@ from typing import Any
 # ---------------------------------------------------------------------------
 
 #: 当前已知（规格允许）的平台键。注册表可能只包含其中已启用项。
-KNOWN_PLATFORM_KEYS: tuple[str, ...] = ("boss", "zhilian")
+KNOWN_PLATFORM_KEYS: tuple[str, ...] = ("boss", "zhilian", "zhitong")
 
 
 
@@ -27,6 +27,10 @@ BOSS_DEFAULT_CDP_PORT = 9222
 
 
 ZHILIAN_DEFAULT_CDP_PORT = 9223
+
+
+#: 智通直聘独立 CDP 端口（051，T002 实测 9224 未被占用）。
+ZHITONG_DEFAULT_CDP_PORT = 9224
 
 
 
@@ -317,6 +321,12 @@ class PlatformRegistry:
     normalize_job_url_fn: Callable[[str], str]
     resolve_login_space_fn: Callable[..., LoginSpace]
     source_factory: Callable[..., Any] | None = None
+    #: 区县目录钩子：由树枝注入（如智通读本地快照），为空时树干沿用在线码表。
+    districts_provider: Callable[[str], list[dict]] | None = None
+    #: 区县查找钩子：与 districts_provider 配套，供地点规范化校验归属。
+    district_finder: Callable[[str, str], dict | None] | None = None
+    #: 是否支持商圈/镇（智联、智通为 false，树干据此统一拒绝，不再按平台名分支）。
+    supports_business_area: bool = True
 
     def normalize_job_url(self, raw: str) -> str:
         return self.normalize_job_url_fn(raw)

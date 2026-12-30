@@ -105,7 +105,7 @@ class InterruptedFlowNewRoundReleaseTests(unittest.TestCase):
             profile_id=self.profile_id,
             selection="all",
             start_key="release-dead-ended",
-            confirmed_filters={"boss": {}, "zhilian": {}},
+            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}},
         )
         tracks = {track["platform"]: track for track in flow["tracks"]}
 
@@ -159,6 +159,10 @@ class InterruptedFlowNewRoundReleaseTests(unittest.TestCase):
             flow["id"], "zhilian", profile_id=self.profile_id,
             status="running", stage="ai",
             scrape_run_id=stalled_scrape, screen_run_id=stalled_screen,
+        )
+        self.store.update_flow_track(
+            flow["id"], "zhitong", profile_id=self.profile_id,
+            status="cancelled", stage="scrape", error_code="user_cancelled",
         )
 
         # 新建 TaskStore = 进程重启：run 投影归一成 interrupted，轨道对齐同一事实。

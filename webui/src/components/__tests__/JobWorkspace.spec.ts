@@ -27,10 +27,14 @@ describe("JobWorkspace job count", () => {
     expect(wrapper.text()).toContain("1 个岗位");
   });
 
-  it("orders result platform filters as all, BOSS, zhilian and defaults to all", () => {
+  it("orders result platform filters as all, BOSS, zhilian, zhitong and defaults to all", () => {
     const wrapper = mount(JobWorkspace, {
       props: {
-        jobs: [job({ platform: "boss" }), job({ job_id: "j2", platform: "zhilian" })],
+        jobs: [
+          job({ platform: "boss" }),
+          job({ job_id: "j2", platform: "zhilian" }),
+          job({ job_id: "j3", platform: "zhitong" }),
+        ],
         emptyMessage: "暂无岗位",
         platformFilter: "all",
       },
@@ -40,9 +44,24 @@ describe("JobWorkspace job count", () => {
       "result-platform-filter-all",
       "result-platform-filter-boss",
       "result-platform-filter-zhilian",
+      "result-platform-filter-zhitong",
     ]);
-    expect(buttons.map((button) => button.text())).toEqual(["全部", "BOSS", "智联"]);
+    expect(buttons.map((button) => button.text())).toEqual(["全部", "BOSS", "智联", "智通"]);
     expect(buttons[0].attributes("aria-selected")).toBe("true");
+  });
+
+  it("opens a zhitong job with the cleaned job5156 detail url", () => {
+    const wrapper = mount(JobWorkspace, {
+      props: {
+        jobs: [job({
+          platform: "zhitong",
+          canonical_url: "https://www.job5156.com/dongguan/job_abc123.html?from=list#top",
+        })],
+        emptyMessage: "暂无岗位",
+      },
+    });
+    const link = wrapper.get('[data-testid="job-detail"] a[target="_blank"]');
+    expect(link.attributes("href")).toBe("https://www.job5156.com/dongguan/job_abc123.html");
   });
 
   it("removes empty location dots from job cards and detail", () => {

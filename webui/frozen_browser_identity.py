@@ -12,7 +12,11 @@ from dataclasses import dataclass
 import os
 
 from webui.pipeline_exec_accounts import resolve_browser_account
-from webui.platforms import derive_zhilian_profile_dir, resolve_login_space
+from webui.platforms import (
+    derive_zhilian_profile_dir,
+    derive_zhitong_profile_dir,
+    resolve_login_space,
+)
 from webui.logging_setup import get_logger
 from webui.task_event_audit import append_task_event_best_effort
 
@@ -165,6 +169,8 @@ def _platform_profile_dir(platform: str, boss_profile_dir: str) -> str:
         return boss_profile_dir
     if platform == "zhilian":
         return derive_zhilian_profile_dir(boss_profile_dir)
+    if platform == "zhitong":
+        return derive_zhitong_profile_dir(boss_profile_dir)
     raise ValueError(f"unsupported platform profile: {platform}")
 
 

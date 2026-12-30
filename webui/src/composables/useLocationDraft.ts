@@ -10,7 +10,7 @@ const restoredProfiles = new Set<string>();
 const STORAGE_PREFIX = "career-scout-location-draft:";
 
 function emptyDrafts(): PlatformDrafts {
-  return { boss: {}, zhilian: {} };
+  return { boss: {}, zhilian: {}, zhitong: {} };
 }
 
 function sessionStore(): Storage | null {
@@ -27,7 +27,7 @@ function restoreProfile(key: string): PlatformDrafts {
   const drafts = emptyDrafts();
   try {
     const parsed = JSON.parse(sessionStore()?.getItem(`${STORAGE_PREFIX}${key}`) || "{}");
-    for (const platform of ["boss", "zhilian"] as const) {
+    for (const platform of ["boss", "zhilian", "zhitong"] as const) {
       const cities = parsed?.[platform];
       if (!cities || typeof cities !== "object") continue;
       for (const [city, conditions] of Object.entries(cities)) {

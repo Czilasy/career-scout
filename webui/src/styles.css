@@ -1697,6 +1697,11 @@ button:disabled {
   color: #e6efff;
   background: #1e40af;
 }
+.job-row-platform[data-platform="zhitong"] {
+  color: #0041cc;
+  background: #dbe7ff;
+  box-shadow: inset 2px 0 0 #f6ab00;
+}
 .job-row-applied {
   display: inline-flex;
   align-items: center;

@@ -107,6 +107,18 @@ def _normalize_zhilian(detail):
     return fact
 
 
+def _normalize_zhitong(detail):
+    extra = detail.get("extra")
+    fact = extra.get(FIELD_KEY) if isinstance(extra, dict) else None
+    if isinstance(fact, dict):
+        return fact
+    text = detail.get("recruiter_activity_text")
+    if not text:
+        # 与 BOSS/智联一致：详情里没有任何活跃线索时不写占位事实。
+        return None
+    return _unknown_fact("zhitong", text)
+
+
 def normalize_detail_activity(platform, detail):
     """平台详情产物 → 统一活跃事实字典；无任何活跃键返回 None。
 
@@ -118,6 +130,8 @@ def normalize_detail_activity(platform, detail):
         return _normalize_boss(detail)
     if platform == "zhilian":
         return _normalize_zhilian(detail)
+    if platform == "zhitong":
+        return _normalize_zhitong(detail)
     return None
 
 
