@@ -935,7 +935,8 @@ function onAggregateCardKeydown(event: KeyboardEvent, flow: FlowHistoryItem): vo
   overflow-wrap: anywhere;
 }
 
-.history-round-row:hover {
+.history-round-row:hover,
+.history-flow-card:hover {
   border-color: var(--brand-edge);
 }
 

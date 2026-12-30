@@ -2125,7 +2125,8 @@ describe("DiscoveryView", () => {
     const wrapper = mount(DiscoveryView, { props: { profileId: "profile-plat-label-lock" } });
     await flushPromises();
 
-    expect(wrapper.get(".platform-segment").text()).toContain("新任务目标");
+    expect(wrapper.get(".platform-segment").text()).not.toContain("新任务目标");
+    expect(wrapper.findAll(".platform-segment [data-testid^='platform-segment-']")).toHaveLength(3);
     for (const id of ["all", "boss", "zhilian"]) {
       const btn = wrapper.get(`[data-testid="platform-segment-${id}"]`);
       expect(btn.attributes("aria-label")).toContain("新任务目标");
@@ -2966,7 +2967,7 @@ describe("DiscoveryView", () => {
     vi.unstubAllGlobals();
   });
 
-  it("reloads the legacy single-platform result after leaving a terminal all-platform Flow", async () => {
+  it("keeps the unified latest completed Flow result after leaving a terminal all-platform Flow", async () => {
     sessionStorage.setItem("career-scout-workflow:profile-terminal-all-switch", JSON.stringify({
       version: 2, unfinished: true, activeStep: "search", analysisReady: true,
       scrapeCompleted: true, resultLoaded: true, resultsPageSeen: true,
@@ -3002,9 +3003,9 @@ describe("DiscoveryView", () => {
     await flushPromises();
     await flushPromises();
 
-    expect(latestResultCalls.length).toBeGreaterThan(0);
-    expect(wrapper.text()).toContain("BOSS 单平台结果");
-    expect(wrapper.text()).not.toContain("全部平台终态结果");
+    expect(latestResultCalls).toHaveLength(0);
+    expect(wrapper.text()).toContain("全部平台终态结果");
+    expect(wrapper.text()).not.toContain("BOSS 单平台结果");
     expect(flowResultCalls.length).toBeGreaterThan(0);
     wrapper.unmount();
     vi.unstubAllGlobals();

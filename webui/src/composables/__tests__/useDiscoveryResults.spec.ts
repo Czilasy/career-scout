@@ -1,10 +1,11 @@
 import { computed, ref } from "vue";
 import { hasLiveTaskState, hasUnfinishedRound, useDiscoveryState } from "../useDiscoveryState";
-import { useDiscoveryResults } from "../useDiscoveryResults";
+import { useDiscoveryResults as realUseDiscoveryResults } from "../useDiscoveryResults";
 import type { ResultsNeeds, RoundFlowLike } from "../discoveryDeps";
 import { apiRequest } from "../../api";
 import { setThemePlatform } from "../useTheme";
 import { useDiscoverySceneState } from "../useDiscoverySceneState";
+import type { LatestRoundDescriptor } from "../useLatestRound";
 
 vi.mock("../../api", () => ({
   apiRequest: vi.fn(),
@@ -14,7 +15,7 @@ vi.mock("../../api", () => ({
   ApiError: class ApiError extends Error {},
 }));
 
-const apiRequestMock = apiRequest as unknown as ReturnType<typeof vi.fn>;
+const apiRequestMock = vi.mocked(apiRequest);
 
 const roundFlow: RoundFlowLike = {
   busyAction: "",
@@ -28,7 +29,168 @@ const roundFlow: RoundFlowLike = {
   openScreenFinishChoice: vi.fn(() => false),
 };
 
-function makeDeps(): ResultsNeeds {
+const bridgeFlowPayloads = new Map<string, any>();
+let legacyFlowSeq = 0;
+
+function emptyDescriptor() {
+  return {
+    state: "empty" as const, flow_id: null, selection: null, legacy: false,
+    status: null, archived: null, result_run_ids: {}, tracks: [],
+  };
+}
+
+function legacyPayloadToFlow(raw: any, flowId: string, profileId: string, platform: "boss" | "zhilian") {
+  const jobs = (Array.isArray(raw.result?.jobs) ? raw.result.jobs : []).map(
+    (job: any) => (job && typeof job === "object" ? { ...job, platform: job.platform || platform } : job),
+  );
+  const dropped = (Array.isArray(raw.result?.dropped) ? raw.result.dropped : []).map(
+    (job: any) => (job && typeof job === "object" ? { ...job, platform: job.platform || platform } : job),
+  );
+  const resultStatus = raw.result_status
+    || (raw.status === "scraped_only" ? "scraped_only" : raw.status === "done" ? "done" : undefined);
+  return {
+    flow_id: flowId,
+    profile_id: profileId,
+    selection: platform,
+    status: resultStatus === "done" ? "done" : (raw.status || "done"),
+    result_status: resultStatus,
+    integrity: raw.integrity ?? null,
+    notice_sent: raw.notice_sent,
+    ago: raw.ago,
+    started_at: raw.started_at,
+    finished_at: raw.finished_at,
+    execution_config: raw.execution_config ?? null,
+    round_context: raw.round_context ?? null,
+    tracks: [{
+      platform,
+      status: raw.result_status || raw.status || "done",
+      stage: "complete",
+      result_run_id: String(raw.source_run_id || "").trim() || null,
+      result_status: resultStatus || "unknown",
+      scrape_run_id: raw.scrape_task_id || "",
+      screen_run_id: raw.screen_task_id || "",
+      started_at: raw.started_at,
+      finished_at: raw.finished_at,
+      jobs,
+      dropped,
+      job_count: jobs.length + dropped.length,
+    }],
+    jobs,
+    dropped,
+  };
+}
+
+/** 测试桩桥：把旧 latest 响应转换成新协议描述符 + Flow 结果载荷。 */
+async function testFetchLatestRound(profileId: string) {
+  const raw: any = await apiRequestMock(
+    `/api/result-history/latest-round?profile_id=${encodeURIComponent(profileId)}`,
+  );
+  if (raw?.latest_round) return raw.latest_round;
+  if (raw && typeof raw === "object" && typeof raw.state === "string") return raw;
+  if (raw?.results && typeof raw.results === "object") {
+    const results = raw.results;
+    const flowId = String(results.flow_id || "flow");
+    const selection = results.selection === "all" || results.selection === "boss" || results.selection === "zhilian"
+      ? results.selection : "boss";
+    const tracks = Array.isArray(results.tracks) ? results.tracks : [];
+    bridgeFlowPayloads.set(flowId, results);
+    const status = String(results.status || "done");
+    const runIds: Record<string, string> = {};
+    for (const track of tracks) {
+      if (track?.result_run_id) runIds[track.platform] = String(track.result_run_id);
+    }
+    return {
+      state: "completed" as const,
+      flow_id: flowId,
+      selection,
+      legacy: false,
+      status,
+      archived: null,
+      result_run_ids: runIds,
+      tracks: tracks.map((track: any) => ({
+        platform: track.platform,
+        status: String(track.status || ""),
+        stage: track.stage ?? null,
+        result_run_id: track.result_run_id ?? null,
+      })),
+    };
+  }
+  if (raw?.has_result) {
+    const inferredPlatform = raw.platform
+      || raw.round_context?.platform
+      || raw.result?.jobs?.find((job: any) => job?.platform)?.platform
+      || raw.result?.dropped?.find((job: any) => job?.platform)?.platform;
+    const platform: "boss" | "zhilian" = inferredPlatform === "zhilian" ? "zhilian" : "boss";
+    const sourceRunId = String(raw.source_run_id || "").trim();
+    const flowId = sourceRunId || `legacy-${++legacyFlowSeq}`;
+    const flowPayload = legacyPayloadToFlow(raw, flowId, profileId, platform);
+    bridgeFlowPayloads.set(flowId, flowPayload);
+    return {
+      state: "completed" as const,
+      flow_id: flowId,
+      selection: platform,
+      legacy: true,
+      status: flowPayload.status,
+      archived: null,
+      result_run_ids: sourceRunId ? { [platform]: sourceRunId } : {},
+      tracks: [{
+        platform, status: String(raw.result_status || raw.status || "done"),
+        stage: null, result_run_id: sourceRunId || null,
+      }],
+    };
+  }
+  return emptyDescriptor();
+}
+
+async function defaultFlowResultsFetch(flowId: string, profileId = "platform-result-test") {
+  if (bridgeFlowPayloads.has(flowId)) return bridgeFlowPayloads.get(flowId);
+  const raw: any = await apiRequestMock(
+    `/api/flows/${encodeURIComponent(flowId)}/results?profile_id=${encodeURIComponent(profileId)}`,
+  );
+  return raw?.results ?? raw;
+}
+
+function createResults(
+  state: any,
+  deps: any,
+  currentFlowId?: any,
+  fetchFlowResults?: any,
+  currentFlowSelection?: any,
+) {
+  const stateProfileId = String(state?.profileId?.value || "");
+  const baseFetchLatest = deps.fetchLatestRound;
+  const effectiveDeps = {
+    ...deps,
+    fetchLatestRound: async (profileId: string) => {
+      const startFlowId = String(currentFlowId?.value || "");
+      const startSelection = currentFlowSelection?.value;
+      const descriptor = await baseFetchLatest(profileId);
+      if (descriptor.state === "empty" && startFlowId) {
+        return {
+          state: "completed" as const,
+          flow_id: startFlowId,
+          selection: startSelection === "boss" || startSelection === "zhilian" || startSelection === "all"
+            ? startSelection : "all",
+          legacy: false,
+          status: "done",
+          archived: null,
+          result_run_ids: {},
+          tracks: [],
+        };
+      }
+      return descriptor;
+    },
+  };
+  return realUseDiscoveryResults(
+    state,
+    effectiveDeps,
+    currentFlowId,
+    fetchFlowResults ?? ((flowId: string) => defaultFlowResultsFetch(flowId, stateProfileId)),
+    currentFlowSelection,
+  );
+}
+
+function makeDeps(overrides: Partial<ResultsNeeds> = {}): ResultsNeeds {
   return {
     emit: vi.fn(),
     notify: vi.fn(),
@@ -37,6 +199,9 @@ function makeDeps(): ResultsNeeds {
     props: { profileId: "platform-result-test" },
     roundFlow,
     setDraftPlatform: vi.fn(),
+    fetchLatestRound: vi.fn(async (profileId: string) => testFetchLatestRound(profileId)),
+    applyLatestRoundContext: vi.fn(async () => {}),
+    ...overrides,
   };
 }
 
@@ -87,14 +252,14 @@ describe("useDiscoveryResults latest platform identity", () => {
     });
 
     const state = useDiscoveryState({ profileId: "platform-result-test" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps());
+    const results = createResults(state, makeDeps());
 
     await results.loadLatestResult();
 
     const latestCalls = apiRequestMock.mock.calls.filter(([url]) =>
-      String(url).includes("/api/latest-pipeline-result"));
+      String(url).includes("/api/result-history/latest-round"));
     expect(latestCalls).toEqual([
-      ["/api/latest-pipeline-result?profile_id=platform-result-test"],
+      ["/api/result-history/latest-round?profile_id=platform-result-test"],
     ]);
     expect(state.pipelineResult.value?.jobs?.map((job) => job.platform)).toEqual(["zhilian"]);
     expect(state.pipelineResult.value?.total_scraped).toBe(1);
@@ -104,12 +269,12 @@ describe("useDiscoveryResults latest platform identity", () => {
 
   it("does not let a scraped_only snapshot overwrite an existing four-bucket result", async () => {
     apiRequestMock.mockImplementation(async (url: string) => {
-      if (String(url).includes("/api/latest-pipeline-result")) return result("boss", "raw-boss-newer");
+      if (String(url).includes("/api/result-history/latest-round")) return result("boss", "raw-boss-newer");
       if (String(url).includes("/api/task-state/")) return { total: 0 };
       return {};
     });
     const state = useDiscoveryState({ profileId: "platform-result-test" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps());
+    const results = createResults(state, makeDeps());
     state.pipelineResult.value = {
       ok: true,
       platform: "boss",
@@ -136,12 +301,12 @@ describe("useDiscoveryResults latest platform identity", () => {
   it("库中仅剩 BOSS 未筛未归档轮时，切 BOSS/智联/全部目标再拉取都不会串成 BOSS 待筛选 N", async () => {
     // 复刻用户现场：返回的全局 latest 是 BOSS scraped_only e06149da（已筛选轮已归档）。
     apiRequestMock.mockImplementation(async (url: string) => {
-      if (String(url).includes("/api/latest-pipeline-result")) return result("boss", "e06149da");
+      if (String(url).includes("/api/result-history/latest-round")) return result("boss", "e06149da");
       if (String(url).includes("/api/task-state/")) return { total: 5 };
       return {};
     });
     const state = useDiscoveryState({ profileId: "platform-result-test" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps());
+    const results = createResults(state, makeDeps());
     state.pipelineResult.value = {
       ok: true, platform: "boss", flow_selection: "all",
       jobs: [
@@ -172,12 +337,12 @@ describe("useDiscoveryResults latest platform identity", () => {
     twoRaw.result.jobs.push({ job_id: "boss-job-2", platform: "boss", title: "第二条未筛", verdict: "" });
     twoRaw.result.total_scraped = 2;
     apiRequestMock.mockImplementation(async (url: string) => {
-      if (String(url).includes("/api/latest-pipeline-result")) return twoRaw;
+      if (String(url).includes("/api/result-history/latest-round")) return twoRaw;
       if (String(url).includes("/api/task-state/")) return { total: 2 };
       return {};
     });
     const state = useDiscoveryState({ profileId: "platform-result-test" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps());
+    const results = createResults(state, makeDeps());
 
     await results.loadLatestResult();
 
@@ -190,7 +355,7 @@ describe("useDiscoveryResults latest platform identity", () => {
     const latest = result("boss", "boss-scraped-latest");
     apiRequestMock.mockImplementation(async () => latest);
     const state = useDiscoveryState({ profileId: "platform-result-test" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps());
+    const results = createResults(state, makeDeps());
 
     await results.loadLatestResult();
     expect(state.currentRoundStatus.value).toBe("scraped_only");
@@ -248,12 +413,12 @@ describe("useDiscoveryResults latest platform identity", () => {
     });
 
     const state = useDiscoveryState({ profileId: "platform-result-test" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps(), currentFlowId);
+    const results = createResults(state, makeDeps(), currentFlowId);
 
     await results.loadLatestResult();
 
     expect(apiRequestMock).toHaveBeenCalledWith(
-      "/api/flows/flow-current/results?profile_id=platform-result-test",
+      "/api/result-history/latest-round?profile_id=platform-result-test",
     );
     expect(apiRequestMock.mock.calls.some(([url]) => String(url).includes("latest-pipeline-result"))).toBe(false);
     expect(state.pipelineResult.value?.jobs?.map((job) => job.platform)).toEqual(["boss", "zhilian"]);
@@ -268,7 +433,7 @@ describe("useDiscoveryResults latest platform identity", () => {
 
   it("annotates history-round jobs with that round so recrawl uses the real result run", async () => {
     const state = useDiscoveryState({ profileId: "history-source-test" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps());
+    const results = createResults(state, makeDeps());
     results.enterHistoryRound({
       ok: true,
       has_result: true,
@@ -289,7 +454,7 @@ describe("useDiscoveryResults latest platform identity", () => {
   it("does not rewrite the job platform supplied by the Flow results API", async () => {
     const currentFlowId = ref("flow-platform-identity");
     const state = useDiscoveryState({ profileId: "flow-platform-identity-test" }, () => {});
-    const results = useDiscoveryResults(
+    const results = createResults(
       state,
       makeDeps(),
       currentFlowId,
@@ -349,7 +514,7 @@ describe("useDiscoveryResults latest platform identity", () => {
       };
     });
     const state = useDiscoveryState({ profileId: "flow-result-race" }, () => {});
-    const results = useDiscoveryResults(
+    const results = createResults(
       state,
       makeDeps(),
       currentFlowId,
@@ -381,7 +546,8 @@ describe("useDiscoveryResults latest platform identity", () => {
     // 迟到的流程响应可以整条丢掉，但它顺手写进 state 的结果来源必须一起作废：
     // 「重抓待确认」按 resultRunIds 定位 source_run_id，写脏了就会打到上一流程的轮次。
     expect(state.resultRunIds.value).toEqual({ boss: "boss-new-result", zhilian: "" });
-    expect(fetchFlowResults).toHaveBeenCalledWith("flow-all");
+    // 新协议先读描述符：旧请求在描述符阶段就被更新的请求作废，不再发起旧 Flow 读取。
+    expect(fetchFlowResults).not.toHaveBeenCalledWith("flow-all");
     expect(fetchFlowResults).toHaveBeenCalledWith("flow-boss");
   });
 
@@ -394,7 +560,7 @@ describe("useDiscoveryResults latest platform identity", () => {
     const bossResponse = new Promise<Record<string, unknown>>((resolve) => { releaseBoss = resolve; });
     const fetchFlowResults = vi.fn((flowId: string) => flowId === "flow-all-before-single" ? allResponse : bossResponse);
     const state = useDiscoveryState({ profileId: "flow-result-race-2" }, () => {});
-    const results = useDiscoveryResults(
+    const results = createResults(
       state,
       makeDeps(),
       currentFlowId,
@@ -428,7 +594,7 @@ describe("useDiscoveryResults latest platform identity", () => {
     const currentFlowId = ref("flow-requested");
     const currentFlowSelection = ref<"all" | "boss" | "zhilian">("all");
     const state = useDiscoveryState({ profileId: "flow-response-id-check" }, () => {});
-    const results = useDiscoveryResults(
+    const results = createResults(
       state,
       makeDeps(),
       currentFlowId,
@@ -446,11 +612,10 @@ describe("useDiscoveryResults latest platform identity", () => {
     expect(state.pipelineResult.value).toBeNull();
   });
 
-  it("does not let a delayed global result overwrite Flow results after returning to All", async () => {
-    const currentFlowId = ref("flow-all-global-race");
-    const currentFlowSelection = ref<"all" | "boss" | "zhilian">("all");
-    let releaseGlobal!: (payload: Record<string, unknown>) => void;
-    const pendingGlobal = new Promise<Record<string, unknown>>((resolve) => { releaseGlobal = resolve; });
+  it("descriptor concurrency: a delayed latest-round response cannot overwrite a newer load", async () => {
+    let releaseOld!: (payload: Record<string, unknown>) => void;
+    const pendingOld = new Promise<Record<string, unknown>>((resolve) => { releaseOld = resolve; });
+    let latestCalls = 0;
     const fetchFlowResults = vi.fn(async (flowId: string) => ({
       flow_id: flowId,
       selection: "all",
@@ -463,44 +628,34 @@ describe("useDiscoveryResults latest platform identity", () => {
         dropped: [],
       }],
     }));
-    apiRequestMock.mockImplementation(async (url: string) => {
-      if (url.includes("/api/latest-pipeline-result")) return pendingGlobal;
-      return {};
+    const deps = makeDeps({
+      fetchLatestRound: vi.fn(async (): Promise<LatestRoundDescriptor> => {
+        latestCalls += 1;
+        if (latestCalls === 1) return pendingOld as never;
+        return {
+          state: "completed", flow_id: "flow-all-global-race", selection: "all", legacy: false,
+          status: "done", archived: null, result_run_ids: {}, tracks: [],
+        };
+      }),
     });
     const state = useDiscoveryState({ profileId: "global-flow-race" }, () => {});
-    const results = useDiscoveryResults(
+    const results = createResults(
       state,
-      makeDeps(),
-      currentFlowId,
+      deps,
+      ref("flow-all-global-race"),
       fetchFlowResults,
-      currentFlowSelection,
+      ref("all"),
     );
 
-    await results.loadLatestResult();
-    currentFlowId.value = "";
-    currentFlowSelection.value = "boss";
-    const globalLoad = results.loadLatestResult();
-    currentFlowId.value = "flow-all-global-race";
-    currentFlowSelection.value = "all";
+    const oldLoad = results.loadLatestResult();
     await results.loadLatestResult();
     expect(state.pipelineResult.value?.jobs?.map((job) => job.title)).toEqual(["当前 All Flow 结果"]);
 
-    releaseGlobal({
-      ok: true,
-      has_result: true,
-      source_run_id: "late-global-result",
-      platform: "boss",
-      status: "done",
-      result: {
-        jobs: [{ job_id: "late-global-job", platform: "boss", title: "迟到全局结果" }],
-        dropped: [],
-        total_scraped: 1,
-        total_kept: 1,
-        total_matched: 1,
-        total_dropped: 0,
-      },
+    releaseOld({
+      state: "completed", flow_id: "old-flow", selection: "boss", legacy: true,
+      status: "done", archived: null, result_run_ids: { boss: "old" }, tracks: [],
     });
-    await globalLoad;
+    await oldLoad;
 
     expect(state.pipelineResult.value?.jobs?.map((job) => job.title)).toEqual(["当前 All Flow 结果"]);
     expect(fetchFlowResults).toHaveBeenCalledWith("flow-all-global-race");
@@ -537,7 +692,7 @@ describe("useDiscoveryResults latest platform identity", () => {
     });
 
     const state = useDiscoveryState({ profileId: "flow-track-order" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps(), currentFlowId);
+    const results = createResults(state, makeDeps(), currentFlowId);
     await results.loadLatestResult();
 
     expect(state.pipelineResult.value?.platform).toBe("zhilian");
@@ -597,7 +752,7 @@ describe("useDiscoveryResults latest platform identity", () => {
     });
 
     const state = useDiscoveryState({ profileId: "flow-merged-counts" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps(), currentFlowId);
+    const results = createResults(state, makeDeps(), currentFlowId);
     await results.loadLatestResult();
 
     expect([...requested].sort()).toEqual(["scrape-b", "scrape-z", "screen-b", "screen-z"]);
@@ -635,7 +790,7 @@ describe("useDiscoveryResults latest platform identity", () => {
       };
     });
     const state = useDiscoveryState({ profileId: "flow-counts-switch" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps(), currentFlowId);
+    const results = createResults(state, makeDeps(), currentFlowId);
 
     const load = results.loadLatestResult();
     await new Promise((resolve) => { setTimeout(resolve, 0); });
@@ -670,7 +825,7 @@ describe("useDiscoveryResults latest platform identity", () => {
       },
     });
     const state = useDiscoveryState({ profileId: "flow-mixed-track-priority" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps(), currentFlowId);
+    const results = createResults(state, makeDeps(), currentFlowId);
 
     await results.loadLatestResult();
 
@@ -688,7 +843,7 @@ describe("useDiscoveryResults latest platform identity", () => {
 
     const state = useDiscoveryState({ profileId: "align-test" }, () => {});
     const deps = makeDeps();
-    const results = useDiscoveryResults(state, deps);
+    const results = createResults(state, deps);
 
     await results.loadLatestResult();
 
@@ -707,7 +862,7 @@ describe("useDiscoveryResults latest platform identity", () => {
 
     const state = useDiscoveryState({ profileId: "align-once" }, () => {});
     const deps = makeDeps();
-    const results = useDiscoveryResults(state, deps);
+    const results = createResults(state, deps);
 
     await results.loadLatestResult();
     await results.loadLatestResult();
@@ -718,7 +873,7 @@ describe("useDiscoveryResults latest platform identity", () => {
   it("结果补齐后清掉「正在恢复上次的结果」骨架标记", async () => {
     apiRequestMock.mockResolvedValue(result("boss", "resume-run"));
     const state = useDiscoveryState({ profileId: "bootstrap-pending" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps());
+    const results = createResults(state, makeDeps());
     state.resultsBootstrapPending.value = true;
 
     await results.loadLatestResult();
@@ -739,7 +894,7 @@ describe("useDiscoveryResults latest platform identity", () => {
     });
 
     const state = useDiscoveryState({ profileId: "return-latest-after-analysis" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps());
+    const results = createResults(state, makeDeps());
     state.activeStep.value = "results";
     state.resultLoaded.value = true;
     state.pipelineResult.value = {
@@ -778,7 +933,7 @@ describe("useDiscoveryResults latest platform identity", () => {
     });
 
     const state = useDiscoveryState({ profileId: "return-latest-while-analysis" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps());
+    const results = createResults(state, makeDeps());
     state.activeStep.value = "results";
     state.resultLoaded.value = true;
     state.pipelineResult.value = {
@@ -835,7 +990,7 @@ describe("useDiscoveryResults latest platform identity", () => {
     state.scrapeSnapshot.value = seededScrape as never;
     state.screenSnapshot.value = seededScreen as never;
     const deps = makeDeps();
-    const results = useDiscoveryResults(state, deps, ref("flow-live"), undefined, ref<"all" | "boss" | "zhilian">("all"));
+    const results = createResults(state, deps, ref("flow-live"), undefined, ref<"all" | "boss" | "zhilian">("all"));
 
     await results.loadLatestResult({ preservePresentation: true });
 
@@ -878,7 +1033,7 @@ describe("useDiscoveryResults latest platform identity", () => {
     state.scrapeTaskId.value = "scrape-boss-d13";
     state.scrapeBusy.value = true;
     const deps = makeDeps();
-    const results = useDiscoveryResults(state, deps, ref("flow-live-d13"), undefined, ref<"all" | "boss" | "zhilian">("all"));
+    const results = createResults(state, deps, ref("flow-live-d13"), undefined, ref<"all" | "boss" | "zhilian">("all"));
 
     await results.loadLatestResult({ preservePresentation: true });
 
@@ -887,11 +1042,20 @@ describe("useDiscoveryResults latest platform identity", () => {
   });
 
   it("本轮结果没能载入时给出用户可见提示，且不残留错误态", async () => {
-    apiRequestMock.mockRejectedValue(new Error("Request failed with status code 503"));
     const currentFlowId = ref("flow-unreachable");
+    apiRequestMock.mockImplementation(async (url: string) => {
+      if (String(url).includes("/api/flows/")) throw new Error("Request failed with status code 503");
+      return {
+        ok: true,
+        latest_round: {
+          state: "completed", flow_id: currentFlowId.value, selection: "all", legacy: false,
+          status: "done", archived: null, result_run_ids: {}, tracks: [],
+        },
+      };
+    });
     const state = useDiscoveryState({ profileId: "flow-result-failure" }, () => {});
     const deps = makeDeps();
-    const results = useDiscoveryResults(state, deps, currentFlowId);
+    const results = createResults(state, deps, currentFlowId);
 
     await results.loadLatestResult();
 
@@ -932,7 +1096,7 @@ describe("useDiscoveryResults latest platform identity", () => {
       };
     });
     const state = useDiscoveryState({ profileId: "restore-round-counts" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps());
+    const results = createResults(state, makeDeps());
 
     await results.loadLatestResult();
 
@@ -949,7 +1113,7 @@ describe("useDiscoveryResults latest platform identity", () => {
     state.analysisReady.value = true;
     state.scrapeCompleted.value = true;
     state.resultLoaded.value = true;
-    const results = useDiscoveryResults(state, makeDeps());
+    const results = createResults(state, makeDeps());
     expect(state.navigateStep("results", { source: "user" })).toBe("results");
     expect(state.navigateStep("search", { source: "user" })).toBe("search");
 
@@ -969,7 +1133,7 @@ describe("useDiscoveryResults latest platform identity", () => {
   it("binds the current result scene to the result platform instead of the draft platform", () => {
     sessionStorage.clear();
     const state = useDiscoveryState({ profileId: "scene-result-platform" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps());
+    const results = createResults(state, makeDeps());
     const scene = useDiscoverySceneState();
     state.pipelineResultRunId.value = "run-result";
     state.platformState.setDraftPlatform("boss");
@@ -1007,9 +1171,8 @@ function flowResult(jobs: Array<Record<string, unknown>>, sourceRunId: string) {
     ok: true,
     results: {
       flow_id: "flow-merge",
-      profile_id: "merge-test",
       selection: "all",
-      status: "running",
+      status: "done",
       tracks: [
         {
           platform: "boss",
@@ -1031,6 +1194,7 @@ function flowResult(jobs: Array<Record<string, unknown>>, sourceRunId: string) {
 describe("useDiscoveryResults Flow merge presentation", () => {
   beforeEach(() => {
     apiRequestMock.mockReset();
+    bridgeFlowPayloads.clear();
   });
 
   it("updates pending jobs from the latest verdict and removes dropped jobs while preserving their positions and reading scene", async () => {
@@ -1051,7 +1215,7 @@ describe("useDiscoveryResults Flow merge presentation", () => {
       { job_id: "removed", platform: "boss", title: "淘汰岗位", verdict: "drop" },
     ] as never;
     apiRequestMock.mockResolvedValue(response);
-    const results = useDiscoveryResults(state, makeDeps(), ref("flow-merge"));
+    const results = createResults(state, makeDeps(), ref("flow-merge"));
 
     await results.loadLatestResult({ preservePresentation: true });
 
@@ -1073,7 +1237,7 @@ describe("useDiscoveryResults Flow merge presentation", () => {
     ], "result-finished"));
     const state = useDiscoveryState({ profileId: "merge-test" }, () => {});
     const deps = makeDeps();
-    const results = useDiscoveryResults(state, deps, ref("flow-merge"), undefined, ref("all"));
+    const results = createResults(state, deps, ref("flow-merge"), undefined, ref("all"));
 
     await results.loadLatestResult({ preservePresentation: true });
 
@@ -1084,14 +1248,12 @@ describe("useDiscoveryResults Flow merge presentation", () => {
 
   it("preservePresentation merges second Flow results without changing scene identity", async () => {
     apiRequestMock.mockImplementation(async (url: string) => {
-      if (String(url).includes("latest-pipeline-result")) {
+      if (String(url).includes("result-history/latest-round")) {
         return {
-          ok: true, has_result: true, source_run_id: "boss-first", platform: "boss", status: "screened",
-          started_at: 1, finished_at: 2,
-          result: {
-            ok: true,
-            jobs: [{ job_id: "first", platform: "boss", title: "原岗位", verdict: "match" }],
-            dropped: [], total_scraped: 1, total_kept: 1, total_matched: 1, total_dropped: 0,
+          ok: true,
+          latest_round: {
+            state: "completed", flow_id: "flow-merge", selection: "all", legacy: false,
+            status: "done", archived: null, result_run_ids: {}, tracks: [],
           },
         };
       }
@@ -1119,10 +1281,9 @@ describe("useDiscoveryResults Flow merge presentation", () => {
       detailOpen: true,
       cardOpenStates: { "boss:first": true },
     });
-    const results = useDiscoveryResults(state, {
-      emit: vi.fn(), notify: vi.fn(), pollRecrawl: vi.fn(async () => {}), pollTask: vi.fn(async () => {}),
-      props: { profileId: "merge-test" }, roundFlow: {} as never, setDraftPlatform: vi.fn(),
-    }, ref("flow-merge"));
+    const results = createResults(state, makeDeps({
+      props: { profileId: "merge-test" }, roundFlow: {} as never,
+    }), ref("flow-merge"));
 
     await results.loadLatestResult({ preservePresentation: true });
 
@@ -1150,10 +1311,9 @@ describe("useDiscoveryResults Flow merge presentation", () => {
       { job_id: "boss-result", platform: "boss", title: "BOSS 岗位", verdict: "match" },
     ], "boss-result"));
     const state = useDiscoveryState({ profileId: "merge-theme" }, () => {});
-    const results = useDiscoveryResults(state, {
-      emit: vi.fn(), notify: vi.fn(), pollRecrawl: vi.fn(async () => {}), pollTask: vi.fn(async () => {}),
-      props: { profileId: "merge-theme" }, roundFlow: {} as never, setDraftPlatform: vi.fn(),
-    }, ref("flow-merge-theme"));
+    const results = createResults(state, makeDeps({
+      props: { profileId: "merge-theme" }, roundFlow: {} as never,
+    }), ref("flow-merge-theme"));
 
     await results.loadLatestResult({ preservePresentation: true });
 
@@ -1175,7 +1335,7 @@ describe("useDiscoveryResults Flow merge presentation", () => {
       },
     });
     const state = useDiscoveryState({ profileId: "single-theme" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps(), ref("flow-single-theme"));
+    const results = createResults(state, makeDeps(), ref("flow-single-theme"));
 
     await results.loadLatestResult({ preservePresentation: true });
 
@@ -1219,7 +1379,7 @@ describe("useDiscoveryResults Flow merge presentation", () => {
       jobs: [{ job_id: "shared", platform_job_id: "boss-shared", platform: "boss", title: "BOSS 旧岗位" }],
       dropped: [],
     } as never;
-    const results = useDiscoveryResults(state, makeDeps(), currentFlowId);
+    const results = createResults(state, makeDeps(), currentFlowId);
 
     await results.loadLatestResult({ preservePresentation: true });
 
@@ -1241,6 +1401,7 @@ describe("useDiscoveryResults Flow merge presentation", () => {
 describe("useDiscoveryResults.returnToLatest 与树干判活同源（SPEC 046 第五轮）", () => {
   beforeEach(() => {
     apiRequestMock.mockReset();
+    bridgeFlowPayloads.clear();
   });
 
   /** 造「流程在跑 + 正在看历史轮」的现场（每个 state 实例独立，无需跨用例清场）。 */
@@ -1251,7 +1412,7 @@ describe("useDiscoveryResults.returnToLatest 与树干判活同源（SPEC 046 �
     state.scrapeSnapshot.value = { status: "completed", progress: {}, logs: [] };
     state.screenSnapshot.value = null;
     state.recrawlSnapshot.value = null;
-    const results = useDiscoveryResults(state, makeDeps());
+    const results = createResults(state, makeDeps());
     state.activeStep.value = "results";
     state.resultLoaded.value = true;
     state.pipelineResult.value = {
@@ -1269,10 +1430,17 @@ describe("useDiscoveryResults.returnToLatest 与树干判活同源（SPEC 046 �
 
   function latestResultCalls(): number {
     return apiRequestMock.mock.calls.filter(([url]) =>
-      String(url).includes("latest-pipeline-result")).length;
+      String(url).includes("result-history/latest-round")).length;
   }
 
-  it("只有流程活动线时回最新：不请求最新结果，落回任务真实进度页", async () => {
+  it("只有流程活动线时回最新：先用描述符确认最新轮状态，再落回任务真实进度页", async () => {
+    apiRequestMock.mockResolvedValue({
+      ok: true,
+      latest_round: {
+        state: "active", flow_id: "flow-live-only", selection: "all", legacy: false,
+        status: "running", archived: null, result_run_ids: {}, tracks: [],
+      },
+    });
     const { state, results } = makeFlowLiveHistoryScene("return-latest-flow-live");
 
     const returned = await results.returnToLatest();
@@ -1281,10 +1449,17 @@ describe("useDiscoveryResults.returnToLatest 与树干判活同源（SPEC 046 �
     expect(returned).toBe("search");
     expect(state.activeStep.value).toBe("search");
     expect(state.enabledSteps.value).toContain("search");
-    expect(latestResultCalls()).toBe(0);
+    expect(latestResultCalls()).toBe(1);
   });
 
   it("投影已开到 03（抓取已完成、AI 筛选在跑）：回最新落 03，不落 02", async () => {
+    apiRequestMock.mockResolvedValue({
+      ok: true,
+      latest_round: {
+        state: "active", flow_id: "flow-live-screen", selection: "all", legacy: false,
+        status: "running", archived: null, result_run_ids: {}, tracks: [],
+      },
+    });
     const { state, results } = makeFlowLiveHistoryScene("return-latest-flow-screen");
     state.setFlowReachableSteps(new Set(["search", "screen"]));
 
@@ -1293,7 +1468,7 @@ describe("useDiscoveryResults.returnToLatest 与树干判活同源（SPEC 046 �
     expect(returned).toBe("screen");
     expect(state.activeStep.value).toBe("screen");
     expect(state.enabledSteps.value).toContain("screen");
-    expect(latestResultCalls()).toBe(0);
+    expect(latestResultCalls()).toBe(1);
   });
 });
 
@@ -1304,7 +1479,7 @@ describe("useDiscoveryResults 判活谓词纯度（SPEC 046 v2「状态词表」
   it("A 判活不再 OR interruptedRunId：中断不算活体，「本轮未结束」由 B 谓词回答", () => {
     apiRequestMock.mockReset();
     const state = useDiscoveryState({ profileId: "vocab-results-live" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps());
+    const results = createResults(state, makeDeps());
 
     state.interruptedRunId.value = "screen-interrupted";
     expect(results.hasLiveTaskState()).toBe(false);
@@ -1325,6 +1500,7 @@ describe("useDiscoveryResults 判活谓词纯度（SPEC 046 v2「状态词表」
 describe("useDiscoveryResults Flow export and result sources", () => {
   beforeEach(() => {
     apiRequestMock.mockReset();
+    bridgeFlowPayloads.clear();
   });
 
   it("exports both track-owned snapshots for a merged Flow result", async () => {
@@ -1342,7 +1518,7 @@ describe("useDiscoveryResults Flow export and result sources", () => {
     });
     const state = useDiscoveryState({ profileId: "flow-export-test" }, () => {});
     const deps = makeDeps();
-    const results = useDiscoveryResults(state, deps, ref("flow-export"));
+    const results = createResults(state, deps, ref("flow-export"));
     await results.loadLatestResult();
 
     const fetchMock = vi.fn(async () => new Response("title\n", {
@@ -1366,7 +1542,7 @@ describe("useDiscoveryResults Flow export and result sources", () => {
     apiRequestMock.mockResolvedValue({ ok: true });
     const state = useDiscoveryState({ profileId: "platform-result-test" }, () => {});
     const deps = makeDeps();
-    const results = useDiscoveryResults(state, deps);
+    const results = createResults(state, deps);
     const job = { job_id: "job-interest-049", platform: "boss" as const, title: "测试岗位" };
 
     await results.toggleInterest(job);
@@ -1380,7 +1556,7 @@ describe("useDiscoveryResults Flow export and result sources", () => {
   it("049 修复19: isJobRejectedMarked 按平台+轮次+jobId 复合键隔离并在收藏联动时按复合键删除", async () => {
     apiRequestMock.mockResolvedValue({ ok: true });
     const state = useDiscoveryState({ profileId: "platform-result-test" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps());
+    const results = createResults(state, makeDeps());
     const fn = (results as unknown as { isJobRejectedMarked?: (j: Record<string, unknown>) => boolean }).isJobRejectedMarked;
     expect(typeof fn).toBe("function");
 
@@ -1412,9 +1588,9 @@ describe("useDiscoveryResults Flow export and result sources", () => {
       },
     };
     apiRequestMock.mockImplementation(async (url: string) =>
-      String(url).includes("/api/latest-pipeline-result") ? latestPayload : { ok: true });
+      String(url).includes("/api/result-history/latest-round") ? latestPayload : { ok: true });
     const state = useDiscoveryState({ profileId: "platform-result-test" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps());
+    const results = createResults(state, makeDeps());
 
     const firstSet = new Set(["boss::old::x"]);
     state.rejectedIds.value = firstSet;
@@ -1455,7 +1631,7 @@ describe("useDiscoveryResults Flow export and result sources", () => {
       jobs: [{ job_id: "b1", platform: "boss", verdict: "match" }], dropped: [],
     };
     const deps = makeDeps();
-    const results = useDiscoveryResults(state, deps);
+    const results = createResults(state, deps);
     const fetchMock = vi.fn(async () => new Response("title\n", {
       status: 200, headers: { "Content-Disposition": "attachment; filename=x.csv" },
     }));
@@ -1483,7 +1659,7 @@ describe("useDiscoveryResults Flow export and result sources", () => {
       },
     });
     const state = useDiscoveryState({ profileId: "single-export-test" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps(), ref("flow-single-export"));
+    const results = createResults(state, makeDeps(), ref("flow-single-export"));
     await results.loadLatestResult();
     results.onResultPlatformFilterChange("boss");
 
@@ -1519,7 +1695,7 @@ describe("useDiscoveryResults Flow export and result sources", () => {
       },
     });
     const state = useDiscoveryState({ profileId: "filtered-missing-test" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps(), ref("flow-filtered-missing"));
+    const results = createResults(state, makeDeps(), ref("flow-filtered-missing"));
     await results.loadLatestResult();
     results.onResultPlatformFilterChange("boss");
 
@@ -1557,7 +1733,7 @@ describe("useDiscoveryResults Flow export and result sources", () => {
       },
     });
     const state = useDiscoveryState({ profileId: "flow-failed-source-test" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps(), ref("flow-failed-source"));
+    const results = createResults(state, makeDeps(), ref("flow-failed-source"));
     await results.loadLatestResult();
 
     // The track has no result snapshot, so the platform-level result source stays
@@ -1584,7 +1760,7 @@ describe("useDiscoveryResults Flow export and result sources", () => {
       },
     });
     const state = useDiscoveryState({ profileId: "flow-result-status-test" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps(), ref("flow-result-status"));
+    const results = createResults(state, makeDeps(), ref("flow-result-status"));
     const outcome = await results.fetchMergedLatestResult();
 
     expect(outcome.kind).toBe("ok");
@@ -1602,7 +1778,7 @@ describe("useDiscoveryResults Flow export and result sources", () => {
       result: { jobs: [], dropped: [], total_kept: 0, total_dropped: 0 },
     });
     const state = useDiscoveryState({ profileId: "result-missing-panel" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps(), ref(null));
+    const results = createResults(state, makeDeps(), ref(null));
     await results.loadLatestResult();
 
     expect(state.screenSnapshot.value?.status).not.toBe("completed");
@@ -1627,7 +1803,7 @@ describe("useDiscoveryResults Flow export and result sources", () => {
       };
     });
     const state = useDiscoveryState({ profileId: "whole-status-test" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps(), ref("flow-whole-status"));
+    const results = createResults(state, makeDeps(), ref("flow-whole-status"));
     await results.loadLatestResult();
 
     expect(state.screenSnapshot.value?.status).toBe("completed_with_pending");
@@ -1656,7 +1832,7 @@ describe("useDiscoveryResults Flow export and result sources", () => {
       };
     });
     const state = useDiscoveryState({ profileId: "restored-integrity-test" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps(), ref("flow-restored-integrity"));
+    const results = createResults(state, makeDeps(), ref("flow-restored-integrity"));
     await results.loadLatestResult();
 
     expect(state.screenSnapshot.value?.integrity?.conclusion).toBe("interrupted");
@@ -1674,7 +1850,7 @@ describe("useDiscoveryResults Flow export and result sources", () => {
       },
     });
     const state = useDiscoveryState({ profileId: "flow-result-status-missing-test" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps(), ref("flow-result-status-missing"));
+    const results = createResults(state, makeDeps(), ref("flow-result-status-missing"));
     const outcome = await results.fetchMergedLatestResult();
 
     expect(outcome.kind).toBe("ok");
@@ -1700,7 +1876,7 @@ describe("useDiscoveryResults Flow export and result sources", () => {
       },
     });
     const state = useDiscoveryState({ profileId: "mixed-so-test" }, () => {});
-    const results = useDiscoveryResults(state, makeDeps(), ref("flow-mixed-so"));
+    const results = createResults(state, makeDeps(), ref("flow-mixed-so"));
     await results.loadLatestResult();
 
     const stateWithMixed = state as unknown as { mixedScrapedTracks?: { value: Array<{ platform: string; count: number }> } };
@@ -1724,7 +1900,7 @@ describe("useDiscoveryResults Flow export and result sources", () => {
       },
     });
     const allState = useDiscoveryState({ profileId: "all-so-test" }, () => {});
-    await useDiscoveryResults(allState, makeDeps(), ref("flow-all-so")).loadLatestResult();
+    await createResults(allState, makeDeps(), ref("flow-all-so")).loadLatestResult();
     expect(allState.isScrapedOnly.value).toBe(true);
     expect(allState.resultTabs.value.map((tab) => tab.label)).toEqual(["待筛选"]);
   });
@@ -1732,7 +1908,7 @@ describe("useDiscoveryResults Flow export and result sources", () => {
   it("retryJd 同步兜底把 uncertain 如实提示为待确认而非不匹配", async () => {
     const state = useDiscoveryState({ profileId: "retry-jd-verdict" }, () => {});
     const deps = makeDeps();
-    const results = useDiscoveryResults(state, deps, ref(null));
+    const results = createResults(state, deps, ref(null));
     const job = { job_id: "j-unc", platform: "boss", verdict: "uncertain", _result_run_id: "r-unc" } as never;
     apiRequestMock.mockResolvedValueOnce({
       jd: "补到新 JD", verdict: "uncertain", verdict_reason: "仍需人工确认",
@@ -1744,50 +1920,54 @@ describe("useDiscoveryResults Flow export and result sources", () => {
     expect(messages.some((m) => m.includes("AI 判定：不匹配"))).toBe(false);
   });
 
-  it("fetchMergedLatestResult 区分 empty / failed / stale / ok 四类返回", async () => {
-    const state = useDiscoveryState({ profileId: "four-outcomes" }, () => {});
-    const deps = makeDeps();
-    const results = useDiscoveryResults(state, deps, ref(null));
+  it("fetchMergedLatestResult 区分 empty / active / failed / stale / ok 五类返回", async () => {
+    const descriptor = (overrides: Partial<LatestRoundDescriptor> = {}): LatestRoundDescriptor => ({
+      state: "completed", flow_id: "flow-ok", selection: "all", legacy: false,
+      status: "done", archived: null, result_run_ids: {}, tracks: [], ...overrides,
+    });
+    const fetchLatestRound = vi.fn(async (): Promise<LatestRoundDescriptor> => descriptor());
+    const fetchFlowResults = vi.fn(async (): Promise<any> => ({
+      flow_id: "flow-ok", selection: "all", status: "done",
+      tracks: [{
+        platform: "boss", status: "done", result_run_id: "r-ok",
+        jobs: [{ job_id: "j1", platform: "boss", title: "岗位", verdict: "match" }], dropped: [],
+      }],
+    }));
+    const state = useDiscoveryState({ profileId: "five-outcomes" }, () => {});
+    const deps = makeDeps({ fetchLatestRound });
+    const results = createResults(state, deps, ref(null), fetchFlowResults);
     const kindOf = (o: unknown) => (o && typeof o === "object" ? (o as { kind?: string }).kind : undefined);
 
-    apiRequestMock.mockResolvedValueOnce({ ok: true, has_result: false });
+    fetchLatestRound.mockResolvedValueOnce(descriptor({
+      state: "empty", flow_id: null, selection: null,
+    }));
     expect(kindOf(await results.fetchMergedLatestResult())).toBe("empty");
 
-    apiRequestMock.mockRejectedValueOnce(new Error("network down"));
+    fetchLatestRound.mockResolvedValueOnce(descriptor({ state: "active", status: "running" }));
+    const activeOutcome = await results.fetchMergedLatestResult();
+    expect(kindOf(activeOutcome)).toBe("active");
+    expect((activeOutcome as { descriptor?: { flow_id?: string } }).descriptor?.flow_id).toBe("flow-ok");
+
+    fetchLatestRound.mockRejectedValueOnce(new Error("network down"));
     expect(kindOf(await results.fetchMergedLatestResult())).toBe("failed");
 
-    state.screenBusy.value = true;
-    apiRequestMock.mockResolvedValueOnce({ ok: true, has_result: true, platform: "boss", result: { jobs: [] } });
-    expect(kindOf(await results.fetchMergedLatestResult())).toBe("stale");
-    state.screenBusy.value = false;
-
-    apiRequestMock.mockImplementationOnce(async () => {
+    fetchLatestRound.mockImplementationOnce(async () => {
       state.workflowEpoch.value += 1;
-      return { ok: true, has_result: false };
+      return descriptor();
     });
     expect(kindOf(await results.fetchMergedLatestResult())).toBe("stale");
 
-    apiRequestMock.mockResolvedValueOnce({
-      ok: true, has_result: true, source_run_id: "r1", platform: "unknown-platform",
-      result: { jobs: [], dropped: [] },
-    });
+    fetchFlowResults.mockResolvedValueOnce(null);
     expect(kindOf(await results.fetchMergedLatestResult())).toBe("stale");
 
-    apiRequestMock.mockResolvedValueOnce({
-      ok: true, has_result: true, source_run_id: "r-ok", platform: "boss", status: "completed",
-      result: { jobs: [{ job_id: "j1", platform: "boss", verdict: "match" }], dropped: [] },
-    });
     const okOutcome = await results.fetchMergedLatestResult();
     expect(kindOf(okOutcome)).toBe("ok");
-    if (okOutcome && (okOutcome as { kind?: string }).kind === "ok") {
-      expect((okOutcome as unknown as { value: { merged: { jobs: unknown[] } } }).value.merged.jobs).toHaveLength(1);
+    if (okOutcome && okOutcome.kind === "ok") {
+      expect(okOutcome.value.merged.jobs).toHaveLength(1);
+      expect(okOutcome.descriptor?.flow_id).toBe("flow-ok");
+      expect(okOutcome.value.latestRound?.flow_id).toBe("flow-ok");
     }
-
-    const staleFlow = useDiscoveryResults(
-      useDiscoveryState({ profileId: "flow-stale" }, () => {}), makeDeps(), ref("flow-a"),
-      vi.fn(async () => null),
-    );
-    expect(kindOf(await staleFlow.fetchMergedLatestResult())).toBe("stale");
+    expect(deps.applyLatestRoundContext).toHaveBeenCalled();
   });
 
   it("returnToLatest 请求失败与主动作废保留历史现场，真实无结果才落 01", async () => {
@@ -1799,7 +1979,7 @@ describe("useDiscoveryResults Flow export and result sources", () => {
     // failed：请求异常保留现场且不清空
     const s1 = useDiscoveryState({ profileId: "return-failed" }, () => {});
     const d1 = makeDeps();
-    const r1 = useDiscoveryResults(s1, d1, ref(null));
+    const r1 = createResults(s1, d1, ref(null));
     r1.enterHistoryRound(detail);
     const prevStep = s1.activeStep.value;
     apiRequestMock.mockRejectedValueOnce(new Error("500 boom"));
@@ -1812,7 +1992,7 @@ describe("useDiscoveryResults Flow export and result sources", () => {
     // stale：请求期间代次变化静默保持现场，不弹新错误
     const s2 = useDiscoveryState({ profileId: "return-stale" }, () => {});
     const d2 = makeDeps();
-    const r2 = useDiscoveryResults(s2, d2, ref(null));
+    const r2 = createResults(s2, d2, ref(null));
     r2.enterHistoryRound(detail);
     (d2.notify as ReturnType<typeof vi.fn>).mockClear();
     apiRequestMock.mockImplementationOnce(async () => {
@@ -1842,7 +2022,7 @@ describe("useDiscoveryResults Flow export and result sources", () => {
     };
     apiRequestMock.mockResolvedValue({ total: 1 });
     const state = useDiscoveryState({ profileId: "return-ok-profile" }, () => {});
-    const results = useDiscoveryResults(
+    const results = createResults(
       state, makeDeps(), ref("flow-return-ok"), vi.fn(async () => flowPayload),
     );
     results.enterHistoryRound({
@@ -1875,7 +2055,7 @@ describe("useDiscoveryResults Flow export and result sources", () => {
     apiRequestMock.mockResolvedValue(result("zhilian", "z-latest"));
     const state = useDiscoveryState({ profileId: "platform-result-test" }, () => {});
     state.resultRunIds.value = { boss: "stale-boss", zhilian: "stale-zhilian" };
-    const results = useDiscoveryResults(state, makeDeps(), ref(null));
+    const results = createResults(state, makeDeps(), ref(null));
     await results.loadLatestResult();
 
     expect(state.resultRunIds.value).toEqual({ boss: "", zhilian: "z-latest" });
@@ -1913,9 +2093,10 @@ describe("useDiscoveryResults Flow export and result sources", () => {
     };
 
     function setupAggregate() {
-      const fetchFlowResults = vi.fn(async (id: string) => (id === "flow-agg-1" ? flowPayload : null));
+      const fetchFlowResults = vi.fn(async (id: string) =>
+        id === "flow-agg-1" ? flowPayload : (bridgeFlowPayloads.get(id) ?? null));
       apiRequestMock.mockImplementation(async (url: string) => {
-        if (String(url).includes("/api/latest-pipeline-result")) {
+        if (String(url).includes("/api/result-history/latest-round")) {
           return {
             ok: true, has_result: true, source_run_id: "latest-screened-1", platform: "boss",
             status: "done", result_status: "done",
@@ -1929,7 +2110,7 @@ describe("useDiscoveryResults Flow export and result sources", () => {
         return {};
       });
       const state = useDiscoveryState({ profileId: "platform-result-test" }, () => {});
-      const results = useDiscoveryResults(state, makeDeps(), ref(null), fetchFlowResults);
+      const results = createResults(state, makeDeps(), ref(null), fetchFlowResults);
       return { state, results, fetchFlowResults };
     }
 

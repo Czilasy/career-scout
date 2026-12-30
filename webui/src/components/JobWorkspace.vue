@@ -50,8 +50,8 @@ const emit = defineEmits<{
 // 筛选档位枚举保持本组件自有；档位显示名一律取平台显示名权威。
 const PLATFORM_FILTER_OPTIONS = [
   { id: "all" as const, label: "全部" },
-  { id: "zhilian" as const, label: platformDisplayName("zhilian") },
   { id: "boss" as const, label: platformDisplayName("boss") },
+  { id: "zhilian" as const, label: platformDisplayName("zhilian") },
 ];
 
 function platformLabel(job: JobItem): string {

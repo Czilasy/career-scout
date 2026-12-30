@@ -7,12 +7,15 @@ from contextlib import nullcontext
 
 from flask import jsonify, request
 
+from webui.flow_abandon import FlowAbandonError, abandon_unfinished_flow, has_active_tasks_for_flow
 from webui.flow_service import (
     FlowResumeError,
     FlowService,
     PlatformUnavailableError,
     public_flow_message,
 )
+from webui.latest_round import resolve_latest_real_flow
+from webui.screen_flow import build_round_context_payload
 from webui.store_flow import FlowConflictError
 from webui.flow_task_coordinator import (
     FlowTaskOperationError,
@@ -108,10 +111,36 @@ def register_flow_routes(app, ctx):
         if not profile_id:
             return _error("profile_id_required", "profile_id 不能为空", 422)
         try:
-            flow = service.get_current_flow(profile_id)
+            flow = resolve_latest_real_flow(ctx.store, profile_id)
         except (KeyError, ValueError):
             return _error("profile_not_found", "画像不存在或不可访问", 404)
         return jsonify({"ok": True, "profile_id": profile_id, "flow": flow})
+
+    @app.route("/api/flows/<flow_id>/abandon", methods=["POST"])
+    def abandon_flow_route(flow_id):
+        raw_body = request.get_data(cache=True, as_text=True).strip()
+        body = request.get_json(silent=True)
+        if body is None:
+            if raw_body: return _error("invalid_json", "请求体不是有效 JSON", 422)
+            body = {}
+        if not isinstance(body, Mapping): return _error("invalid_json", "请求体必须是 JSON 对象", 422)
+        profile_id = str(
+            body.get("profile_id") or request.args.get("profile_id") or ""
+        ).strip()
+        if not profile_id:
+            return _error("profile_id_required", "profile_id 不能为空", 422)
+        try:
+            flow = abandon_unfinished_flow(
+                ctx.store, flow_id, profile_id,
+                has_active_tasks=lambda fid: has_active_tasks_for_flow(ctx, fid),
+            )
+        except FlowAbandonError as exc:
+            return _error(exc.error_code, exc.message, exc.status_code)
+        except ValueError:
+            return _error("invalid_request", "放弃本轮参数无效", 422)
+        except Exception:  # noqa: BLE001 - route maps persistence failures
+            return _error("persistence_failed", "放弃本轮失败", 500)
+        return jsonify({"ok": True, "flow": flow})
 
     @app.route("/api/flows/<flow_id>", methods=["GET"])
     def flow_detail(flow_id):
@@ -135,6 +164,9 @@ def register_flow_routes(app, ctx):
         try:
             results = service.get_flow_results(flow_id, profile_id=profile_id)
             results = {**results, **summarize_flow_results(ctx.store, results)}
+            legacy_flow = ctx.store.get_flow(flow_id, profile_id=profile_id)
+            if legacy_flow.get("legacy") and (run_row := ctx.store.get_screening_run(flow_id)):
+                results["round_context"] = build_round_context_payload(ctx.store, run_row) or None
             for track in results.get("tracks") or []:
                 apply_job_feedback_marks(ctx.store, profile_id, track.get("jobs") or [])
                 apply_job_feedback_marks(ctx.store, profile_id, track.get("dropped") or [])

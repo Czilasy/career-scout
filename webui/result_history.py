@@ -6,6 +6,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from webui.latest_round import latest_run_ids, resolve_latest_round
 from webui.whitebox import WhiteboxService
 
 def _integrity_for_run(store, run_id: str, scrape_task_id: str = "") -> dict:
@@ -119,10 +120,14 @@ class ResultHistoryService:
     ) -> list[dict[str, Any]]:
         rows = self.store.list_history_rounds(platform, profile_id=profile_id)
         latest_ids: dict[str, str] = {}
-        for row in rows:
-            platform_key = str(row.get("platform") or "")
-            if platform_key and row.get("archived_at") is None and platform_key not in latest_ids:
-                latest_ids[platform_key] = str(row["id"])
+        latest_run_id_set: set[str] | None = None
+        if profile_id:
+            latest_run_id_set = latest_run_ids(resolve_latest_round(self.store, profile_id))
+        else:
+            for row in rows:
+                platform_key = str(row.get("platform") or "")
+                if platform_key and row.get("archived_at") is None and platform_key not in latest_ids:
+                    latest_ids[platform_key] = str(row["id"])
         batch_analyze = getattr(self.store, "analyze_history_deletions", None)
         eligibility_map = (
             batch_analyze([str(row.get("id") or "") for row in rows])
@@ -151,11 +156,20 @@ class ResultHistoryService:
                 "keyword_summary": _keyword_summary(row),
                 "profile_summary_preview": _preview(row.get("profile_summary")),
                 "archived_at": row.get("archived_at"),
-                "is_latest": bool(latest_ids.get(platform_key) == str(row["id"])),
+                "is_latest": (
+                    str(row["id"]) in latest_run_id_set
+                    if latest_run_id_set is not None
+                    else bool(latest_ids.get(platform_key) == str(row["id"]))
+                ),
                 "scrape_task_id": str(params.get("scrape_task_id") or ""),
                 "integrity": integrity,
             } | self._history_eligibility_fields(row, eligibility_map))
         return items
+
+    def latest_round(self, profile_id: str) -> dict[str, Any]:
+        """Return the latest-round descriptor; unknown profile raises KeyError."""
+        self.store.get_profile(profile_id)
+        return resolve_latest_round(self.store, profile_id)
 
     def _history_eligibility_fields(self, row: dict[str, Any], eligibility_map=None) -> dict[str, Any]:
         """047 US6：聚合轮次也用唯一资格 helper，旧响应保留兼容。

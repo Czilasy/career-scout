@@ -282,6 +282,9 @@ Python 业务文件不超过 800 行，Vue 单文件组件不超过 1200 行。�
 - webui/result_export.py — 结果 CSV 导出分组与行序列化纯规则：按判定四段（含 mismatch 归一）或 010 两段输出标题、判定列与原因（049）
 - webui/flow_result_summary.py — 单流程整轮结果状态与完整性汇总规则：从各轨 result_status 派生整轮状态、按 conclusion 最坏优先级聚合完整性快照（049）
 - webui/result_feedback_backfill.py — 岗位反馈标记回填共享服务：按画像批量预取收藏/不感兴趣/已投递关系并幂等回填 _marked/_applied（先清旧残留）（049）
+- webui/latest_round.py — 050 最新一轮归属统一解析：最后完成轮/进行中新一轮占位/取消回退与历史轮次投影
+- webui/flow_abandon.py — 050 未完成 Flow 原子放弃与活动任务探针；由 flow_api 路由薄接线
+- webui/src/composables/useLatestRound.ts — 050 最新轮描述符读取、未完成 Flow 放弃调用与回到最新上下文应用
 
 ## 文件布局约束
 

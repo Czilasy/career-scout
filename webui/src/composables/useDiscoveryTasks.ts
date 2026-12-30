@@ -239,6 +239,7 @@ async function pollTask(taskId: string, kind: "scrape" | "screen") {
         // 实时路径与刷新路径统一：任务完成后拉当前画像的全局最新轮。
         const outcome = await deps.fetchMergedLatestResult(), fetched = outcome.kind === "ok" ? outcome.value : null;
         if (roundEpoch !== workflowEpoch.value) return;
+        if (outcome.kind === "active") return;
         if (fetched) {
           deps.setPipelineResult(fetched.merged);
           currentRoundStatus.value = fetched.newer.data.result_status === "scraped_only" ? "scraped_only" : "screened";
@@ -273,7 +274,7 @@ async function pollTask(taskId: string, kind: "scrape" | "screen") {
             });
             currentRoundStatus.value = "screened";
           }
-          retryMergeUpgrade(taskId, 0);
+          if (outcome.kind !== "failed") retryMergeUpgrade(taskId, 0);
         }
         if (historyMode.value) {
           // 035：后台任务跑完时用户在看历史——不切走历史视图，顶部冒泡提示本轮完成。
@@ -418,6 +419,7 @@ function retryMergeUpgrade(taskId: string, attempt: number, roundEpoch = workflo
     void deps.fetchMergedLatestResult().then((outcome) => {
       const fetched = outcome.kind === "ok" ? outcome.value : null;
       if (roundEpoch !== workflowEpoch.value) return;
+      if (outcome.kind === "stale" || outcome.kind === "active") return;
       if (!fetched) {
         retryMergeUpgrade(taskId, attempt + 1, roundEpoch);
         return;
@@ -618,6 +620,24 @@ async function cancelActiveTasksForNewRound(
       deps.notify(errorMessage(error, "结束旧任务失败，已停止开始新一轮"), "error");
       return false;
     }
+  }
+  if (!isCurrent()) return false;
+  // Spec050：活动任务取消后，残留的非 done/stopped Flow 仍需显式放弃；
+  // 放弃失败中止重置并保留现场，已完成/已停止的旧轮不调用。
+  try {
+    const residual = await deps.refreshFlowOwnership?.() as unknown as {
+      id?: string; status?: string; legacy?: boolean;
+    } | null;
+    const residualId = String(residual?.id || "").trim();
+    const residualStatus = String(residual?.status || "").trim();
+    if (residualId && !residual?.legacy && !["done", "stopped"].includes(residualStatus)
+      && typeof deps.abandonUnfinishedFlow === "function") {
+      await deps.abandonUnfinishedFlow(residualId, String(profileId.value || ""));
+    }
+  } catch (error) {
+    if (!isCurrent()) return false;
+    deps.notify(errorMessage(error, "结束当前未完成轮失败，已停止开始新一轮"), "error");
+    return false;
   }
   if (!isCurrent()) return false;
   // 取消接口确认后，先把本地任务槽收口为非活动终态，再清理最新结果。
@@ -1067,12 +1087,10 @@ async function maybeAutoStartNewRound(): Promise<boolean> {
     if (fetched) {
       await deps.loadLatestResult({ preservePresentation: true });
       if (!isCurrentRecovery()) return false;
-      if (resultLoaded.value && pipelineResult.value) {
-        resultsBootstrapPending.value = false;
-        navigateStep("results", { source: "system" });
-        return false;
-      }
+      if (resultLoaded.value && pipelineResult.value) navigateStep("results", { source: "system" });
+      resultsBootstrapPending.value = false; return false;
     }
+    if (outcome.kind !== "empty") { resultsBootstrapPending.value = false; return false; }
     resultsBootstrapPending.value = false;
     if (!isCurrentRecovery()) return false;
     return resetWorkflowInternal(false, recoveryEpoch);
@@ -1089,6 +1107,7 @@ async function maybeAutoStartNewRound(): Promise<boolean> {
   try {
     const outcome = await deps.fetchMergedLatestResult(), fetched = outcome.kind === "ok" ? outcome.value : null;
     if (!isCurrentRecovery()) return false;
+    if (outcome.kind === "failed" || outcome.kind === "stale" || outcome.kind === "active") return false;
     if (!fetched) return false;  // 无历史轮（全新用户）→ 保持干净 01 页
     // 025 B078：任一平台最新轮为未完成态（暂停/中断/已抓未筛选/未知）→
     // 属"有未完成流程"→ 恢复现场（B068 不变）；全部完成态才自动新一轮。
@@ -1135,9 +1154,7 @@ async function maybeAutoStartNewRound(): Promise<boolean> {
     if (!isCurrentRecovery()) return false;
     return false;
   } catch {
-    // 历史轮查询失败：回退原恢复行为，不误重置
-    if (!isCurrentRecovery()) return false;
-    await deps.loadLatestResult();
+    // 历史轮查询失败：报错不重置
     if (!isCurrentRecovery()) return false;
     return false;
   }

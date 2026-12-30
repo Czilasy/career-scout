@@ -905,6 +905,227 @@ describe("DiscoveryView history mode", () => {
   });
 
   // 对照组（T017 后半）：抓取真正完成后，「进行确认AI筛选条件」「直接查看结果」正常出现。
+  it("050: 从 BOSS 历史回到最新落到已归档聚合轮并恢复全部模式与筛选归位", async () => {
+    const profileId = "profile-050-return-all";
+    const requested: string[] = [];
+    const latestRound = {
+      state: "completed", flow_id: "flow-agg", selection: "all", mode: "all",
+      legacy: false, status: "done", archived: true,
+      result_run_ids: { boss: "run-boss", zhilian: "run-zhilian" },
+      tracks: [
+        { platform: "boss", status: "done", stage: null, result_run_id: "run-boss" },
+        { platform: "zhilian", status: "done", stage: null, result_run_id: "run-zhilian" },
+      ],
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      requested.push(url);
+      if (url.includes("/api/latest-running-task")) return response({ ok: true, has_task: false });
+      if (url.includes("/api/result-history/latest-round")) {
+        return response({ ok: true, profile_id: profileId, latest_round: latestRound });
+      }
+      if (url.includes("/api/flows/current")) {
+        return response({
+          ok: true,
+          flow: { id: "flow-agg", profile_id: profileId, selection: "all", status: "done", tracks: latestRound.tracks },
+        });
+      }
+      if (url.includes("/api/flows/flow-agg/results")) {
+        return response({
+          ok: true,
+          results: {
+            flow_id: "flow-agg", profile_id: profileId, selection: "all", status: "done", result_status: "done",
+            tracks: [
+              {
+                platform: "boss", status: "done", stage: "complete", result_run_id: "run-boss", result_status: "done",
+                jobs: [{ job_id: "ab-1", platform: "boss", verdict: "match", title: "聚合BOSS岗位" }], dropped: [],
+              },
+              {
+                platform: "zhilian", status: "done", stage: "complete", result_run_id: "run-zhilian", result_status: "done",
+                jobs: [{ job_id: "az-1", platform: "zhilian", verdict: "match", title: "聚合智联岗位" }], dropped: [],
+              },
+            ],
+            jobs: [],
+          },
+        });
+      }
+      if (url.includes("/api/result-history?") || url.endsWith("/api/result-history")) {
+        return response({
+          ok: true,
+          items: [{
+            run_id: "h-boss", platform: "boss", status: "done",
+            created_at: "2026-08-11 10:00:00", total_scraped: 10, total_kept: 1,
+            total_matched: 1, mismatch_count: 0, total_dropped: 9, pending_count: 0,
+            keyword_summary: "Python 后端 / 上海", profile_summary_preview: "3年Python后端",
+            archived_at: null, is_latest: false,
+          }],
+        });
+      }
+      if (url.includes("/api/result-history/h-boss")) {
+        return response({
+          ok: true, has_result: true, source_run_id: "h-boss", platform: "boss", status: "done",
+          result: {
+            jobs: [{ job_id: "old-boss", platform: "boss", verdict: "match", title: "历史BOSS岗位" }],
+            total_kept: 1, total_dropped: 0, profile_summary: "历史画像",
+          },
+        });
+      }
+      if (url.includes("/api/filter-labels")) {
+        return response({ ok: true, platform: "boss", schema_version: 1, enabled_for_new_tasks: true, fields: [] });
+      }
+      if (url.includes("/api/options")) {
+        return response({ ok: true, platform: "boss", city_mapping_version: 1, cities: [] });
+      }
+      if (url.endsWith("/api/advanced-settings")) {
+        return response({
+          ok: true, selection: "balanced", settings,
+          last_custom: null, mode_version: null, manual_ranges: {}, config_schema_version: 1,
+        });
+      }
+      return response({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const wrapper = mount(DiscoveryView, { props: { profileId } });
+    try {
+      await flushPromises();
+      (wrapper.vm as unknown as { openHistoryDrawer(): void }).openHistoryDrawer();
+      await flushPromises();
+      await wrapper.get('[data-testid="history-platform-tab-boss"]').trigger("click");
+      await wrapper.get('[data-testid="history-round-row"]').trigger("click");
+      await flushPromises();
+      expect(wrapper.find('[data-testid="history-round-marker"]').exists()).toBe(true);
+      expect(wrapper.text()).toContain("历史BOSS岗位");
+      await wrapper.get('[data-testid="back-to-latest"]').trigger("click");
+      await flushPromises();
+      const vm = wrapper.vm as unknown as {
+        activeStep: string; parallelMode: boolean; resultPlatformFilter: string; activeCategory: string;
+      };
+      expect(vm.activeStep).toBe("results");
+      expect(vm.parallelMode).toBe(true);
+      expect(vm.resultPlatformFilter).toBe("all");
+      expect(vm.activeCategory).toBe("matched");
+      expect(wrapper.find('[data-testid="history-round-marker"]').exists()).toBe(false);
+      expect(wrapper.text()).toContain("聚合BOSS岗位");
+      expect(wrapper.text()).toContain("聚合智联岗位");
+      expect(wrapper.text()).not.toContain("历史BOSS岗位");
+      expect(wrapper.get('[data-testid="result-platform-filter-all"]').attributes("aria-selected")).toBe("true");
+      expect(requested.some((url) => url.includes("/api/latest-pipeline-result"))).toBe(false);
+    } finally {
+      wrapper.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("050: 回到最新遇到进行中/失败占位时走当前进度步骤，不加载旧完成轮结果", async () => {
+    const profileId = "profile-050-return-active";
+    let phase: "completed" | "active" = "completed";
+    const requested: string[] = [];
+    const completedDescriptor = {
+      state: "completed", flow_id: "flow-agg", selection: "all", mode: "all",
+      legacy: false, status: "done", archived: false,
+      result_run_ids: { boss: "run-boss" },
+      tracks: [{ platform: "boss", status: "done", stage: null, result_run_id: "run-boss" }],
+    };
+    const activeDescriptor = {
+      state: "active", flow_id: "flow-active", selection: "all", mode: "all",
+      legacy: false, status: "failed", archived: null,
+      result_run_ids: { boss: "run-b" },
+      tracks: [
+        { platform: "boss", status: "done", stage: null, result_run_id: "run-b" },
+        { platform: "zhilian", status: "failed", stage: "screen", result_run_id: null },
+      ],
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      requested.push(url);
+      if (url.includes("/api/latest-running-task")) return response({ ok: true, has_task: false });
+      if (url.includes("/api/result-history/latest-round")) {
+        return response({
+          ok: true, profile_id: profileId,
+          latest_round: phase === "completed" ? completedDescriptor : activeDescriptor,
+        });
+      }
+      if (url.includes("/api/flows/current")) {
+        return response({
+          ok: true,
+          flow: phase === "completed"
+            ? { id: "flow-agg", profile_id: profileId, selection: "all", status: "done", tracks: completedDescriptor.tracks }
+            : { id: "flow-active", profile_id: profileId, selection: "all", status: "failed", tracks: activeDescriptor.tracks },
+        });
+      }
+      if (url.includes("/api/flows/flow-agg/results")) {
+        return response({
+          ok: true,
+          results: {
+            flow_id: "flow-agg", profile_id: profileId, selection: "all", status: "done", result_status: "done",
+            tracks: [{
+              platform: "boss", status: "done", stage: "complete", result_run_id: "run-boss", result_status: "done",
+              jobs: [{ job_id: "old-agg", platform: "boss", verdict: "match", title: "旧聚合完成岗位" }], dropped: [],
+            }],
+            jobs: [],
+          },
+        });
+      }
+      if (url.includes("/api/result-history?") || url.endsWith("/api/result-history")) {
+        return response({
+          ok: true,
+          items: [{
+            run_id: "h-boss", platform: "boss", status: "done",
+            created_at: "2026-08-11 10:00:00", total_scraped: 10, total_kept: 1,
+            total_matched: 1, mismatch_count: 0, total_dropped: 9, pending_count: 0,
+            keyword_summary: "Python 后端 / 上海", profile_summary_preview: "3年Python后端",
+            archived_at: null, is_latest: false,
+          }],
+        });
+      }
+      if (url.includes("/api/result-history/h-boss")) {
+        return response({
+          ok: true, has_result: true, source_run_id: "h-boss", platform: "boss", status: "done",
+          result: {
+            jobs: [{ job_id: "h-boss-job", platform: "boss", verdict: "match", title: "历史BOSS岗位" }],
+            total_kept: 1, total_dropped: 0, profile_summary: "历史画像",
+          },
+        });
+      }
+      if (url.includes("/api/filter-labels")) {
+        return response({ ok: true, platform: "boss", schema_version: 1, enabled_for_new_tasks: true, fields: [] });
+      }
+      if (url.includes("/api/options")) {
+        return response({ ok: true, platform: "boss", city_mapping_version: 1, cities: [] });
+      }
+      if (url.endsWith("/api/advanced-settings")) {
+        return response({
+          ok: true, selection: "balanced", settings,
+          last_custom: null, mode_version: null, manual_ranges: {}, config_schema_version: 1,
+        });
+      }
+      return response({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const wrapper = mount(DiscoveryView, { props: { profileId } });
+    try {
+      await flushPromises();
+      (wrapper.vm as unknown as { openHistoryDrawer(): void }).openHistoryDrawer();
+      await flushPromises();
+      await wrapper.get('[data-testid="history-platform-tab-boss"]').trigger("click");
+      await wrapper.get('[data-testid="history-round-row"]').trigger("click");
+      await flushPromises();
+      phase = "active";
+
+      await wrapper.get('[data-testid="back-to-latest"]').trigger("click");
+      await flushPromises();
+      const vm = wrapper.vm as unknown as { activeStep: string; pipelineResult: unknown };
+      expect(vm.activeStep).toBe("screen");
+      expect(vm.pipelineResult).toBeNull();
+      expect(wrapper.find('[data-testid="history-round-marker"]').exists()).toBe(false);
+      expect(wrapper.text()).not.toContain("旧聚合完成岗位");
+      expect(requested.some((url) => url.includes("/api/result-history/latest-round"))).toBe(true);
+    } finally {
+      wrapper.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("035 T017 对照组: 抓取真实完成后两个按钮正常出现（只由真实完成触发）", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);

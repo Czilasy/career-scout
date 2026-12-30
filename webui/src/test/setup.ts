@@ -1,3 +1,4 @@
+import { vi } from "vitest";
 import { expectedBackendBuildHash, setBuildIdentity } from "../api";
 
 setBuildIdentity(expectedBackendBuildHash);
@@ -110,6 +111,181 @@ function matchesFor(query: string): boolean {
   for (const cb of listenersFor("(prefers-reduced-motion: reduce)")) cb({ matches: reduced });
 };
 
+// Spec050 测试桥：旧用例仍按 /api/latest-pipeline-result 造夹具；
+// 新前端只读描述符 + /api/flows/<id>/results，这里把旧夹具转成新协议响应。
+// 新用例直接 mock latest_round 时优先走真实响应，不触发旧接口兜底。
+const legacyLatestByFlow = new Map<string, { payload: any; profileId: string; platform: "boss" | "zhilian" }>();
+let legacySeq = 0;
+
+function adaptFetchForLatestRound(originalFetch: any) {
+  if (typeof originalFetch !== "function" || (originalFetch as any).__latestRoundAdapted) {
+    return originalFetch;
+  }
+  return async (input: any, init?: any) => {
+    const url = String(typeof input === "string" ? input : input?.url || "");
+    if (url.includes("/api/result-history/latest-round")) {
+      const profileId = new URL(url, "http://localhost").searchParams.get("profile_id") || "";
+      let response = await originalFetch(input, init);
+      let raw: any = null;
+      try { raw = await response.clone().json(); } catch { /* non-json response */ }
+      if (raw?.latest_round || typeof raw?.state === "string") return response;
+      if (!response.ok) return response;
+      // 旧 Flow 视图用例只给 /api/flows/current 与 /api/flows/<id>/results 造夹具：
+      // 先按当前 Flow 合成描述符，与后端解析口径保持一致。
+      let flow: any = null;
+      try {
+        const flowResponse = await originalFetch(
+          `/api/flows/current?profile_id=${encodeURIComponent(profileId)}`,
+          init,
+        );
+        const flowJson: any = await flowResponse.clone().json();
+        flow = flowJson?.flow || null;
+      } catch { /* no flow fixture */ }
+      if (flow && typeof flow === "object" && flow.id && !flow.legacy) {
+        const status = String(flow.status || "");
+        const selection = flow.selection === "all" || flow.selection === "boss" || flow.selection === "zhilian"
+          ? flow.selection : "boss";
+        const tracks = Array.isArray(flow.tracks) ? flow.tracks : [];
+        const runIds: Record<string, string> = {};
+        for (const track of tracks) {
+          if (track?.result_run_id) runIds[track.platform] = String(track.result_run_id);
+        }
+        const emptyCompleted = status === "done" || status === "stopped";
+        return new Response(JSON.stringify({
+          ok: true,
+          profile_id: profileId,
+          latest_round: {
+            state: emptyCompleted ? "completed" : "active",
+            flow_id: String(flow.id),
+            selection,
+            legacy: false,
+            status,
+            archived: null,
+            result_run_ids: runIds,
+            tracks: tracks.map((track: any) => ({
+              platform: track.platform,
+              status: String(track.status || ""),
+              stage: track.stage ?? null,
+              result_run_id: track.result_run_id ?? null,
+            })),
+          },
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      let legacy: any = null;
+      try {
+        const legacyResponse = await originalFetch(
+          `/api/latest-pipeline-result?profile_id=${encodeURIComponent(profileId)}`,
+          init,
+        );
+        legacy = await legacyResponse.clone().json();
+      } catch { /* no legacy fixture */ }
+      if (legacy?.has_result) {
+        const inferredPlatform = legacy.platform
+          || legacy.round_context?.platform
+          || legacy.result?.jobs?.find((job: any) => job?.platform)?.platform
+          || legacy.result?.dropped?.find((job: any) => job?.platform)?.platform;
+        const platform: "boss" | "zhilian" = inferredPlatform === "zhilian" ? "zhilian" : "boss";
+        const sourceRunId = String(legacy.source_run_id || "").trim();
+        const baseFlowId = sourceRunId || `legacy-${++legacySeq}`;
+        const existing = legacyLatestByFlow.get(baseFlowId);
+        const flowId = existing && existing.profileId !== profileId
+          ? `${baseFlowId}::${profileId}` : baseFlowId;
+        legacyLatestByFlow.set(flowId, { payload: legacy, profileId, platform });
+        return new Response(JSON.stringify({
+          ok: true,
+          profile_id: profileId,
+          latest_round: {
+            state: "completed",
+            flow_id: flowId,
+            selection: platform,
+            legacy: true,
+            status: legacy.status || "done",
+            archived: null,
+            result_run_ids: sourceRunId ? { [platform]: sourceRunId } : {},
+            tracks: [{
+              platform,
+              status: legacy.result_status || legacy.status || "done",
+              stage: null,
+              result_run_id: sourceRunId || null,
+            }],
+          },
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (legacy && legacy.ok === false) {
+        return new Response(JSON.stringify(legacy), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify({
+        ok: true, profile_id: profileId,
+        latest_round: {
+          state: "empty", flow_id: null, selection: null, legacy: false,
+          status: null, archived: null, result_run_ids: {}, tracks: [],
+        },
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    const flowMatch = url.match(/\/api\/flows\/([^/]+)\/results/);
+    if (flowMatch && legacyLatestByFlow.has(decodeURIComponent(flowMatch[1]))) {
+      const flowId = decodeURIComponent(flowMatch[1]);
+      const entry = legacyLatestByFlow.get(flowId)!;
+      const raw = entry.payload;
+      const jobs = (Array.isArray(raw.result?.jobs) ? raw.result.jobs : []).map(
+        (job: any) => (job && typeof job === "object"
+          ? { ...job, platform: job.platform || entry.platform } : job),
+      );
+      const dropped = (Array.isArray(raw.result?.dropped) ? raw.result.dropped : []).map(
+        (job: any) => (job && typeof job === "object"
+          ? { ...job, platform: job.platform || entry.platform } : job),
+      );
+      const resultStatus = raw.result_status
+        || (raw.status === "scraped_only" ? "scraped_only" : raw.status === "done" ? "done" : undefined);
+      return new Response(JSON.stringify({
+        ok: true,
+        results: {
+          flow_id: flowId,
+          profile_id: raw.profile_id || entry.profileId,
+          selection: entry.platform,
+          status: raw.status || "done",
+          result_status: resultStatus,
+          integrity: raw.integrity ?? null,
+          notice_sent: raw.notice_sent,
+          started_at: raw.started_at,
+          finished_at: raw.finished_at,
+          execution_config: raw.execution_config ?? null,
+          round_context: raw.round_context ?? null,
+          tracks: [{
+            platform: entry.platform,
+            status: raw.result_status || raw.status || "done",
+            stage: "complete",
+            result_run_id: String(raw.source_run_id || "").trim() || null,
+            result_status: resultStatus || "unknown",
+            scrape_run_id: raw.scrape_task_id || "",
+            screen_run_id: raw.screen_task_id || "",
+            started_at: raw.started_at,
+            finished_at: raw.finished_at,
+            jobs,
+            dropped,
+            job_count: jobs.length + dropped.length,
+          }],
+          jobs,
+          dropped,
+          screened_count: jobs.length + dropped.length,
+        },
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return originalFetch(input, init);
+  };
+}
+
+const originalStubGlobal = vi.stubGlobal.bind(vi);
+(vi as any).stubGlobal = (name: string, value: any) => {
+  if (name === "fetch") {
+    legacyLatestByFlow.clear();
+    return originalStubGlobal(name, adaptFetchForLatestRound(value));
+  }
+  return originalStubGlobal(name, value);
+};
+
 // 批四 T071：模块级测试替身跨用例复位（声明全部就绪后注册）。
 // matchMedia 的窄屏/减少动效开关与已注册监听、以及 IntersectionObserver
 // 假件实例都必须逐用例归零，否则前一用例的设置/实例会泄漏到后面的用例。
@@ -118,4 +294,6 @@ beforeEach(() => {
   reducedMedia = true;
   mediaListeners.clear();
   mockIntersectionObservers.length = 0;
+  legacyLatestByFlow.clear();
+  legacySeq = 0;
 });

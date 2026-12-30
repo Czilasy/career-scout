@@ -201,7 +201,12 @@ class InterruptedFlowNewRoundReleaseTests(unittest.TestCase):
                     f"{run_id} 返回了前端会中止重置的错误：{body}",
                 )
 
-        released = self._current_flow()
+        detail = self.client.get(
+            f"/api/flows/{flow['id']}?profile_id={self.profile_id}"
+        )
+        self.assertEqual(detail.status_code, 200)
+        released = detail.get_json()["flow"]
+        self.assertIsNone(self._current_flow())
         self.assertNotIn(
             released["status"], ACTIVE_FLOW_STATUSES,
             "取消契约走完后的外壳仍被当成有活人在跑",

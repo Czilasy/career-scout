@@ -2,6 +2,7 @@ import { useDiscoveryState } from "../useDiscoveryState";
 import { useDiscoveryResults } from "../useDiscoveryResults";
 import { sameTaskProgress } from "../useDiscoveryTasks";
 import type { ResultsNeeds, RoundFlowLike } from "../discoveryDeps";
+import type { LatestRoundDescriptor } from "../useLatestRound";
 import { apiRequest } from "../../api";
 
 vi.mock("../../api", () => ({
@@ -35,6 +36,12 @@ function makeResultsDeps(): ResultsNeeds {
     props: { profileId: "perf-refresh" },
     roundFlow,
     setDraftPlatform: vi.fn(),
+    fetchLatestRound: vi.fn(async (): Promise<LatestRoundDescriptor> => ({
+      state: "completed", flow_id: "run-same", selection: "boss", legacy: false,
+      status: "done", archived: null, result_run_ids: { boss: "run-same" },
+      tracks: [{ platform: "boss", status: "done", stage: null, result_run_id: "run-same" }],
+    })),
+    applyLatestRoundContext: vi.fn(async () => {}),
   };
 }
 
@@ -47,10 +54,15 @@ describe("第 3 件：后台轮询与筛选输入不瞎刷界面", () => {
     const state = useDiscoveryState({ profileId: "perf-refresh" }, () => {});
     const results = useDiscoveryResults(state, makeResultsDeps());
     apiRequestMock.mockResolvedValue({
-      ok: true, has_result: true, source_run_id: "run-same", platform: "boss", status: "done", result_status: "done",
-      result: {
-        jobs: [{ job_id: "j1", platform_job_id: "j1", platform: "boss", verdict: "match" }],
-        dropped: [], total_scraped: 1, total_kept: 1, total_matched: 1, total_dropped: 0,
+      ok: true,
+      results: {
+        flow_id: "run-same", profile_id: "perf-refresh", selection: "boss", status: "done", result_status: "done",
+        tracks: [{
+          platform: "boss", status: "done", stage: "complete", result_run_id: "run-same", result_status: "done",
+          jobs: [{ job_id: "j1", platform_job_id: "j1", platform: "boss", verdict: "match" }],
+          dropped: [], total_scraped: 1, total_kept: 1, total_matched: 1, total_dropped: 0,
+        }],
+        jobs: [],
       },
     });
 

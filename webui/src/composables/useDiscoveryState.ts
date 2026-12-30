@@ -2195,14 +2195,17 @@ export interface MergedLatestResult {
    * 由加载方按 newer.data 自带的任务编号回退，口径仍然只有一份。
    */
   flowTaskLines?: FlowTaskLine[];
+  /** Spec050：最新轮描述符（flow_id/mode/legacy 等）。 */
+  latestRound?: import("./useLatestRound").LatestRoundDescriptor;
 }
 
-/** 最新结果拉取四类返回：成功 / 真实无结果 / 请求失败 / 主动作废或过期。 */
+/** 最新结果拉取五类返回：成功 / 最新轮占位运行中 / 真实无结果 / 请求失败 / 主动作废或过期。 */
 export type FetchLatestOutcome =
-  | { kind: "ok"; value: MergedLatestResult }
-  | { kind: "empty" }
-  | { kind: "failed" }
-  | { kind: "stale" };
+  | { kind: "ok"; value: MergedLatestResult; descriptor?: import("./useLatestRound").LatestRoundDescriptor }
+  | { kind: "active"; descriptor: import("./useLatestRound").LatestRoundDescriptor }
+  | { kind: "empty"; descriptor?: import("./useLatestRound").LatestRoundDescriptor }
+  | { kind: "failed"; descriptor?: import("./useLatestRound").LatestRoundDescriptor }
+  | { kind: "stale"; descriptor?: import("./useLatestRound").LatestRoundDescriptor };
 
 /** 一条平台任务线：抓取线编号 + AI/结果线编号（没有 AI 任务时后者为空）。 */
 export interface FlowTaskLine {

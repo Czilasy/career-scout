@@ -27,6 +27,24 @@ describe("JobWorkspace job count", () => {
     expect(wrapper.text()).toContain("1 个岗位");
   });
 
+  it("orders result platform filters as all, BOSS, zhilian and defaults to all", () => {
+    const wrapper = mount(JobWorkspace, {
+      props: {
+        jobs: [job({ platform: "boss" }), job({ job_id: "j2", platform: "zhilian" })],
+        emptyMessage: "暂无岗位",
+        platformFilter: "all",
+      },
+    });
+    const buttons = wrapper.findAll('[data-testid="result-platform-filter"] [role="tab"]');
+    expect(buttons.map((button) => button.attributes("data-testid"))).toEqual([
+      "result-platform-filter-all",
+      "result-platform-filter-boss",
+      "result-platform-filter-zhilian",
+    ]);
+    expect(buttons.map((button) => button.text())).toEqual(["全部", "BOSS", "智联"]);
+    expect(buttons[0].attributes("aria-selected")).toBe("true");
+  });
+
   it("removes empty location dots from job cards and detail", () => {
     const wrapper = mount(JobWorkspace, {
       props: {

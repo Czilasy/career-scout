@@ -2872,13 +2872,6 @@ body,
   border-radius: 10px;
   width: fit-content;
 }
-.platform-segment-caption {
-  padding: 0 8px 0 10px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink-3);
-  white-space: nowrap;
-}
 .platform-segment-btn {
   appearance: none;
   border: none;

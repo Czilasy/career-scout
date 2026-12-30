@@ -214,7 +214,7 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
     },
     deps: {
       fetchTaskState: (runId) => flow.fetchTaskState(runId) as Promise<ApiTaskSnapshot | null>,
-      fetchFlowResults: async (flowId) => flow.flow.value?.id === flowId ? flow.fetchFlowResults(flowId) : null,
+      fetchFlowResults: (flowId) => flow.fetchFlowResults(flowId),
       refreshResults: (preservePresentation = true) => results.loadLatestResult({ preservePresentation }),
       onNoticeReady: drainFlowPresentationNotices,
     },
@@ -850,7 +850,8 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
     // 用户显式选了「全部」（或正在看「全部」聚合历史）时，结果落位不得把它强改回单平台；
     // 未显式选全部的 legacy 单平台结果恢复仍按原契约落到对应单平台。
     if (result && !flow.flow.value && profileRestoreInProgress === null
-      && !userExplicitAll && !(state.historyMode.value && state.resultPlatformFilter.value === "all")) {
+      && !userExplicitAll && !(state.historyMode.value && state.resultPlatformFilter.value === "all")
+      && String((result as { flow_selection?: string }).flow_selection || "") !== "all") {
       parallelMode.value = false;
     }
   });

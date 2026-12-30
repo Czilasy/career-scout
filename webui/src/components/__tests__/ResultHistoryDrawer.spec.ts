@@ -565,6 +565,12 @@ describe("ResultHistoryDrawer", () => {
     ]);
   });
 
+  it("gives the aggregate flow card the same hover border as single-platform rows", async () => {
+    const source = readFileSync(path.join(__dirname, "../../components/ResultHistoryDrawer.vue"), "utf8");
+    const hoverRule = source.match(/\.history-round-row:hover,\s*\.history-flow-card:hover\s*\{[^}]*\}/s)?.[0] || "";
+    expect(hoverRule).toContain("border-color: var(--brand-edge)");
+  });
+
   it("keeps latest badge immediately after the time", async () => {
     const source = readFileSync(path.join(__dirname, "../../components/ResultHistoryDrawer.vue"), "utf8");
     const head = source.match(/\.history-round-head\s*\{[^}]*\}/s)?.[0] || "";

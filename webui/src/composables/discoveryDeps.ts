@@ -25,6 +25,7 @@ import type {
   RoundContext,
 } from "../types";
 import type { PipelineResult } from "../discovery";
+import type { LatestRoundDescriptor } from "./useLatestRound";
 import type {
   AiScreenLaunch,
   DiscoveryEmit,
@@ -135,6 +136,12 @@ export interface ResultsDeps {
   setPipelineResult: (result: PipelineResult, opts?: { preservePresentation?: boolean }) => void;
   openHistoryRound?: (runId: string) => Promise<void>;
   fetchMergedLatestResult: () => Promise<FetchLatestOutcome>;
+  /** Spec050：最新轮描述符合法性解析（不 fallback 旧 latest 接口）。 */
+  fetchLatestRound: (profileId: string) => Promise<LatestRoundDescriptor>;
+  /** Spec050：把描述符映射到模式/平台/主题并同步 Flow 投影。 */
+  applyLatestRoundContext: (descriptor: LatestRoundDescriptor) => Promise<void> | void;
+  /** Spec050：无活体任务的残留未完成 Flow 显式放弃。 */
+  abandonUnfinishedFlow: (flowId: string, profileId: string) => Promise<void>;
   /** Spec041 返工：返回退出历史后的真实落点步骤；空 = 本次未完成退出（勿改步骤）。 */
   returnToLatest: () => Promise<StepId | null | void>;
   restoreLocationsFromContext: (ctx?: Partial<RoundContext> | null) => void;
@@ -227,6 +234,7 @@ export type TasksNeeds = Pick<
   | "continueAiScreen"
   | "enterScreenStep"
   | "fetchMergedLatestResult"
+  | "abandonUnfinishedFlow"
   | "finishPausedTask"
   | "isLoginErrorCode"
   | "jobId"
@@ -247,6 +255,8 @@ export type ResultsNeeds = Pick<
   | "pollTask"
   | "props"
   | "roundFlow"
+  | "fetchLatestRound"
+  | "applyLatestRoundContext"
   | "setDraftPlatform"
 >;
 

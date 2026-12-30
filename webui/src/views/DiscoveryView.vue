@@ -33,7 +33,7 @@ import {
   createDiscoveryDeps,
   wireDiscoveryDeps,
 } from "../composables/discoveryDeps";
-import { useModeWarnings } from "../composables/useModeWarnings";
+import { useModeWarnings } from "../composables/useModeWarnings"; import { abandonUnfinishedFlow, createLatestRoundContextApplier, fetchLatestRound } from "../composables/useLatestRound";
 import { useNarrowSearchLayout } from "../composables/useNarrowSearchLayout";
 import { withoutRecrawl } from "../screenFlow";
 import { platformLabel, type RoundStatusPayload } from "../discovery";
@@ -87,6 +87,7 @@ const parallelFlow = useDiscoveryParallelFlow({
   onScopePreview: (platform, preview) => state.setScopePreviewFor(platform, preview),
 });
 const parallelMode = ref(true);
+const applyLatestRoundContext = createLatestRoundContextApplier({ parallelMode, state, setDraftPlatform: (platform) => setDraftPlatform(platform), flow: parallelFlow });
 const {
   WORKFLOW_STATE_VERSION,
   workflowStateKey,
@@ -283,7 +284,7 @@ wireDiscoveryDeps(deps, {
     getFlowTaskCancellationPlan: parallelFlow.getFlowTaskCancellationPlan,
     abandonRound: async () => { await tasks.abandonRound(); },
   },
-  results,
+  results: { ...results, fetchLatestRound, applyLatestRoundContext, abandonUnfinishedFlow },
 });
 const sceneStore = useDiscoverySceneState();
 const { identity: sceneIdentity } = useDiscoverySceneIdentity(state, props);
@@ -589,7 +590,6 @@ watch(restoredTaskHint, (value) => {
       :data-loaded-schema-platform="schemaRef?.platform || ''"
       :data-loaded-city-platform="cityCatalogRef?.platform || ''"
     >
-      <span class="platform-segment-caption" aria-hidden="true">新任务目标</span>
       <button
         v-for="platform in (['all', 'boss', 'zhilian'] as const)"
         :key="platform"

@@ -38,6 +38,21 @@ def register_result_history_routes(app, store) -> None:
             return _error("persistence_failed", "历史列表读取失败", 500)
         return jsonify({"ok": True, "items": items})
 
+    @app.route("/api/result-history/latest-round", methods=["GET"])
+    def result_history_latest_round():
+        profile_id = _profile_id_arg()
+        if not profile_id:
+            return _error("profile_id_required", "profile_id 不能为空", 422)
+        try:
+            descriptor = service.latest_round(profile_id)
+        except KeyError:
+            return _error("profile_not_found", "画像不存在或不可访问", 404)
+        except ValueError:
+            return _error("profile_id_required", "profile_id 不能为空", 422)
+        except Exception:
+            return _error("persistence_failed", "最新轮读取失败", 500)
+        return jsonify({"ok": True, "profile_id": profile_id, "latest_round": descriptor})
+
     @app.route("/api/result-history/flows", methods=["GET"])
     def result_flow_history_list():
         profile_id = _profile_id_arg()
