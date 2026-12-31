@@ -12,6 +12,7 @@
 // ---------------------------------------------------------------------------
 import { apiRequest } from "./api";
 import type { Platform } from "./types";
+import { isKnownPlatform } from "./platformRegistry";
 
 // ---------------------------------------------------------------------------
 // 生命周期类型
@@ -275,7 +276,7 @@ export function buildJobIdentity(input: JobIdentityInput): JobIdentity {
     return { job_id: input.job_id.trim() };
   }
   const platform = input.platform;
-  if (platform !== "boss" && platform !== "zhilian" && platform !== "zhitong") {
+  if (!isKnownPlatform(platform)) {
     throw new JobIdentityIncompleteError("岗位身份不完整：缺少受支持的来源平台");
   }
   if (!nonEmpty(input.platform_job_id)) {
@@ -331,6 +332,16 @@ export function safeCanonicalUrl(platform: Platform, rawUrl: string | null | und
     clean.hash = "";
     return clean.toString();
   }
+  if (platform === "qiancheng") {
+    // 前程无忧：只放行 jobs.51job.com / we.51job.com，详情路径为 /<城市>/<id>.html。
+    if (parsed.protocol !== "https:") return null;
+    if (host !== "jobs.51job.com" && host !== "we.51job.com") return null;
+    if (!/^\/[A-Za-z0-9_-]+\/\d+\.html$/.test(parsed.pathname)) return null;
+    const clean = new URL(parsed.toString());
+    clean.search = "";
+    clean.hash = "";
+    return clean.toString();
+  }
   if (platform === "zhilian") {
     // 智联：host 恰为 zhaopin.com / www.zhaopin.com；path 为 jobdetail/<id>.htm；
     // http 升级 https；剥离 query 与 fragment。
@@ -342,7 +353,8 @@ export function safeCanonicalUrl(platform: Platform, rawUrl: string | null | und
     clean.hash = "";
     return clean.toString();
   }
-  // boss：HTTPS-only + zhipin 域名。
+  // boss：HTTPS-only + zhipin 域名；未知平台不降级成 BOSS。
+  if (platform !== "boss") return null;
   const isBossHost = host === "zhipin.com" || host.endsWith(".zhipin.com");
   if (parsed.protocol !== "https:" || !isBossHost) return null;
   return parsed.toString();

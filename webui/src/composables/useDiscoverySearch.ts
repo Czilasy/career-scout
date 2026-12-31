@@ -392,7 +392,7 @@ function initializeFromAnalysis(data: AnalyzeResponse) {
   // B009：保存中文语义，切平台时按新 schema 重新投影，不静默丢字段。
   resumeAnalysis.value = data;
   appliedResumePlatforms.value = new Set();
-  filterValues.value = { boss: {}, zhilian: {}, zhitong: {} };
+  filterValues.value = { boss: {}, zhilian: {}, zhitong: {}, qiancheng: {} };
   applyResumeAnalysisToCurrentSchema();
   profileSummary.value = String(fields.profile_summary || "");
   const pfacts = (fields as Record<string, unknown>).profile_facts;

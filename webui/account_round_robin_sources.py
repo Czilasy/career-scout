@@ -26,12 +26,9 @@ def switch_browser_account(
     profile = resolve_browser_account(account_id) or ""
     if not profile:
         return False
-    if str(platform or "boss") == "zhilian":
-        from webui.platforms import derive_zhilian_profile_dir
-        profile = derive_zhilian_profile_dir(profile)
-    elif str(platform or "boss") == "zhitong":
-        from webui.platforms import derive_zhitong_profile_dir
-        profile = derive_zhitong_profile_dir(profile)
+    from webui.platform_specs import derive_profile_dir
+
+    profile = derive_profile_dir(str(platform or "boss"), profile)
     set_active_cdp_data_dir(profile)
     port = int(cdp_port) if cdp_port else None
     ok, _err = _facade.ensure_chrome_ready(port, minimize_after_launch=True)
@@ -77,6 +74,19 @@ def clone_source(source: Any, account_id: str, *, run_id: str = "") -> Any:
             batch_detail_runner=getattr(source, "_batch_detail_runner", None),
             coarse_filter_provider=getattr(source, "_coarse_filter_provider", None),
             on_detail_extra=getattr(source, "_on_detail_extra", None),
+            run_id=str(run_id or getattr(source, "run_id", "") or ""),
+            cancel_event=cancel_event,
+        )
+    if platform == "qiancheng":
+        from webui.qiancheng.source import QianchengCdpSource
+        return QianchengCdpSource(
+            browser_account=str(account_id),
+            cdp_port=int(getattr(source, "cdp_port", 9225) or 9225),
+            profile_key=f"qiancheng:{account_id}",
+            breaker=None,
+            preflight_runner=getattr(source, "_preflight_runner", None),
+            list_runner=getattr(source, "_list_runner", None),
+            coarse_filter_provider=getattr(source, "_coarse_filter_provider", None),
             run_id=str(run_id or getattr(source, "run_id", "") or ""),
             cancel_event=cancel_event,
         )

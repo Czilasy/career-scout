@@ -22,7 +22,7 @@ class FlowAbandonTests(unittest.TestCase):
             profile_id=self.profile_id,
             selection="all",
             start_key="abandon-flow",
-            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}},
+            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}, "qiancheng": {}},
         )
         self.ctx = SimpleNamespace(
             store=self.store,
@@ -112,7 +112,7 @@ class FlowAbandonTests(unittest.TestCase):
         self.assertIsNotNone(self.store.get_screening_run(run_id))
 
     def test_done_and_stopped_are_idempotent(self):
-        for platform in ("boss", "zhilian", "zhitong"):
+        for platform in ("boss", "zhilian", "zhitong", "qiancheng"):
             self.store.update_flow_track(
                 self.flow["id"], platform, profile_id=self.profile_id,
                 status="done", stage="complete",

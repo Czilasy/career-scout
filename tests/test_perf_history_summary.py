@@ -29,7 +29,7 @@ class PerfHistorySummaryTests(unittest.TestCase):
     def _make_flow_with_jobs(self, start_key: str, boss_n: int, zhi_n: int, jd_len: int = 3000):
         flow = self.store.create_flow(
             profile_id=self.profile_id, selection="all", start_key=start_key,
-            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}},
+            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}, "qiancheng": {}},
         )
         for platform, count in (("boss", boss_n), ("zhilian", zhi_n)):
             jobs = [
@@ -112,7 +112,7 @@ class PerfHistorySummaryTests(unittest.TestCase):
         body = slim.get_json()["results"]
         self.assertNotIn("jobs", body)
         tracks = body["tracks"]
-        self.assertEqual(len(tracks), 3)
+        self.assertEqual(len(tracks), 4)
         by_platform = {track["platform"]: track for track in tracks}
         self.assertTrue(by_platform["boss"]["jobs"])
         self.assertTrue(by_platform["zhilian"]["jobs"])

@@ -39,9 +39,17 @@ class ZhitongTrunkRegistrationTest(unittest.TestCase):
     def test_platform_capacity_accepts_three_and_rejects_unknown(self) -> None:
         capacity = PlatformExecutionCapacity(platforms=("boss", "zhilian", "zhitong"))
         try:
-            self.assertEqual(set(capacity._executors), {"boss", "zhilian", "zhitong"})
+            self.assertEqual(
+                set(capacity._executors),
+                {"boss", "zhilian", "zhitong"},
+            )
         finally:
             capacity.shutdown()
+        default_capacity = PlatformExecutionCapacity()
+        try:
+            self.assertIn("qiancheng", default_capacity._executors)
+        finally:
+            default_capacity.shutdown()
         with self.assertRaises(ValueError):
             PlatformExecutionCapacity(platforms=("boss", "liepin"))
 
@@ -52,7 +60,9 @@ class ZhitongTrunkRegistrationTest(unittest.TestCase):
 
     def test_latest_round_keeps_zhitong(self) -> None:
         self.assertEqual(normalize_latest_platform("zhitong"), "zhitong")
-        self.assertEqual(normalize_latest_platform("unknown"), "boss")
+        self.assertEqual(normalize_latest_platform("qiancheng"), "qiancheng")
+        with self.assertRaises(ValueError):
+            normalize_latest_platform("unknown")
 
     def test_dedupe_peer_table(self) -> None:
         self.assertEqual(DEDUPE_PEER_PLATFORMS["boss"], ("zhilian",))
@@ -171,11 +181,11 @@ class ZhitongFlowStoreTest(unittest.TestCase):
     def test_all_selection_creates_three_tracks_in_order(self) -> None:
         flow = self.store.create_flow(
             profile_id="p1", selection="all", start_key="zt-all",
-            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}},
+            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}, "qiancheng": {}},
         )
         self.assertEqual(
             [track["platform"] for track in flow["tracks"]],
-            ["boss", "zhilian", "zhitong"],
+            ["boss", "zhilian", "zhitong", "qiancheng"],
         )
 
 

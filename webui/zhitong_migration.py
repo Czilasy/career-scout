@@ -80,25 +80,17 @@ _LEGAL_PLATFORMS = frozenset({"boss", "zhilian"})
 
 
 def should_backup_before_migration(source_version: int) -> bool:
-    """升级前是否需要一致性备份：未建库/空库跳过，1~40 需要，≥41 不重复。"""
-    try:
-        version = int(source_version)
-    except (TypeError, ValueError):
-        return False
-    return 1 <= version < ZHITONG_MIGRATION_VERSION
+    """兼容入口：051 口径（目标 41）；052 起树干统一走 migration_backup。"""
+    from webui.migration_backup import should_backup_before_migration as _should
+
+    return _should(source_version, target_version=ZHITONG_MIGRATION_VERSION)
 
 
 def migration_backup_target_version(source_version: int) -> int:
-    """备份文件名中的目标版本：28 之前仍写 28，28~40 写 41。"""
-    try:
-        version = int(source_version)
-    except (TypeError, ValueError):
-        return LEGACY_BACKUP_TARGET_VERSION
-    if version >= ZHITONG_MIGRATION_VERSION:
-        return ZHITONG_MIGRATION_VERSION
-    if version >= LEGACY_BACKUP_TARGET_VERSION:
-        return ZHITONG_MIGRATION_VERSION
-    return LEGACY_BACKUP_TARGET_VERSION
+    """兼容入口：051 文件名口径（28 之前写 28，其余写 41）。"""
+    from webui.migration_backup import migration_backup_target_version as _target
+
+    return _target(source_version, target_version=ZHITONG_MIGRATION_VERSION)
 
 
 def precheck_legacy_rows(conn: sqlite3.Connection) -> None:

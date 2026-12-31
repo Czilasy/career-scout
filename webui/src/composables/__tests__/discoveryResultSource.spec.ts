@@ -12,15 +12,17 @@ import {
 
 describe("discoveryResultSource", () => {
   it("resets both slots", () => {
-    const slots = { boss: "b1", zhilian: "z1", zhitong: "t1" };
+    const slots = emptyResultRunSlots();
+    Object.assign(slots, { boss: "b1", zhilian: "z1", zhitong: "t1" });
     resetResultRunIds(slots);
     expect(slots).toEqual(emptyResultRunSlots());
   });
 
   it("writes one platform and clears the sibling", () => {
-    const slots = { boss: "b1", zhilian: "z1", zhitong: "t1" };
+    const slots = emptyResultRunSlots();
+    Object.assign(slots, { boss: "b1", zhilian: "z1", zhitong: "t1" });
     setResultRunId(slots, "boss", " b2 ", { clearOthers: true });
-    expect(slots).toEqual({ boss: "b2", zhilian: "", zhitong: "" });
+    expect(slots).toEqual({ boss: "b2", zhilian: "", zhitong: "", qiancheng: "" });
     expect(hasExportableResultRun(slots, "boss")).toBe(true);
     expect(hasExportableResultRun(slots, "zhilian")).toBe(false);
   });

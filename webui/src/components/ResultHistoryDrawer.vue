@@ -3,7 +3,11 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { Check, LoaderCircle, ScrollText, Trash2, X } from "@lucide/vue";
 import { formatHistoryTime, type FlowHistoryItem, type FlowHistoryTrack, type HistoryRoundItem } from "../composables/resultHistory";
 import type { HistoryRoundDetail } from "../composables/resultHistory";
+import type { Platform } from "../types";
 import { flowCardResultStatus, historyStatusLabel, platformLabel } from "../discovery";
+import { PLATFORMS } from "../platformRegistry";
+
+const HISTORY_PLATFORM_TABS = ["aggregate", ...PLATFORMS] as const;
 
 const props = defineProps<{
   open: boolean;
@@ -58,7 +62,7 @@ function observeHeader() {
   window.addEventListener("resize", measureHeader);
 }
 
-const activePlatform = ref<"aggregate" | "boss" | "zhilian" | "zhitong">("aggregate");
+const activePlatform = ref<"aggregate" | Platform>("aggregate");
 // Flow 卡片视图只承载有 durable flow 身份的真实流程；后端会把每一条旧结果轮
 // 合成为 legacy Flow（flowItems 因此恒非空），legacy 轮必须继续走平铺轮次列表，
 // 否则 043 的「删除轮次」「查看运行日志」与计数明细会在界面上整块消失。
@@ -78,17 +82,20 @@ const roundItems = computed(() => (props.items || []).filter((item) => !flowOwne
 const bossItems = computed(() => roundItems.value.filter((item) => item.platform === "boss"));
 const zhilianItems = computed(() => roundItems.value.filter((item) => item.platform === "zhilian"));
 const zhitongItems = computed(() => roundItems.value.filter((item) => item.platform === "zhitong"));
+const qianchengItems = computed(() => roundItems.value.filter((item) => item.platform === "qiancheng"));
 const platformCounts = computed(() => ({
   aggregate: aggregateFlowItems.value.length,
   boss: bossItems.value.length + singlePlatformFlowItems.value.filter((flow) => flow.selection === "boss").length,
   zhilian: zhilianItems.value.length + singlePlatformFlowItems.value.filter((flow) => flow.selection === "zhilian").length,
   zhitong: zhitongItems.value.length + singlePlatformFlowItems.value.filter((flow) => flow.selection === "zhitong").length,
+  qiancheng: qianchengItems.value.length + singlePlatformFlowItems.value.filter((flow) => flow.selection === "qiancheng").length,
 }));
 const roundItemsById = computed(() => new Map(props.items.map((item) => [item.run_id, item])));
 const platformRoundItems = computed(() => ({
   boss: bossItems.value,
   zhilian: zhilianItems.value,
   zhitong: zhitongItems.value,
+  qiancheng: qianchengItems.value,
 }));
 
 /** 聚合流程级删除资格：任一轨道被服务端权威拦住或仍活动，整条流程都不可删。 */
@@ -390,7 +397,7 @@ function onAggregateCardKeydown(event: KeyboardEvent, flow: FlowHistoryItem): vo
         <div class="history-drawer-navigation">
           <div class="history-platform-tabs" role="tablist" aria-label="按流程与平台查看历史轮次">
             <button
-              v-for="platform in (['aggregate', 'boss', 'zhilian', 'zhitong'] as const)"
+              v-for="platform in HISTORY_PLATFORM_TABS"
               :key="platform"
               type="button"
               role="tab"
@@ -579,7 +586,7 @@ function onAggregateCardKeydown(event: KeyboardEvent, flow: FlowHistoryItem): vo
 
             <template v-if="activePlatform !== 'aggregate' && roundItems.length">
               <section
-                v-for="platform in (['boss', 'zhilian', 'zhitong'] as const)"
+                v-for="platform in PLATFORMS"
                 :key="platform"
                 v-show="activePlatform === platform"
                 class="history-platform-group"

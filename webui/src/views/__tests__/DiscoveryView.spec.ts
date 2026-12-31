@@ -2126,8 +2126,8 @@ describe("DiscoveryView", () => {
     await flushPromises();
 
     expect(wrapper.get(".platform-segment").text()).not.toContain("新任务目标");
-    expect(wrapper.findAll(".platform-segment [data-testid^='platform-segment-']")).toHaveLength(4);
-    for (const id of ["all", "boss", "zhilian", "zhitong"]) {
+    expect(wrapper.findAll(".platform-segment [data-testid^='platform-segment-']")).toHaveLength(5);
+    for (const id of ["all", "boss", "zhilian", "zhitong", "qiancheng"]) {
       const btn = wrapper.get(`[data-testid="platform-segment-${id}"]`);
       expect(btn.attributes("aria-label")).toContain("新任务目标");
       expect(btn.attributes("disabled")).toBeUndefined();
@@ -3098,7 +3098,7 @@ describe("DiscoveryView", () => {
     await flushPromises();
 
     expect(createdFlows[0]?.profile_id).toBe("profile-new");
-    expect(executedSearches).toHaveLength(3);
+    expect(executedSearches).toHaveLength(4);
     expect(executedSearches.every((payload) => payload.profile_id === "profile-new")).toBe(true);
     wrapper.unmount();
     vi.unstubAllGlobals();
@@ -3320,7 +3320,7 @@ describe("DiscoveryView", () => {
     await flushPromises();
     await flushPromises();
 
-    expect(executeBodies.length).toBe(3);
+    expect(executeBodies.length).toBe(4);
     expect(executeBodies.every((body) => String((body.script_params as Record<string, unknown>).keyword).includes("新关键词"))).toBe(true);
     expect(executeBodies.every((body) => String((body.script_params as Record<string, unknown>).keyword).includes("旧关键词") === false)).toBe(true);
     wrapper.unmount();
@@ -3566,6 +3566,34 @@ describe("DiscoveryView", () => {
 
     wrapper.unmount();
     vi.unstubAllGlobals();
+  });
+
+  it("B096 在第一页取消勾选的平台不进入聚合对话框，也不参与本轮", async () => {
+    const fetchMock = oneClickBase({ "/api/flows/current": () => response({ ok: true, flow: null }) });
+    vi.stubGlobal("fetch", fetchMock);
+    localStorage.removeItem("career-scout.parallel-platforms");
+    const wrapper = mount(DiscoveryView, { props: { profileId: "profile-b096-subset" } });
+    try {
+      await flushPromises();
+
+      await wrapper.get('[data-testid="parallel-platform-picker-trigger"]').trigger("click");
+      await wrapper.get('[data-testid="parallel-platform-option-qiancheng"]').trigger("click");
+      await wrapper.get('[data-testid="parallel-platform-confirm"]').trigger("click");
+      expect(wrapper.get('[data-testid="parallel-platform-picker-trigger"]').text()).toContain("选择平台 · 3");
+
+      await oneClickSearch(wrapper);
+      await confirmProfile(wrapper, "3年Python后端候选人");
+      await wrapper.get('[data-testid="start-one-click"]').trigger("click");
+      await flushPromises();
+
+      expect(wrapper.find('[data-testid="one-click-platform-tabs"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="one-click-platform-tab-boss"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="one-click-platform-tab-qiancheng"]').exists()).toBe(false);
+    } finally {
+      wrapper.unmount();
+      localStorage.removeItem("career-scout.parallel-platforms");
+      vi.unstubAllGlobals();
+    }
   });
 
   it("does not let a completed single-platform Flow from an async preparation replace a fresh 全部 selection", async () => {

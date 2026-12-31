@@ -48,7 +48,7 @@ function normalizeDescriptor(raw: unknown): LatestRoundDescriptor {
   if (state !== "empty" && (!flowId || !selection)) throw new Error("最新轮描述符无效");
   const resultRunIds: Partial<Record<Platform, string>> = {};
   if (value.result_run_ids && typeof value.result_run_ids === "object") {
-    for (const platform of ["boss", "zhilian", "zhitong"] as const) {
+    for (const platform of PLATFORMS) {
       const runId = (value.result_run_ids as Record<string, unknown>)[platform];
       if (typeof runId === "string" && runId.trim()) resultRunIds[platform] = runId;
     }

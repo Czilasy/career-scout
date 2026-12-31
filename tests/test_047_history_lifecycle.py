@@ -226,7 +226,7 @@ class HistoryEligibilityTests(_Fixture):
             ).fetchone()["n"]
         self.assertIsNone(gone)
         self.assertIsNone(scrape_gone)
-        self.assertEqual(remaining, 2)
+        self.assertEqual(remaining, 3)
         with self.store._connection() as conn:
             sibling_row = conn.execute(
                 "SELECT status FROM flow_tracks WHERE id = ?", (sibling["id"],)
@@ -401,7 +401,7 @@ class CrossStoryIntegrationTests(_Fixture):
             remaining = conn.execute(
                 "SELECT COUNT(*) AS n FROM flow_tracks WHERE flow_id = ?", (flow["id"],)
             ).fetchone()["n"]
-        self.assertEqual(remaining, 2, "只删目标轨，兄弟保留")
+        self.assertEqual(remaining, 3, "只删目标轨，兄弟保留")
 
     def test_retry_new_attempt_then_old_run_callback_cannot_overwrite_result(self):
         flow = self.make_flow()
@@ -453,6 +453,10 @@ class FlowClosureDeletionTests(_Fixture):
             flow["id"], "zhitong", profile_id=self.profile,
             status="failed", stage="scrape", error_code="empty", reason="没有岗位",
         )
+        self.store.update_flow_track(
+            flow["id"], "qiancheng", profile_id=self.profile,
+            status="failed", stage="scrape", error_code="empty", reason="没有岗位",
+        )
         deleted = self.store.delete_flow_closure(flow["id"], profile_id=self.profile)
         self.assertTrue(deleted)
         with self.store._connection() as conn:
@@ -485,6 +489,10 @@ class FlowClosureDeletionTests(_Fixture):
             flow["id"], "zhitong", profile_id=self.profile,
             status="failed", stage="scrape", error_code="empty", reason="没有岗位",
         )
+        self.store.update_flow_track(
+            flow["id"], "qiancheng", profile_id=self.profile,
+            status="failed", stage="scrape", error_code="empty", reason="没有岗位",
+        )
         with self.assertRaises(HistoryDeletionBlocked):
             self.store.delete_flow_closure(flow["id"], profile_id=self.profile)
         with self.store._connection() as conn:
@@ -499,7 +507,7 @@ class FlowClosureDeletionTests(_Fixture):
                 "SELECT 1 FROM screening_runs WHERE id = ?", (boss_result,)
             ).fetchone()
         self.assertIsNotNone(flow_row, "整条流程删除失败时必须整体回滚")
-        self.assertEqual(remaining, 3)
+        self.assertEqual(remaining, 4)
         self.assertIsNotNone(result_gone)
 
     def test_delete_flow_refuses_foreign_profile(self):

@@ -2865,6 +2865,14 @@ body,
 }
 
 /* T503：平台分段控件。切换只作用于新任务草稿（platform-schema.md L147）。 */
+.platform-segment-row {
+  grid-column: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
 .platform-segment {
   grid-column: 1;
   display: inline-flex;
@@ -2894,6 +2902,12 @@ body,
 .platform-segment-btn.active {
   background: var(--brand-wash);
   color: var(--brand-ink);
+}
+.platform-picker-hint {
+  margin: 0 0 10px;
+  color: var(--ink-3);
+  font-size: 13px;
+  line-height: 1.5;
 }
 .platform-segment-btn:focus-visible {
   outline: 2px solid var(--brand);

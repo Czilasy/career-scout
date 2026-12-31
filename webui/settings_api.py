@@ -319,9 +319,8 @@ def register_settings_routes(app, ctx):
             return jsonify({"ok": False, "error": _MSG_ACCOUNT_NOT_FOUND}), 404
         body = request.get_json(silent=True) or {}
         platform = str(body.get("platform") or "boss").strip()
+        from webui.platform_specs import derive_profile_dir
         from webui.platforms import (
-            derive_zhilian_profile_dir,
-            derive_zhitong_profile_dir,
             get_platform_or_none,
             resolve_login_space,
         )
@@ -345,11 +344,7 @@ def register_settings_routes(app, ctx):
             return jsonify({
                 "ok": False, "error": "login_space_invalid", "message": str(exc),
             }), 409
-        profile_dir = {
-            "boss": boss_profile_dir,
-            "zhilian": derive_zhilian_profile_dir(boss_profile_dir),
-            "zhitong": derive_zhitong_profile_dir(boss_profile_dir),
-        }.get(platform, "")
+        profile_dir = derive_profile_dir(platform, boss_profile_dir)
         platform_label = reg.display_name
         lock_kind, _, _ = ctx.browser_lock()
         if lock_kind == "paused":
@@ -401,94 +396,64 @@ def register_settings_routes(app, ctx):
         account = accounts.get(str(account_id))
         if account is None:
             return jsonify({"ok": False, "error": _MSG_ACCOUNT_NOT_FOUND}), 404
-        from webui.platforms import (
-            derive_zhilian_profile_dir,
-            derive_zhitong_profile_dir,
-            get_platform_or_none,
-        )
-        zhilian_reg = get_platform_or_none("zhilian")
-        zhilian_port = int(zhilian_reg.default_cdp_port) if zhilian_reg else 9223
-        zhitong_reg = get_platform_or_none("zhitong")
-        zhitong_port = int(zhitong_reg.default_cdp_port) if zhitong_reg else 9224
+        from webui.platform_specs import PLATFORM_SPECS, derive_profile_dir
+        from webui.platforms import get_platform_or_none
+
         boss_profile_dir = str(account.get("profile_dir") or "")
-        zhilian_profile_dir = (
-            derive_zhilian_profile_dir(boss_profile_dir) if boss_profile_dir else ""
-        )
-        zhitong_profile_dir = (
-            derive_zhitong_profile_dir(boss_profile_dir) if boss_profile_dir else ""
-        )
 
         def _port_profiles(port: int) -> list[str]:
             if not boss.is_cdp_ready(port):
                 return []
             return [boss.normalize_profile_path(p) for p in boss.chrome_user_data_dirs_for_cdp_port(port) if p]
 
-        port_profiles_boss = _port_profiles(boss.DEFAULT_CDP_PORT)
-        port_profiles_zhilian = _port_profiles(zhilian_port)
-        port_profiles_zhitong = _port_profiles(zhitong_port)
-        known_boss = {
-            boss.normalize_profile_path(str(a.get("profile_dir") or ""))
-            for a in accounts.values() if str(a.get("profile_dir") or "").strip()
-        }
-        known_zhilian = {
-            boss.normalize_profile_path(derive_zhilian_profile_dir(
-                str(a.get("profile_dir") or "")))
-            for a in accounts.values() if str(a.get("profile_dir") or "").strip()
-        }
-        known_zhitong = {
-            boss.normalize_profile_path(derive_zhitong_profile_dir(
-                str(a.get("profile_dir") or "")))
-            for a in accounts.values() if str(a.get("profile_dir") or "").strip()
-        }
-        if boss_profile_dir and boss.normalize_profile_path(boss_profile_dir) in port_profiles_boss:
-            set_active_cdp_data_dir(boss_profile_dir)
-            if not close_debug_chrome(boss.DEFAULT_CDP_PORT):
+        def _port_of(spec) -> int:
+            reg = get_platform_or_none(spec.key)
+            return int(reg.default_cdp_port) if reg else int(spec.default_cdp_port)
+
+        def _profile_of(spec) -> str:
+            if not boss_profile_dir:
+                return ""
+            return derive_profile_dir(spec.key, boss_profile_dir)
+
+        def _known_profiles(spec) -> set[str]:
+            return {
+                boss.normalize_profile_path(derive_profile_dir(
+                    spec.key, str(a.get("profile_dir") or "")))
+                for a in accounts.values() if str(a.get("profile_dir") or "").strip()
+            }
+
+        # 先关闭本账号在各平台端口上正在运行的浏览器
+        for spec in PLATFORM_SPECS:
+            profile_dir = _profile_of(spec)
+            port = _port_of(spec)
+            if profile_dir and boss.normalize_profile_path(profile_dir) in _port_profiles(port):
+                set_active_cdp_data_dir(profile_dir)
+                if not close_debug_chrome(port):
+                    return jsonify({
+                        "ok": False, "error": "browser_in_use",
+                        "message": (
+                            f"该账号的{spec.display_name}自动化浏览器正在运行，"
+                            "请先打开其他账号或手动关闭后再删除"
+                        ),
+                    }), 409
+        # 关闭后复查，并检查端口是否被未知 profile 占用
+        for spec in PLATFORM_SPECS:
+            port = _port_of(spec)
+            profiles = _port_profiles(port)
+            profile_dir = _profile_of(spec)
+            if profile_dir and boss.normalize_profile_path(profile_dir) in profiles:
                 return jsonify({
                     "ok": False, "error": "browser_in_use",
-                    "message": "该账号的 BOSS 自动化浏览器正在运行，请先打开其他账号或手动关闭后再删除",
+                    "message": (
+                        f"该账号的{spec.display_name}自动化浏览器正在运行，"
+                        "请先打开其他账号或手动关闭后再删除"
+                    ),
                 }), 409
-        if zhilian_profile_dir and boss.normalize_profile_path(zhilian_profile_dir) in port_profiles_zhilian:
-            set_active_cdp_data_dir(zhilian_profile_dir)
-            if not close_debug_chrome(zhilian_port):
-                return jsonify({
-                    "ok": False, "error": "browser_in_use",
-                    "message": "该账号的智联自动化浏览器正在运行，请先打开其他账号或手动关闭后再删除",
-                }), 409
-        if zhitong_profile_dir and boss.normalize_profile_path(zhitong_profile_dir) in port_profiles_zhitong:
-            set_active_cdp_data_dir(zhitong_profile_dir)
-            if not close_debug_chrome(zhitong_port):
-                return jsonify({
-                    "ok": False, "error": "browser_in_use",
-                    "message": "该账号的智通自动化浏览器正在运行，请先打开其他账号或手动关闭后再删除",
-                }), 409
-        port_profiles_boss = _port_profiles(boss.DEFAULT_CDP_PORT)
-        port_profiles_zhilian = _port_profiles(zhilian_port)
-        port_profiles_zhitong = _port_profiles(zhitong_port)
-        if boss_profile_dir and boss.normalize_profile_path(boss_profile_dir) in port_profiles_boss:
-            return jsonify({
-                "ok": False, "error": "browser_in_use",
-                "message": "该账号的 BOSS 自动化浏览器正在运行，请先打开其他账号或手动关闭后再删除",
-            }), 409
-        if zhilian_profile_dir and boss.normalize_profile_path(zhilian_profile_dir) in port_profiles_zhilian:
-            return jsonify({
-                "ok": False, "error": "browser_in_use",
-                "message": "该账号的智联自动化浏览器正在运行，请先打开其他账号或手动关闭后再删除",
-            }), 409
-        if zhitong_profile_dir and boss.normalize_profile_path(zhitong_profile_dir) in port_profiles_zhitong:
-            return jsonify({
-                "ok": False, "error": "browser_in_use",
-                "message": "该账号的智通自动化浏览器正在运行，请先打开其他账号或手动关闭后再删除",
-            }), 409
-        for port, profiles, known, label in (
-            (boss.DEFAULT_CDP_PORT, port_profiles_boss, known_boss, "boss"),
-            (zhilian_port, port_profiles_zhilian, known_zhilian, "zhilian"),
-            (zhitong_port, port_profiles_zhitong, known_zhitong, "zhitong"),
-        ):
-            unknown = [p for p in profiles if p and p not in known]
+            unknown = [p for p in profiles if p and p not in _known_profiles(spec)]
             if unknown:
                 return jsonify({
                     "ok": False, "error": "login_space_conflict",
-                    "message": f"端口 {port} 被未知 {label} profile 占用，不能删除账号",
+                    "message": f"端口 {port} 被未知 {spec.key} profile 占用，不能删除账号",
                 }), 409
         try:
             delete_browser_account(

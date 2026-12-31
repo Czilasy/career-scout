@@ -548,6 +548,12 @@ class ZhitongCdpSource:
         return results
 
 
+#: 树干统一装配上下文（BOSS 专用）；本树枝构造器不接收，工厂收到后丢弃。
+_TRUNK_ASSEMBLY_KEYS = frozenset({
+    "source_class", "artifact_root", "python_executable", "in_process", "default_port",
+})
+
+
 def make_zhitong_cdp_source(
     store=None, *, run_id: str = "", browser_account: str = "",
     cdp_port: int | None = None, profile_key: str | None = None,
@@ -561,6 +567,8 @@ def make_zhitong_cdp_source(
     on_detail_extra = kwargs.pop("on_detail_extra", None)
     if on_detail_extra is None:
         on_detail_extra = _default_detail_extra_writer(store)
+    for key in _TRUNK_ASSEMBLY_KEYS:
+        kwargs.pop(key, None)
     return ZhitongCdpSource(
         cdp_port=cdp_port,
         browser_account=browser_account,

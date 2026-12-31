@@ -53,7 +53,7 @@ class B096FlowHistoryTests(unittest.TestCase):
             profile_id=self.profile_id,
             selection="all",
             start_key="history-all-1",
-            confirmed_filters={"boss": {}, "zhilian": {}},
+            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}, "qiancheng": {}},
         )
         scrape_id = self.store.create_screening_run(
             "history-scrape-z", profile_id=self.profile_id,
@@ -84,13 +84,20 @@ class B096FlowHistoryTests(unittest.TestCase):
             flow["id"], "zhitong", profile_id=self.profile_id,
             status="failed", stage="scrape", error_code="empty", reason="没有岗位",
         )
+        self.store.update_flow_track(
+            flow["id"], "qiancheng", profile_id=self.profile_id,
+            status="failed", stage="scrape", error_code="empty", reason="没有岗位",
+        )
 
         history = ResultHistoryService(self.store).list_flow_history(self.profile_id)
 
         self.assertEqual(len(history), 1)
         item = history[0]
         self.assertEqual(item["flow_id"], flow["id"])
-        self.assertEqual({track["platform"] for track in item["tracks"]}, {"boss", "zhilian", "zhitong"})
+        self.assertEqual(
+            {track["platform"] for track in item["tracks"]},
+            {"boss", "zhilian", "zhitong", "qiancheng"},
+        )
         zhilian = next(track for track in item["tracks"] if track["platform"] == "zhilian")
         boss = next(track for track in item["tracks"] if track["platform"] == "boss")
         self.assertEqual(zhilian["message"], "未完成 AI 筛选")
@@ -215,20 +222,22 @@ class B096FlowHistoryTests(unittest.TestCase):
         }
         flow = self.store.create_flow(
             profile_id=self.profile_id, selection="all", start_key="history-v2-1",
-            confirmed_filters={"boss": v2_snapshot, "zhilian": v2_snapshot, "zhitong": v2_snapshot},
+            confirmed_filters={"boss": v2_snapshot, "zhilian": v2_snapshot, "zhitong": v2_snapshot, "qiancheng": v2_snapshot},
         )
         changed = {**v2_snapshot, "mapperVersion": "b096-v2-newer"}
         self._snapshot(flow, "zhilian", "V2z")
         self.store.update_flow_track(flow["id"], "boss", profile_id=self.profile_id, status="done", stage="complete")
         self.store.update_flow_track(flow["id"], "zhilian", profile_id=self.profile_id, status="done", stage="complete")
         self.store.update_flow_track(flow["id"], "zhitong", profile_id=self.profile_id, status="done", stage="complete")
+        self.store.update_flow_track(flow["id"], "qiancheng", profile_id=self.profile_id, status="done", stage="complete")
         second = self.store.create_flow(
             profile_id=self.profile_id, selection="all", start_key="history-v2-2",
-            confirmed_filters={"boss": changed, "zhilian": changed, "zhitong": changed},
+            confirmed_filters={"boss": changed, "zhilian": changed, "zhitong": changed, "qiancheng": changed},
         )
         self.store.update_flow_track(second["id"], "boss", profile_id=self.profile_id, status="failed", stage="scrape", error_code="empty", reason="没有岗位")
         self.store.update_flow_track(second["id"], "zhilian", profile_id=self.profile_id, status="failed", stage="scrape", error_code="empty", reason="没有岗位")
         self.store.update_flow_track(second["id"], "zhitong", profile_id=self.profile_id, status="failed", stage="scrape", error_code="empty", reason="没有岗位")
+        self.store.update_flow_track(second["id"], "qiancheng", profile_id=self.profile_id, status="failed", stage="scrape", error_code="empty", reason="没有岗位")
         self._snapshot(flow, "boss", "V2")
         history = ResultHistoryService(self.store).list_flow_history(self.profile_id)
         item = next(entry for entry in history if entry["flow_id"] == flow["id"])
@@ -337,20 +346,26 @@ class B096FlowHistoryTests(unittest.TestCase):
     def test_delete_one_aggregate_track_keeps_other_platform_results(self):
         flow = self.store.create_flow(
             profile_id=self.profile_id, selection="all", start_key="delete-track",
-            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}},
+            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}, "qiancheng": {}},
         )
         first = self._snapshot(flow, "boss", "Delete")
         other = self._snapshot(flow, "zhilian", "Keep")
         zhitong = self._snapshot(flow, "zhitong", "KeepZ")
+        qiancheng = self._snapshot(flow, "qiancheng", "KeepQ")
         service = ResultHistoryService(self.store)
         self.assertTrue(service.delete_round(first, self.profile_id))
         remaining = service.list_flow_history(self.profile_id)
         self.assertEqual(len(remaining), 1)
-        self.assertEqual({t["platform"] for t in remaining[0]["tracks"]}, {"zhilian", "zhitong"})
+        self.assertEqual(
+            {t["platform"] for t in remaining[0]["tracks"]},
+            {"zhilian", "zhitong", "qiancheng"},
+        )
         self.assertIsNotNone(service.get_round(other, self.profile_id))
         self.assertIsNotNone(service.get_round(zhitong, self.profile_id))
+        self.assertIsNotNone(service.get_round(qiancheng, self.profile_id))
         self.assertTrue(service.delete_round(other, self.profile_id))
         self.assertTrue(service.delete_round(zhitong, self.profile_id))
+        self.assertTrue(service.delete_round(qiancheng, self.profile_id))
         self.assertEqual(service.list_flow_history(self.profile_id), [])
 
     def test_delete_empty_track_via_history_api_respects_profile_and_active_status(self):
@@ -443,7 +458,7 @@ class B096FlowHistoryTests(unittest.TestCase):
         # 活动轨道：整条流程拒绝，什么都不能少。
         active_flow = self.store.create_flow(
             profile_id=self.profile_id, selection="all", start_key="delete-flow-active",
-            confirmed_filters={"boss": {}, "zhilian": {}},
+            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}, "qiancheng": {}},
         )
         self._snapshot(active_flow, "boss", "ActiveFlow")
         self.store.update_flow_track(
@@ -462,18 +477,22 @@ class B096FlowHistoryTests(unittest.TestCase):
         with self.store._connection() as conn:
             conn.execute(
                 "UPDATE flow_tracks SET status = 'failed' "
-                "WHERE flow_id = ? AND platform IN ('zhilian', 'zhitong')",
+                "WHERE flow_id = ? AND platform IN ('zhilian', 'zhitong', 'qiancheng')",
                 (active_flow["id"],),
             )
 
         flow = self.store.create_flow(
             profile_id=self.profile_id, selection="all", start_key="delete-flow-api",
-            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}},
+            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}, "qiancheng": {}},
         )
         boss_run = self._snapshot(flow, "boss", "FlowDelete")
         zhilian_run = self._snapshot(flow, "zhilian", "FlowDelete")
         self.store.update_flow_track(
             flow["id"], "zhitong", profile_id=self.profile_id,
+            status="failed", stage="scrape", error_code="empty", reason="没有岗位",
+        )
+        self.store.update_flow_track(
+            flow["id"], "qiancheng", profile_id=self.profile_id,
             status="failed", stage="scrape", error_code="empty", reason="没有岗位",
         )
         url = f"/api/result-history/flows/{flow['id']}"

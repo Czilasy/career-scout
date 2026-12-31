@@ -318,6 +318,31 @@ Python 业务文件不超过 800 行，Vue 单文件组件不超过 1200 行。�
 - `tests/test_zhitong_integration.py` — 051 智通周边血管集成测试
 - `tests/test_zhitong_boundaries.py` — 051 树枝边界、只读扫描与 BOSS/智联黄金等价测试
 - `webui/src/__tests__/zhitongPlatform.spec.ts` — 051 前端三平台标签、映射、快照兼容与智通链接测试
+- `webui/platform_specs.py` — 052 平台装配唯一注册点：键、显示名、端口、profile 后缀、适配器/工厂加载路径、迁移、去重对手与快照键；不含私有码值
+- `webui/platform_migrations.py` — 052 平台迁移登记表：按版本懒加载迁移模块，树枝缺失时跳过并记录
+- `webui/migration_backup.py` — 052 迁移前一致性备份判定与备份目标版本（通用，无平台名）
+- `webui/source_factories.py` — 052 按平台注册项装配 CDP Source；未知平台显式报错，不落 BOSS 默认分支
+- `webui/platforms_qiancheng.py` — 052 前程无忧平台注册：7 字段筛选 schema、城市目录、URL 归一、`.qiancheng` profile 派生与登录空间解析
+- `webui/qiancheng/__init__.py` — 052 前程无忧私有树枝包说明，不导入子模块避免副作用
+- `webui/qiancheng/filters.py` — 052 前程无忧字典快照、远端参数映射、城市查询与字段标签
+- `webui/qiancheng/input_adapter.py` — 052 前程无忧计划项构造、输入哈希、简历字段套用与白名单校验
+- `webui/qiancheng/list_parser.py` — 052 前程无忧列表行映射、JD 直取、推广/过期剔除与页内计数
+- `webui/qiancheng/ai_adapter.py` — 052 前程无忧 AI 筛选字段/薪资/行业适配；无领域语义时返回空选择
+- `webui/qiancheng/source.py` — 052 前程无忧 CDP Source 主类与工厂；详情只回放列表 JD，不发网络请求
+- `webui/qiancheng/source_support.py` — 052 前程无忧 Source 常量、信号映射、脱敏日志与默认依赖装配
+- `scripts/qiancheng/__init__.py` — 052 前程无忧抓取脚本包说明
+- `scripts/qiancheng/cdp.py` — 052 前程无忧最小 CDP 客户端：页面会话、求值与后台标签管理
+- `scripts/qiancheng/search.py` — 052 前程无忧列表预检、页内同源请求、分页 runner、平台上限归因与信号分类
+- `scripts/qiancheng/urls.py` — 052 前程无忧官方域名 allowlist、详情 URL 归一与计划输入 hash
+- `webui/qiancheng_migration.py` — 052 迁移 042：Flow/Track CHECK 放宽、存量预检与表重建
+- `webui/store_migrations_v10.py` — 052 迁移 042 薄壳，委托平台迁移登记表
+- `data/qiancheng_city_codes.json` — 052 前程无忧城市码快照（只存城市，不存区县）
+- `data/qiancheng_filter_options.json` — 052 前程无忧筛选字典与行业叶子快照
+- `webui/src/qiancheng/filterMapping.ts` — 052 前程无忧统一条件映射、专属键与字段级不限制码
+- `tests/fixtures/qiancheng/` — 052 脱敏列表/空列表/平台上限/验证/推广过期 fixture
+- `tests/test_qiancheng_*.py` — 052 前程无忧注册、筛选、计划、解析、分页、Source、迁移、去重、接线、边界与集成测试
+- `tests/test_platform_registry.py` — 052 平台唯一注册点、懒加载、迁移登记与删树枝验收测试
+- `tests/test_migration_backup.py` — 052 迁移备份判定通用化测试
 
 ## 文件布局约束
 

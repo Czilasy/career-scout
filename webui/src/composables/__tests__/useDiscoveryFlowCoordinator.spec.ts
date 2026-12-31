@@ -8,6 +8,7 @@ import { useDiscoverySearch } from "../useDiscoverySearch";
 import { useDiscoveryFlowCoordinator } from "../useDiscoveryFlowCoordinator";
 import { flushPromises } from "@vue/test-utils";
 import type { Platform } from "../../types";
+import { PLATFORMS } from "../../platformRegistry";
 
 function unfinishedAllFlow() {
   return {
@@ -22,7 +23,7 @@ function unfinishedAllFlow() {
   };
 }
 
-function build() {
+function build(selectedPlatforms?: () => Platform[]) {
   const state = useDiscoveryState({ profileId: "profile-guard" }, () => {});
   const flow = useDiscoveryParallelFlow({ profileId: "profile-guard" });
   flow.restore(unfinishedAllFlow());
@@ -54,6 +55,7 @@ function build() {
     emitIslandNotice: vi.fn(),
     notify,
     requestDraftPlatform,
+    selectedPlatforms,
     openOneClick: vi.fn(),
     resetWorkflow: vi.fn(async () => true),
     abandonRound: vi.fn(async () => true),
@@ -108,10 +110,51 @@ describe("useDiscoveryFlowCoordinator 灵动岛轨道事实与新轮清旧成绩
     flow.canStartNewRound = computed(() => true);
     vi.spyOn(flow, "start").mockResolvedValue(unfinishedAllFlow() as never);
 
-    await coordinator.confirmParallelOneClick({ boss: {}, zhilian: {}, zhitong: {} });
+    await coordinator.confirmParallelOneClick({ boss: {}, zhilian: {}, zhitong: {}, qiancheng: {} });
 
     expect(state.pipelineResult.value).toBeNull();
     expect(state.resultLoaded.value).toBe(false);
+    scope.stop();
+  });
+});
+
+describe("useDiscoveryFlowCoordinator 聚合平台子集", () => {
+  it("对话框只按选中的平台准备，未选平台的停用不拦本轮", async () => {
+    const { state, flow, coordinator, scope } = build(() => ["boss", "zhitong"]);
+    const prepare = vi.spyOn(flow, "prepareDialog").mockImplementation(async () => ({}));
+    flow.platformSchemas.qiancheng = { enabled_for_new_tasks: false } as never;
+
+    state.oneClickOpen.value = true;
+    coordinator.openOneClickWithParallel();
+    await flushPromises();
+
+    expect(prepare).toHaveBeenCalled();
+    const context = prepare.mock.calls[0][1] as unknown as Record<string, unknown>;
+    expect(context.platforms).toEqual(["boss", "zhitong"]);
+    expect(Object.keys(context.locations as Record<string, unknown>)).toEqual(["boss", "zhitong"]);
+    expect(coordinator.parallelStartBlockedNotice.value).toBe("");
+    scope.stop();
+  });
+
+  it("选中平台被停用时点名挡住本轮", () => {
+    const { flow, coordinator, scope } = build(() => ["boss", "zhilian"]);
+    flow.platformSchemas.zhilian = { enabled_for_new_tasks: false } as never;
+
+    expect(coordinator.parallelStartBlockedNotice.value).toContain("智联");
+    scope.stop();
+  });
+
+  it("选不足两个平台时直接挡住，不退化成全部平台", () => {
+    const { coordinator, scope } = build(() => ["boss"]);
+
+    expect(coordinator.parallelStartBlockedNotice.value).toContain("至少选择 2 个平台");
+    scope.stop();
+  });
+
+  it("聚合对话框的平台分组覆盖注册表全部平台", () => {
+    const { coordinator, scope } = build();
+
+    expect(Object.keys(coordinator.parallelPlatformGroups.value)).toEqual([...PLATFORMS]);
     scope.stop();
   });
 });
@@ -219,7 +262,7 @@ describe("useDiscoveryFlowCoordinator 未结束切换守卫（SC-009）", () => 
     const startSpy = vi.spyOn(flow, "start");
 
     expect(flow.hasSearchContext.value).toBe(false);
-    await coordinator.confirmParallelOneClick({ boss: {}, zhilian: {}, zhitong: {} });
+    await coordinator.confirmParallelOneClick({ boss: {}, zhilian: {}, zhitong: {}, qiancheng: {} });
 
     // start() 是唯一建 Flow 的入口：它没被调用就意味着没有空 Flow。
     expect(startSpy).not.toHaveBeenCalled();

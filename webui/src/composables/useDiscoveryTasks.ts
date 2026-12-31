@@ -46,6 +46,7 @@ import type { TaskSnapshot } from "./useDiscoveryState";
 import { setThemePlatform } from "./useTheme";
 import { useDiscoverySceneState } from "./useDiscoverySceneState";
 import type { SceneIdentity } from "../types";
+import { PLATFORMS } from "../platformRegistry";
 
 type CleanupActionResponse = {
   error?: string;
@@ -784,13 +785,13 @@ async function enrichPausedSnapshot(
 
 // 待确认项「全部重抓」：缺 JD 的补 CDP 抓取，有 JD 的用画像重跑 AI 精筛。
 // 复用现有轮询机制显示进度（已完成 X / 共 N），结果原地合并进当前结果，保留当前 tab。
-async function recrawlUncertain(platformOverride?: "boss" | "zhilian" | "zhitong") {
+async function recrawlUncertain(platformOverride?: Platform) {
   let filter = platformOverride || resultPlatformFilter.value;
   // “全部”视图不发起混合重抓：仅当多个平台都有待确认岗位时才引导选择；
   // 只有一个平台有待确认岗位时直接用该平台，无需用户再选一次。
   if (filter === "all") {
     const counts = uncertainByPlatform.value;
-    const pending = (["boss", "zhilian", "zhitong"] as const)
+    const pending = PLATFORMS
       .filter((platform) => Number(counts[platform] || 0) > 0);
     if (pending.length > 1) {
       recrawlPlatformGuide.value = { ...counts };
@@ -856,7 +857,7 @@ async function recrawlUncertain(platformOverride?: "boss" | "zhilian" | "zhitong
 }
 
 
-function chooseRecrawlPlatform(platform: "boss" | "zhilian" | "zhitong") {
+function chooseRecrawlPlatform(platform: Platform) {
   recrawlPlatformGuide.value = null;
   resultPlatformFilter.value = platform;
   void deps.roundFlow.startRecrawl(platform);
@@ -1235,7 +1236,7 @@ async function resetWorkflowInternal(
   // 第 2 页输入（关键词/城市/画像/区县）开新一轮不清：用户拍板"回到第 2 页、切平台
   // 再点执行就是复用这些内容"，只有用户手动改才变。
   // T506：第 3 页筛选草稿仍按平台、随新一轮重置。
-  filterValues.value = { boss: {}, zhilian: {}, zhitong: {} };
+  filterValues.value = { boss: {}, zhilian: {}, zhitong: {}, qiancheng: {} };
   resumeAnalysis.value = null;
   resumeAnalysisReset.value?.();
   resumeAnalysisPhase.value = "idle";

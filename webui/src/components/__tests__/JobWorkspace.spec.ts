@@ -45,8 +45,9 @@ describe("JobWorkspace job count", () => {
       "result-platform-filter-boss",
       "result-platform-filter-zhilian",
       "result-platform-filter-zhitong",
+      "result-platform-filter-qiancheng",
     ]);
-    expect(buttons.map((button) => button.text())).toEqual(["全部", "BOSS", "智联", "智通"]);
+    expect(buttons.map((button) => button.text())).toEqual(["全部", "BOSS", "智联", "智通", "前程"]);
     expect(buttons[0].attributes("aria-selected")).toBe("true");
   });
 

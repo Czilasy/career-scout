@@ -17,6 +17,7 @@ import {
   TRACK_PROBLEM_STATUSES,
   STAGE_COMPLETED_STATUSES,
 } from "../discovery";
+import { isKnownPlatform, PLATFORMS } from "../platformRegistry";
 import type {
   AdvancedSettingsState,
   CandidateProfile,
@@ -381,6 +382,7 @@ const filterValues = ref<Record<Platform, Record<string, string[]>>>({
   boss: {},
   zhilian: {},
   zhitong: {},
+  qiancheng: {},
 });
 
 
@@ -461,7 +463,7 @@ const finishedPartial = ref(false);
 // “全部”视图重抓的平台选择引导：展示各平台待确认数量，数量为 0 的平台禁用。
 
 // “全部”视图重抓的平台选择引导：展示各平台待确认数量，数量为 0 的平台禁用。
-const recrawlPlatformGuide = ref<{ boss: number; zhilian: number; zhitong?: number } | null>(null);
+const recrawlPlatformGuide = ref<{ boss: number; zhilian: number; zhitong?: number; qiancheng?: number } | null>(null);
 
 
 const exportBusy = ref(false);
@@ -504,7 +506,7 @@ const pipelineResultRunId = ref("");
 // 结果页平台筛选（全部/BOSS/智联）：纯展示层过滤，不改草稿/任务身份（不变式 1）。
 
 // 结果页平台筛选（全部/BOSS/智联）：纯展示层过滤，不改草稿/任务身份（不变式 1）。
-const resultPlatformFilter = ref<"all" | "boss" | "zhilian" | "zhitong">("all");
+const resultPlatformFilter = ref<"all" | Platform>("all");
 // specs/004：结果加载代次。pipelineResult 被新 run 结果替换时递增，
 // JobWorkspace 据此重置列表筛选/排序（切分类/切平台不重置，contracts §6 D3）。
 
@@ -538,7 +540,7 @@ watch(resultEpoch, () => {
   recrawlCapsuleDismissed.value = false;
 });
 // 最新轮的结果来源 run；保留平台键以兼容岗位动作和导出调用方。
-const resultRunIds = ref<{ boss: string; zhilian: string; zhitong: string }>({ boss: "", zhilian: "", zhitong: "" });
+const resultRunIds = ref<{ boss: string; zhilian: string; zhitong: string; qiancheng: string }>({ boss: "", zhilian: "", zhitong: "", qiancheng: "" });
 // 历史轮次：抽屉状态由独立 composable 持有，历史模式状态留在本视图。
 
 // 历史轮次：抽屉状态由独立 composable 持有，历史模式状态留在本视图。
@@ -639,6 +641,7 @@ const scopePreviewByPlatform = ref<Record<Platform, FrozenSearchScope | null>>({
   boss: null,
   zhilian: null,
   zhitong: null,
+  qiancheng: null,
 });
 
 const scopePreview = computed<FrozenSearchScope | null>({
@@ -1238,17 +1241,15 @@ const groups = computed(() => partitionPipelineResult(filteredPipelineResult.val
 // “全部”视图重抓引导按岗位自身平台统计待确认数量，不按当前草稿/结果 run 猜。
 const uncertainByPlatform = computed(() => {
   const jobs = groups.value.uncertain.filter((job) => isRecrawlableJob(job));
-  return {
-    boss: jobs.filter((job) => job.platform === "boss").length,
-    zhilian: jobs.filter((job) => job.platform === "zhilian").length,
-    zhitong: jobs.filter((job) => job.platform === "zhitong").length,
-  };
+  return Object.fromEntries(
+    PLATFORMS.map((platform) => [platform, jobs.filter((job) => job.platform === platform).length]),
+  ) as Record<Platform, number>;
 });
 
 // B096 V3 SC-007：可重抓判定唯一实现（按钮、计数、弹窗与发起共用）。
 function isRecrawlableJob(job: JobItem): boolean {
   const platform = job.platform;
-  if (platform !== "boss" && platform !== "zhilian" && platform !== "zhitong") return false;
+  if (!isKnownPlatform(platform)) return false;
   const owner = String(job._result_run_id || "");
   if (!owner || owner !== String(resultRunIds.value[platform] || "")) return false;
   if (normalizeResultVerdict(job.verdict) !== "uncertain") return false;
@@ -1361,7 +1362,7 @@ function resetForProfileSwitch(this: NavigationOwner | undefined): void {
   // 不回写（否则会把新画像的草稿清掉）。
   clearSearchDraftRefs();
   fieldLabels.value = {};
-  filterValues.value = { boss: {}, zhilian: {}, zhitong: {} };
+  filterValues.value = { boss: {}, zhilian: {}, zhitong: {}, qiancheng: {} };
   profileSummary.value = "";
   profileFacts.value = {};
   resumeAnalysis.value = null;
@@ -1399,7 +1400,7 @@ function resetForProfileSwitch(this: NavigationOwner | undefined): void {
   interruptedRunId.value = "";
   restoredTaskHint.value = "";
   recrawlPlatformGuide.value = null;
-  scopePreviewByPlatform.value = { boss: null, zhilian: null, zhitong: null };
+  scopePreviewByPlatform.value = { boss: null, zhilian: null, zhitong: null, qiancheng: null };
   scopePreviewBusy.value = false;
   scopePreviewReqId.value += 1;
   autoScreenArmed.value = false;
@@ -2174,7 +2175,7 @@ export interface AiScreenLaunch {
 export interface MergedLatestResult {
   merged: PipelineResult;
   newer: {
-    platform: "boss" | "zhilian" | "zhitong";
+    platform: Platform;
     data: {
       source_run_id?: string;
       status?: string;

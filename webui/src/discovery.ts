@@ -11,6 +11,7 @@ import type {
   NoticeTarget,
 } from "./types";
 import { buildLocationPayload } from "./location";
+import { PLATFORMS, platformLabel } from "./platformRegistry";
 
 export interface PipelineResult {
   ok?: boolean;
@@ -34,13 +35,13 @@ export interface PipelineGroups {
   dropped: JobItem[];
 }
 
-export type ResultPlatformFilter = "all" | "boss" | "zhilian" | "zhitong";
+export type ResultPlatformFilter = "all" | Platform;
 
 // 037 复审：新增 "jd"（JD 详情抓取）。旧枚举只有 scraping/screening，
 // 后端 stage=fetch_jd（抓 JD）与 screen_b（AI 精筛）都落进 screening，
 // 灵动岛无法区分（用户实测：抓 JD 时显示"AI精筛"）。
 export type RoundStatusPhase = "scraping" | "jd" | "screening" | "judged" | "scraped";
-export type RoundStatusScope = "all" | "boss" | "zhilian" | "zhitong" | "history";
+export type RoundStatusScope = "all" | Platform | "history";
 export interface RoundStatusPayload {
   platform: Platform;
   phase: RoundStatusPhase;
@@ -49,22 +50,10 @@ export interface RoundStatusPayload {
 }
 
 /**
- * 平台显示名唯一权威（全项目只有这一处登记平台名）。
- * 新增平台只在这里加一行；未登记的身份给中性中文，
- * 绝不默认成某个平台，也不把内部码原样吐到界面上。
+ * 平台显示名唯一权威在 `platformRegistry.ts`（全项目只有这一处登记平台名）。
+ * 未登记身份给中性中文，绝不默认成某个平台，也不把内部码原样吐到界面上。
  */
-const PLATFORM_LABELS: Record<string, string> = {
-  boss: "BOSS",
-  zhilian: "智联",
-  zhitong: "智通",
-};
-const UNKNOWN_PLATFORM_LABEL = "其它平台";
-
-export function platformLabel(platform?: string | null): string {
-  const key = String(platform ?? "").trim().toLowerCase();
-  if (!key) return "";
-  return PLATFORM_LABELS[key] || UNKNOWN_PLATFORM_LABEL;
-}
+export { PLATFORMS, platformLabel };
 
 export function roundScopeLabel(scope: RoundStatusScope, platform: Platform): string {
   if (scope === "all") return "全部";

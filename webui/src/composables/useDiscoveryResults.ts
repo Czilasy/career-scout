@@ -60,7 +60,7 @@ import { setThemePlatform } from "../composables/useTheme";
 import type { MergedLatestResult, FlowTaskLine, FetchLatestOutcome } from "./useDiscoveryState";
 import { hasLiveTaskState as hasLiveTaskStateInTrunk, unfinishedRoundStep, type StepId } from "./useDiscoveryState";
 import { useDiscoverySceneState } from "./useDiscoverySceneState";
-import { annotateResultRunSource, resetResultRunIds, setResultRunId } from "./discoveryResultSource";
+import { annotateResultRunSource, emptyResultRunSlots, resetResultRunIds, setResultRunId } from "./discoveryResultSource";
 import { latestRoundMode, type LatestRoundDescriptor } from "./useLatestRound";
 import type { SceneIdentity } from "../types";
 
@@ -593,7 +593,7 @@ async function fetchCurrentFlowResult(
   // 先算后验再提交：本轮的结果来源先在本地聚合，等调用方确认这条响应仍然新鲜
   // 才落进 state。迟到的 Flow 响应可以把结果整条丢掉，却不能顺手把上一流程的
   // run 写成「当前来源」——「重抓待确认」就按它定位 source_run_id。
-  const nextResultRunIds = { boss: "", zhilian: "", zhitong: "" };
+  const nextResultRunIds = emptyResultRunSlots();
   const parts = tracks.filter((track) => (PLATFORMS as readonly string[]).includes(String(track.platform))).map((track, index) => {
     const platform = track.platform as Platform;
     const jobs = Array.isArray(track.jobs) ? track.jobs as JobItem[] : [];
@@ -680,7 +680,7 @@ async function fetchCurrentFlowResult(
   // 提交点：只有仍然新鲜的响应才允许改写结果来源；过期响应整条留给调用方丢弃。
   if (!isStillCurrent()) return { kind: "stale" };
   resetResultRunIds(resultRunIds.value);
-  for (const platform of ["boss", "zhilian", "zhitong"] as const) {
+  for (const platform of PLATFORMS) {
     if (nextResultRunIds[platform]) setResultRunId(resultRunIds.value, platform, nextResultRunIds[platform]);
   }
   const topResultStatus = String(payload.result_status || "").trim();
@@ -978,7 +978,7 @@ async function returnToLatest(): Promise<StepId | null> {
     if (outcome.kind === "ok" && (resumePhase === "idle" || resumePhase === "succeeded")) {
       await applyFetchedLatestResult(outcome.value);
       // 上面先拉后清清空了槽位，这里用拉取时的新鲜归属显式恢复两平台来源。
-      for (const p of ["boss", "zhilian", "zhitong"] as const) {
+      for (const p of PLATFORMS) {
         const runId = okRunIds?.[p] || descriptor?.result_run_ids?.[p] || "";
         if (runId) setResultRunId(resultRunIds.value, p, runId);
       }
@@ -1030,7 +1030,7 @@ function activeStepForDescriptor(descriptor?: LatestRoundDescriptor): StepId | "
 // 复用现有"开始 AI 筛选"全流程；后端把结果升级回同一轮次。
 
 
-function onResultPlatformFilterChange(value: "all" | "boss" | "zhilian" | "zhitong") {
+function onResultPlatformFilterChange(value: "all" | Platform) {
   if (historyMode.value && !state.isAggregateHistory.value) return;
   resultPlatformFilter.value = value;
 }

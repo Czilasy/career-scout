@@ -430,7 +430,9 @@ def _suggest_cities(input_city: str, registry: dict[str, Any]) -> list[str]:
 # ---------------------------------------------------------------------------
 # 平台键校验 (T008)
 # ---------------------------------------------------------------------------
-_KNOWN_PLATFORM_KEYS: tuple[str, ...] = ("boss", "zhilian", "zhitong")
+from webui.platform_specs import platform_keys
+
+_KNOWN_PLATFORM_KEYS: tuple[str, ...] = platform_keys()
 
 
 def _validate_platform(platform: str) -> str:

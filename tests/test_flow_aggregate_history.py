@@ -20,7 +20,7 @@ class FlowAggregateHistoryResultsTests(unittest.TestCase):
         self.db_path = pathlib.Path(self.temp.name) / "state" / "webui.db"
         self.store = TaskStore(str(self.db_path))
         self.profile_id = self.store.create_profile("聚合历史测试画像")["id"]
-        self.enabled = {"boss": True, "zhilian": True, "zhitong": True}
+        self.enabled = {"boss": True, "zhilian": True, "zhitong": True, "qiancheng": True}
         self.service = FlowService(
             self.store, platform_enabled=lambda platform: self.enabled[platform],
         )
@@ -40,8 +40,8 @@ class FlowAggregateHistoryResultsTests(unittest.TestCase):
             "profile_id": self.profile_id,
             "selection": "all",
             "start_key": "agg-history-start-1",
-            "confirmed": {"boss": True, "zhilian": True, "zhitong": True},
-            "confirmed_filters": {"boss": {}, "zhilian": {}, "zhitong": {}},
+            "confirmed": {"boss": True, "zhilian": True, "zhitong": True, "qiancheng": True},
+            "confirmed_filters": {"boss": {}, "zhilian": {}, "zhitong": {}, "qiancheng": {}},
         })
         self.assertEqual(created.status_code, 201, created.get_json())
         flow = created.get_json()["flow"]

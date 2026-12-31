@@ -20,6 +20,7 @@ from webui.store_migrations_v6 import StoreMigrationsV6Mixin
 from webui.store_migrations_v7 import StoreMigrationsV7Mixin
 from webui.store_migrations_v8 import StoreMigrationsV8Mixin
 from webui.store_migrations_v9 import StoreMigrationsV9Mixin
+from webui.store_migrations_v10 import StoreMigrationsV10Mixin
 from webui.store_migrations_v3 import StoreMigrationsV3Mixin
 from webui.store_migrations_v2 import StoreMigrationsV2Mixin
 from webui.store_migrations_v1 import StoreMigrationsV1Mixin
@@ -34,6 +35,7 @@ class MigrationBackupError(RuntimeError):
 
 
 class StoreMigrationsMixin(
+    StoreMigrationsV10Mixin,
     StoreMigrationsV9Mixin,
     StoreMigrationsV8Mixin,
     StoreMigrationsV7Mixin,

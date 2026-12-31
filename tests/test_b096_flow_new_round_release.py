@@ -105,7 +105,7 @@ class InterruptedFlowNewRoundReleaseTests(unittest.TestCase):
             profile_id=self.profile_id,
             selection="all",
             start_key="release-dead-ended",
-            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}},
+            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}, "qiancheng": {}},
         )
         tracks = {track["platform"]: track for track in flow["tracks"]}
 
@@ -162,6 +162,10 @@ class InterruptedFlowNewRoundReleaseTests(unittest.TestCase):
         )
         self.store.update_flow_track(
             flow["id"], "zhitong", profile_id=self.profile_id,
+            status="cancelled", stage="scrape", error_code="user_cancelled",
+        )
+        self.store.update_flow_track(
+            flow["id"], "qiancheng", profile_id=self.profile_id,
             status="cancelled", stage="scrape", error_code="user_cancelled",
         )
 

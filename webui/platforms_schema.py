@@ -6,6 +6,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from webui.platform_specs import platform_keys
+
 
 
 
@@ -13,8 +15,9 @@ from typing import Any
 # 常量
 # ---------------------------------------------------------------------------
 
-#: 当前已知（规格允许）的平台键。注册表可能只包含其中已启用项。
-KNOWN_PLATFORM_KEYS: tuple[str, ...] = ("boss", "zhilian", "zhitong")
+#: 当前已知（规格允许）的平台键。派生自唯一注册点 ``platform_specs``。
+#: 注册表可能只包含其中已启用项。
+KNOWN_PLATFORM_KEYS: tuple[str, ...] = platform_keys()
 
 
 

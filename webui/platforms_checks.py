@@ -141,18 +141,11 @@ def check_login_space_conflict(
     from scripts.boss.browser_registry import selection_data_dir_key
 
     data_dir_key = selection_data_dir_key()
-    if platform == "boss":
-        expected = effective_data_dir(str(boss_profile_dir), data_dir_key)
-    elif platform == "zhilian":
-        expected = effective_data_dir(
-            derive_zhilian_profile_dir(boss_profile_dir), data_dir_key
-        )
-    else:  # zhitong
-        from webui.platforms_zhitong import derive_zhitong_profile_dir
+    from webui.platform_specs import derive_profile_dir
 
-        expected = effective_data_dir(
-            derive_zhitong_profile_dir(boss_profile_dir), data_dir_key
-        )
+    expected = effective_data_dir(
+        derive_profile_dir(platform, boss_profile_dir), data_dir_key
+    )
 
     if not port_profile_paths:
         return True, ""
@@ -209,25 +202,20 @@ def check_browser_account_delete(
     from scripts.boss.browser_registry import selection_data_dir_key
 
     data_dir_key = selection_data_dir_key()
+    from webui.platform_specs import PLATFORM_SPECS, derive_profile_dir
+
+    port_profiles = {
+        "boss": port_profiles_boss,
+        "zhilian": port_profiles_zhilian,
+        "zhitong": port_profiles_zhitong or [],
+    }
     if boss_profile_dir:
-        boss_dir = effective_data_dir(str(boss_profile_dir), data_dir_key)
-        if boss_dir in port_profiles_boss:
-            return False, "browser_in_use: boss profile"
-
-        zhilian_dir = effective_data_dir(
-            derive_zhilian_profile_dir(boss_profile_dir), data_dir_key
-        )
-        if zhilian_dir in port_profiles_zhilian:
-            return False, "browser_in_use: zhilian profile"
-
-        if port_profiles_zhitong:
-            from webui.platforms_zhitong import derive_zhitong_profile_dir
-
-            zhitong_dir = effective_data_dir(
-                derive_zhitong_profile_dir(boss_profile_dir), data_dir_key
+        for spec in PLATFORM_SPECS:
+            platform_dir = effective_data_dir(
+                derive_profile_dir(spec.key, boss_profile_dir), data_dir_key
             )
-            if zhitong_dir in port_profiles_zhitong:
-                return False, "browser_in_use: zhitong profile"
+            if platform_dir in (port_profiles.get(spec.key) or []):
+                return False, f"browser_in_use: {spec.key} profile"
 
     return True, ""
 

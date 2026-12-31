@@ -194,6 +194,27 @@
 }
 
 /* ===========================================================================
+ * 前程无忧浅色（2026-12-31 取样官网图标底色 rgb(254,105,3) → #fe6903）
+ * ========================================================================= */
+:root[data-theme="light"][data-platform="qiancheng"] {
+  --brand: #fe6903;
+  --brand-strong: #d95800;
+  --brand-ink: #7a2f00;
+  --brand-wash: #fff1e6;
+
+  --logo-north: #fe6903;
+
+  --brand-edge: #ffd0ad;
+  --canvas-tint: #f1ece8;
+  --dot-rgba: rgba(40, 30, 22, 0.045);
+
+  --ai-wash: #fff1e6;
+  --ai-wash-deep: #d95800;
+
+  color-scheme: light;
+}
+
+/* ===========================================================================
  * 暗色共用中性基座：平台只负责品牌强调色，不再给整页套绿/蓝底。
  * =========================================================================== */
 :root[data-theme="dark"] {
@@ -385,6 +406,43 @@
 
   --ai-wash: rgba(77, 134, 255, 0.14);
   --ai-wash-deep: #cfe0ff;
+
+  color-scheme: dark;
+}
+
+/* ===========================================================================
+ * 前程无忧暗色（品牌橙提亮，避免整页偏暖）
+ * ========================================================================= */
+:root[data-theme="dark"][data-platform="qiancheng"] {
+  --brand: #ff8a3c;
+  --brand-strong: #f97a28;
+  --brand-ink: #ffe2cc;
+  --brand-wash: rgba(255, 138, 60, 0.14);
+
+  --canvas: #171515;
+  --panel: #211d1b;
+  --panel-2: #2b2623;
+  --panel-3: #1c1816;
+  --hover-row: #332c28;
+  --ink-1: #f6f1ec;
+  --ink-2: #c4b6aa;
+  --ink-3: #9a8b7f;
+  --hair: #463c35;
+  --hair-2: #352d28;
+
+  --brand-edge: rgba(255, 138, 60, 0.35);
+
+  --canvas-tint: #1f1b19;
+  --dot-rgba: rgba(255, 255, 255, 0.045);
+
+  --on-bright-bg: #3a1400;
+
+  --logo-a: #f7e9dd;
+  --logo-b: #8c6f5c;
+  --logo-north: #ff8a3c;
+
+  --ai-wash: rgba(255, 138, 60, 0.14);
+  --ai-wash-deep: #ffe2cc;
 
   color-scheme: dark;
 }

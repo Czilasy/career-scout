@@ -25,7 +25,8 @@ class ZhitongAiAdapterTest(unittest.TestCase):
     def test_platform_normalization_keeps_zhitong(self) -> None:
         self.assertEqual(ai_filters._resolve_platform("zhitong"), "zhitong")
         self.assertEqual(ai_filters._resolve_platform("boss"), "boss")
-        self.assertEqual(ai_filters._resolve_platform("unknown"), "boss")
+        with self.assertRaises(ValueError):
+            ai_filters._resolve_platform("unknown")
 
     def test_no_stage_or_company_nature_codes(self) -> None:
         adapter = ZhitongAiAdapter()

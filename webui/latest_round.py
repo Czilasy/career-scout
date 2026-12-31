@@ -9,10 +9,17 @@ from __future__ import annotations
 
 from typing import Any
 
+from webui.platform_specs import platform_keys
+
 
 def _normalize_platform(value: Any) -> str:
-    platform = str(value or "boss").strip().lower()
-    return platform if platform in {"boss", "zhilian", "zhitong"} else "boss"
+    """平台键归一：空值回退 BOSS（旧数据），未知平台显式报错不回退。"""
+    text = str(value or "").strip().lower()
+    if not text:
+        return "boss"
+    if text not in set(platform_keys()):
+        raise ValueError(f"未知平台键: {text}")
+    return text
 
 
 def _track_summary(track: dict[str, Any]) -> dict[str, Any]:
@@ -84,7 +91,7 @@ def _empty_descriptor() -> dict[str, Any]:
 def _descriptor(store, flow: dict[str, Any], state: str) -> dict[str, Any]:
     tracks, run_ids = _collect_tracks(flow)
     selection = flow.get("selection")
-    if selection not in {"all", "boss", "zhilian", "zhitong"}:
+    if selection not in {"all", *platform_keys()}:
         selection = None
     return {
         "state": state,

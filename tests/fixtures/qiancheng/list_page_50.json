@@ -1,0 +1,640 @@
+{
+  "status": "1",
+  "message": "",
+  "resultbody": {
+    "job": {
+      "totalCount": 997,
+      "items": [
+        {
+          "jobId": "153287100",
+          "jobName": "Python开发工程师100",
+          "fullCompanyName": "示例科技有限公司100",
+          "provideSalaryString": "1.5-2万",
+          "jobSalaryMin": 15000,
+          "jobSalaryMax": 20000,
+          "jobAreaString": "上海·浦东新区",
+          "jobAreaLevelDetail": {
+            "provinceCode": "020000",
+            "provinceString": "上海",
+            "cityCode": "020000",
+            "cityString": "上海",
+            "districtString": "浦东新区",
+            "landMarkString": ""
+          },
+          "workYearString": "3-5年",
+          "degreeString": "本科",
+          "issueDateString": "2026-12-30",
+          "companySizeString": "500-1000人",
+          "companyTypeString": "民营",
+          "industryType1Str": "互联网/IT/电子/通信",
+          "hrName": "张女士",
+          "hrPosition": "招聘经理",
+          "jobHref": "https://jobs.51job.com/shanghai/153287100.html?from=search",
+          "jobDescribe": "岗位职责：负责服务端开发。任职要求：熟悉 Python。",
+          "jobTagsList": [
+            "双休"
+          ],
+          "jobWelfareCodeDataList": [
+            "五险一金",
+            "年终奖金"
+          ],
+          "isPromotion": 0,
+          "isExpire": 0,
+          "isReprintJob": 1
+        },
+        {
+          "jobId": "153287101",
+          "jobName": "Python开发工程师101",
+          "fullCompanyName": "示例科技有限公司101",
+          "provideSalaryString": "1.5-2万",
+          "jobSalaryMin": 15000,
+          "jobSalaryMax": 20000,
+          "jobAreaString": "上海·浦东新区",
+          "jobAreaLevelDetail": {
+            "provinceCode": "020000",
+            "provinceString": "上海",
+            "cityCode": "020000",
+            "cityString": "上海",
+            "districtString": "浦东新区",
+            "landMarkString": ""
+          },
+          "workYearString": "3-5年",
+          "degreeString": "本科",
+          "issueDateString": "2026-12-30",
+          "companySizeString": "500-1000人",
+          "companyTypeString": "民营",
+          "industryType1Str": "互联网/IT/电子/通信",
+          "hrName": "张女士",
+          "hrPosition": "招聘经理",
+          "jobHref": "https://jobs.51job.com/shanghai/153287101.html?from=search",
+          "jobDescribe": "岗位职责：负责服务端开发。任职要求：熟悉 Python。",
+          "jobTagsList": [
+            "双休"
+          ],
+          "jobWelfareCodeDataList": [
+            "五险一金",
+            "年终奖金"
+          ],
+          "isPromotion": 0,
+          "isExpire": 0,
+          "isReprintJob": 1
+        },
+        {
+          "jobId": "153287102",
+          "jobName": "Python开发工程师102",
+          "fullCompanyName": "示例科技有限公司102",
+          "provideSalaryString": "1.5-2万",
+          "jobSalaryMin": 15000,
+          "jobSalaryMax": 20000,
+          "jobAreaString": "上海·浦东新区",
+          "jobAreaLevelDetail": {
+            "provinceCode": "020000",
+            "provinceString": "上海",
+            "cityCode": "020000",
+            "cityString": "上海",
+            "districtString": "浦东新区",
+            "landMarkString": ""
+          },
+          "workYearString": "3-5年",
+          "degreeString": "本科",
+          "issueDateString": "2026-12-30",
+          "companySizeString": "500-1000人",
+          "companyTypeString": "民营",
+          "industryType1Str": "互联网/IT/电子/通信",
+          "hrName": "张女士",
+          "hrPosition": "招聘经理",
+          "jobHref": "https://jobs.51job.com/shanghai/153287102.html?from=search",
+          "jobDescribe": "岗位职责：负责服务端开发。任职要求：熟悉 Python。",
+          "jobTagsList": [
+            "双休"
+          ],
+          "jobWelfareCodeDataList": [
+            "五险一金",
+            "年终奖金"
+          ],
+          "isPromotion": 0,
+          "isExpire": 0,
+          "isReprintJob": 1
+        },
+        {
+          "jobId": "153287103",
+          "jobName": "Python开发工程师103",
+          "fullCompanyName": "示例科技有限公司103",
+          "provideSalaryString": "1.5-2万",
+          "jobSalaryMin": 15000,
+          "jobSalaryMax": 20000,
+          "jobAreaString": "上海·浦东新区",
+          "jobAreaLevelDetail": {
+            "provinceCode": "020000",
+            "provinceString": "上海",
+            "cityCode": "020000",
+            "cityString": "上海",
+            "districtString": "浦东新区",
+            "landMarkString": ""
+          },
+          "workYearString": "3-5年",
+          "degreeString": "本科",
+          "issueDateString": "2026-12-30",
+          "companySizeString": "500-1000人",
+          "companyTypeString": "民营",
+          "industryType1Str": "互联网/IT/电子/通信",
+          "hrName": "张女士",
+          "hrPosition": "招聘经理",
+          "jobHref": "https://jobs.51job.com/shanghai/153287103.html?from=search",
+          "jobDescribe": "岗位职责：负责服务端开发。任职要求：熟悉 Python。",
+          "jobTagsList": [
+            "双休"
+          ],
+          "jobWelfareCodeDataList": [
+            "五险一金",
+            "年终奖金"
+          ],
+          "isPromotion": 0,
+          "isExpire": 0,
+          "isReprintJob": 1
+        },
+        {
+          "jobId": "153287104",
+          "jobName": "Python开发工程师104",
+          "fullCompanyName": "示例科技有限公司104",
+          "provideSalaryString": "1.5-2万",
+          "jobSalaryMin": 15000,
+          "jobSalaryMax": 20000,
+          "jobAreaString": "上海·浦东新区",
+          "jobAreaLevelDetail": {
+            "provinceCode": "020000",
+            "provinceString": "上海",
+            "cityCode": "020000",
+            "cityString": "上海",
+            "districtString": "浦东新区",
+            "landMarkString": ""
+          },
+          "workYearString": "3-5年",
+          "degreeString": "本科",
+          "issueDateString": "2026-12-30",
+          "companySizeString": "500-1000人",
+          "companyTypeString": "民营",
+          "industryType1Str": "互联网/IT/电子/通信",
+          "hrName": "张女士",
+          "hrPosition": "招聘经理",
+          "jobHref": "https://jobs.51job.com/shanghai/153287104.html?from=search",
+          "jobDescribe": "岗位职责：负责服务端开发。任职要求：熟悉 Python。",
+          "jobTagsList": [
+            "双休"
+          ],
+          "jobWelfareCodeDataList": [
+            "五险一金",
+            "年终奖金"
+          ],
+          "isPromotion": 0,
+          "isExpire": 0,
+          "isReprintJob": 1
+        },
+        {
+          "jobId": "153287105",
+          "jobName": "Python开发工程师105",
+          "fullCompanyName": "示例科技有限公司105",
+          "provideSalaryString": "1.5-2万",
+          "jobSalaryMin": 15000,
+          "jobSalaryMax": 20000,
+          "jobAreaString": "上海·浦东新区",
+          "jobAreaLevelDetail": {
+            "provinceCode": "020000",
+            "provinceString": "上海",
+            "cityCode": "020000",
+            "cityString": "上海",
+            "districtString": "浦东新区",
+            "landMarkString": ""
+          },
+          "workYearString": "3-5年",
+          "degreeString": "本科",
+          "issueDateString": "2026-12-30",
+          "companySizeString": "500-1000人",
+          "companyTypeString": "民营",
+          "industryType1Str": "互联网/IT/电子/通信",
+          "hrName": "张女士",
+          "hrPosition": "招聘经理",
+          "jobHref": "https://jobs.51job.com/shanghai/153287105.html?from=search",
+          "jobDescribe": "岗位职责：负责服务端开发。任职要求：熟悉 Python。",
+          "jobTagsList": [
+            "双休"
+          ],
+          "jobWelfareCodeDataList": [
+            "五险一金",
+            "年终奖金"
+          ],
+          "isPromotion": 0,
+          "isExpire": 0,
+          "isReprintJob": 1
+        },
+        {
+          "jobId": "153287106",
+          "jobName": "Python开发工程师106",
+          "fullCompanyName": "示例科技有限公司106",
+          "provideSalaryString": "1.5-2万",
+          "jobSalaryMin": 15000,
+          "jobSalaryMax": 20000,
+          "jobAreaString": "上海·浦东新区",
+          "jobAreaLevelDetail": {
+            "provinceCode": "020000",
+            "provinceString": "上海",
+            "cityCode": "020000",
+            "cityString": "上海",
+            "districtString": "浦东新区",
+            "landMarkString": ""
+          },
+          "workYearString": "3-5年",
+          "degreeString": "本科",
+          "issueDateString": "2026-12-30",
+          "companySizeString": "500-1000人",
+          "companyTypeString": "民营",
+          "industryType1Str": "互联网/IT/电子/通信",
+          "hrName": "张女士",
+          "hrPosition": "招聘经理",
+          "jobHref": "https://jobs.51job.com/shanghai/153287106.html?from=search",
+          "jobDescribe": "岗位职责：负责服务端开发。任职要求：熟悉 Python。",
+          "jobTagsList": [
+            "双休"
+          ],
+          "jobWelfareCodeDataList": [
+            "五险一金",
+            "年终奖金"
+          ],
+          "isPromotion": 0,
+          "isExpire": 0,
+          "isReprintJob": 1
+        },
+        {
+          "jobId": "153287107",
+          "jobName": "Python开发工程师107",
+          "fullCompanyName": "示例科技有限公司107",
+          "provideSalaryString": "1.5-2万",
+          "jobSalaryMin": 15000,
+          "jobSalaryMax": 20000,
+          "jobAreaString": "上海·浦东新区",
+          "jobAreaLevelDetail": {
+            "provinceCode": "020000",
+            "provinceString": "上海",
+            "cityCode": "020000",
+            "cityString": "上海",
+            "districtString": "浦东新区",
+            "landMarkString": ""
+          },
+          "workYearString": "3-5年",
+          "degreeString": "本科",
+          "issueDateString": "2026-12-30",
+          "companySizeString": "500-1000人",
+          "companyTypeString": "民营",
+          "industryType1Str": "互联网/IT/电子/通信",
+          "hrName": "张女士",
+          "hrPosition": "招聘经理",
+          "jobHref": "https://jobs.51job.com/shanghai/153287107.html?from=search",
+          "jobDescribe": "岗位职责：负责服务端开发。任职要求：熟悉 Python。",
+          "jobTagsList": [
+            "双休"
+          ],
+          "jobWelfareCodeDataList": [
+            "五险一金",
+            "年终奖金"
+          ],
+          "isPromotion": 0,
+          "isExpire": 0,
+          "isReprintJob": 1
+        },
+        {
+          "jobId": "153287108",
+          "jobName": "Python开发工程师108",
+          "fullCompanyName": "示例科技有限公司108",
+          "provideSalaryString": "1.5-2万",
+          "jobSalaryMin": 15000,
+          "jobSalaryMax": 20000,
+          "jobAreaString": "上海·浦东新区",
+          "jobAreaLevelDetail": {
+            "provinceCode": "020000",
+            "provinceString": "上海",
+            "cityCode": "020000",
+            "cityString": "上海",
+            "districtString": "浦东新区",
+            "landMarkString": ""
+          },
+          "workYearString": "3-5年",
+          "degreeString": "本科",
+          "issueDateString": "2026-12-30",
+          "companySizeString": "500-1000人",
+          "companyTypeString": "民营",
+          "industryType1Str": "互联网/IT/电子/通信",
+          "hrName": "张女士",
+          "hrPosition": "招聘经理",
+          "jobHref": "https://jobs.51job.com/shanghai/153287108.html?from=search",
+          "jobDescribe": "岗位职责：负责服务端开发。任职要求：熟悉 Python。",
+          "jobTagsList": [
+            "双休"
+          ],
+          "jobWelfareCodeDataList": [
+            "五险一金",
+            "年终奖金"
+          ],
+          "isPromotion": 0,
+          "isExpire": 0,
+          "isReprintJob": 1
+        },
+        {
+          "jobId": "153287109",
+          "jobName": "Python开发工程师109",
+          "fullCompanyName": "示例科技有限公司109",
+          "provideSalaryString": "1.5-2万",
+          "jobSalaryMin": 15000,
+          "jobSalaryMax": 20000,
+          "jobAreaString": "上海·浦东新区",
+          "jobAreaLevelDetail": {
+            "provinceCode": "020000",
+            "provinceString": "上海",
+            "cityCode": "020000",
+            "cityString": "上海",
+            "districtString": "浦东新区",
+            "landMarkString": ""
+          },
+          "workYearString": "3-5年",
+          "degreeString": "本科",
+          "issueDateString": "2026-12-30",
+          "companySizeString": "500-1000人",
+          "companyTypeString": "民营",
+          "industryType1Str": "互联网/IT/电子/通信",
+          "hrName": "张女士",
+          "hrPosition": "招聘经理",
+          "jobHref": "https://jobs.51job.com/shanghai/153287109.html?from=search",
+          "jobDescribe": "岗位职责：负责服务端开发。任职要求：熟悉 Python。",
+          "jobTagsList": [
+            "双休"
+          ],
+          "jobWelfareCodeDataList": [
+            "五险一金",
+            "年终奖金"
+          ],
+          "isPromotion": 0,
+          "isExpire": 0,
+          "isReprintJob": 1
+        },
+        {
+          "jobId": "153287110",
+          "jobName": "Python开发工程师110",
+          "fullCompanyName": "示例科技有限公司110",
+          "provideSalaryString": "1.5-2万",
+          "jobSalaryMin": 15000,
+          "jobSalaryMax": 20000,
+          "jobAreaString": "上海·浦东新区",
+          "jobAreaLevelDetail": {
+            "provinceCode": "020000",
+            "provinceString": "上海",
+            "cityCode": "020000",
+            "cityString": "上海",
+            "districtString": "浦东新区",
+            "landMarkString": ""
+          },
+          "workYearString": "3-5年",
+          "degreeString": "本科",
+          "issueDateString": "2026-12-30",
+          "companySizeString": "500-1000人",
+          "companyTypeString": "民营",
+          "industryType1Str": "互联网/IT/电子/通信",
+          "hrName": "张女士",
+          "hrPosition": "招聘经理",
+          "jobHref": "https://jobs.51job.com/shanghai/153287110.html?from=search",
+          "jobDescribe": "岗位职责：负责服务端开发。任职要求：熟悉 Python。",
+          "jobTagsList": [
+            "双休"
+          ],
+          "jobWelfareCodeDataList": [
+            "五险一金",
+            "年终奖金"
+          ],
+          "isPromotion": 0,
+          "isExpire": 0,
+          "isReprintJob": 1
+        },
+        {
+          "jobId": "153287111",
+          "jobName": "Python开发工程师111",
+          "fullCompanyName": "示例科技有限公司111",
+          "provideSalaryString": "1.5-2万",
+          "jobSalaryMin": 15000,
+          "jobSalaryMax": 20000,
+          "jobAreaString": "上海·浦东新区",
+          "jobAreaLevelDetail": {
+            "provinceCode": "020000",
+            "provinceString": "上海",
+            "cityCode": "020000",
+            "cityString": "上海",
+            "districtString": "浦东新区",
+            "landMarkString": ""
+          },
+          "workYearString": "3-5年",
+          "degreeString": "本科",
+          "issueDateString": "2026-12-30",
+          "companySizeString": "500-1000人",
+          "companyTypeString": "民营",
+          "industryType1Str": "互联网/IT/电子/通信",
+          "hrName": "张女士",
+          "hrPosition": "招聘经理",
+          "jobHref": "https://jobs.51job.com/shanghai/153287111.html?from=search",
+          "jobDescribe": "岗位职责：负责服务端开发。任职要求：熟悉 Python。",
+          "jobTagsList": [
+            "双休"
+          ],
+          "jobWelfareCodeDataList": [
+            "五险一金",
+            "年终奖金"
+          ],
+          "isPromotion": 0,
+          "isExpire": 0,
+          "isReprintJob": 1
+        },
+        {
+          "jobId": "153287112",
+          "jobName": "Python开发工程师112",
+          "fullCompanyName": "示例科技有限公司112",
+          "provideSalaryString": "1.5-2万",
+          "jobSalaryMin": 15000,
+          "jobSalaryMax": 20000,
+          "jobAreaString": "上海·浦东新区",
+          "jobAreaLevelDetail": {
+            "provinceCode": "020000",
+            "provinceString": "上海",
+            "cityCode": "020000",
+            "cityString": "上海",
+            "districtString": "浦东新区",
+            "landMarkString": ""
+          },
+          "workYearString": "3-5年",
+          "degreeString": "本科",
+          "issueDateString": "2026-12-30",
+          "companySizeString": "500-1000人",
+          "companyTypeString": "民营",
+          "industryType1Str": "互联网/IT/电子/通信",
+          "hrName": "张女士",
+          "hrPosition": "招聘经理",
+          "jobHref": "https://jobs.51job.com/shanghai/153287112.html?from=search",
+          "jobDescribe": "岗位职责：负责服务端开发。任职要求：熟悉 Python。",
+          "jobTagsList": [
+            "双休"
+          ],
+          "jobWelfareCodeDataList": [
+            "五险一金",
+            "年终奖金"
+          ],
+          "isPromotion": 0,
+          "isExpire": 0,
+          "isReprintJob": 1
+        },
+        {
+          "jobId": "153287113",
+          "jobName": "Python开发工程师113",
+          "fullCompanyName": "示例科技有限公司113",
+          "provideSalaryString": "1.5-2万",
+          "jobSalaryMin": 15000,
+          "jobSalaryMax": 20000,
+          "jobAreaString": "上海·浦东新区",
+          "jobAreaLevelDetail": {
+            "provinceCode": "020000",
+            "provinceString": "上海",
+            "cityCode": "020000",
+            "cityString": "上海",
+            "districtString": "浦东新区",
+            "landMarkString": ""
+          },
+          "workYearString": "3-5年",
+          "degreeString": "本科",
+          "issueDateString": "2026-12-30",
+          "companySizeString": "500-1000人",
+          "companyTypeString": "民营",
+          "industryType1Str": "互联网/IT/电子/通信",
+          "hrName": "张女士",
+          "hrPosition": "招聘经理",
+          "jobHref": "https://jobs.51job.com/shanghai/153287113.html?from=search",
+          "jobDescribe": "岗位职责：负责服务端开发。任职要求：熟悉 Python。",
+          "jobTagsList": [
+            "双休"
+          ],
+          "jobWelfareCodeDataList": [
+            "五险一金",
+            "年终奖金"
+          ],
+          "isPromotion": 0,
+          "isExpire": 0,
+          "isReprintJob": 1
+        },
+        {
+          "jobId": "153287114",
+          "jobName": "Python开发工程师114",
+          "fullCompanyName": "示例科技有限公司114",
+          "provideSalaryString": "1.5-2万",
+          "jobSalaryMin": 15000,
+          "jobSalaryMax": 20000,
+          "jobAreaString": "上海·浦东新区",
+          "jobAreaLevelDetail": {
+            "provinceCode": "020000",
+            "provinceString": "上海",
+            "cityCode": "020000",
+            "cityString": "上海",
+            "districtString": "浦东新区",
+            "landMarkString": ""
+          },
+          "workYearString": "3-5年",
+          "degreeString": "本科",
+          "issueDateString": "2026-12-30",
+          "companySizeString": "500-1000人",
+          "companyTypeString": "民营",
+          "industryType1Str": "互联网/IT/电子/通信",
+          "hrName": "张女士",
+          "hrPosition": "招聘经理",
+          "jobHref": "https://jobs.51job.com/shanghai/153287114.html?from=search",
+          "jobDescribe": "岗位职责：负责服务端开发。任职要求：熟悉 Python。",
+          "jobTagsList": [
+            "双休"
+          ],
+          "jobWelfareCodeDataList": [
+            "五险一金",
+            "年终奖金"
+          ],
+          "isPromotion": 0,
+          "isExpire": 0,
+          "isReprintJob": 1
+        },
+        {
+          "jobId": "153287115",
+          "jobName": "Python开发工程师115",
+          "fullCompanyName": "示例科技有限公司115",
+          "provideSalaryString": "1.5-2万",
+          "jobSalaryMin": 15000,
+          "jobSalaryMax": 20000,
+          "jobAreaString": "上海·浦东新区",
+          "jobAreaLevelDetail": {
+            "provinceCode": "020000",
+            "provinceString": "上海",
+            "cityCode": "020000",
+            "cityString": "上海",
+            "districtString": "浦东新区",
+            "landMarkString": ""
+          },
+          "workYearString": "3-5年",
+          "degreeString": "本科",
+          "issueDateString": "2026-12-30",
+          "companySizeString": "500-1000人",
+          "companyTypeString": "民营",
+          "industryType1Str": "互联网/IT/电子/通信",
+          "hrName": "张女士",
+          "hrPosition": "招聘经理",
+          "jobHref": "https://jobs.51job.com/shanghai/153287115.html?from=search",
+          "jobDescribe": "岗位职责：负责服务端开发。任职要求：熟悉 Python。",
+          "jobTagsList": [
+            "双休"
+          ],
+          "jobWelfareCodeDataList": [
+            "五险一金",
+            "年终奖金"
+          ],
+          "isPromotion": 0,
+          "isExpire": 0,
+          "isReprintJob": 1
+        },
+        {
+          "jobId": "153287116",
+          "jobName": "Python开发工程师116",
+          "fullCompanyName": "示例科技有限公司116",
+          "provideSalaryString": "1.5-2万",
+          "jobSalaryMin": 15000,
+          "jobSalaryMax": 20000,
+          "jobAreaString": "上海·浦东新区",
+          "jobAreaLevelDetail": {
+            "provinceCode": "020000",
+            "provinceString": "上海",
+            "cityCode": "020000",
+            "cityString": "上海",
+            "districtString": "浦东新区",
+            "landMarkString": ""
+          },
+          "workYearString": "3-5年",
+          "degreeString": "本科",
+          "issueDateString": "2026-12-30",
+          "companySizeString": "500-1000人",
+          "companyTypeString": "民营",
+          "industryType1Str": "互联网/IT/电子/通信",
+          "hrName": "张女士",
+          "hrPosition": "招聘经理",
+          "jobHref": "https://jobs.51job.com/shanghai/153287116.html?from=search",
+          "jobDescribe": "岗位职责：负责服务端开发。任职要求：熟悉 Python。",
+          "jobTagsList": [
+            "双休"
+          ],
+          "jobWelfareCodeDataList": [
+            "五险一金",
+            "年终奖金"
+          ],
+          "isPromotion": 0,
+          "isExpire": 0,
+          "isReprintJob": 1
+        }
+      ]
+    }
+  }
+}

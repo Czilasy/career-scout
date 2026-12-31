@@ -32,7 +32,7 @@ class B096FlowApiTests(unittest.TestCase):
                     (profile_id, profile_id),
                 )
         self.store = store
-        self.enabled = {"boss": True, "zhilian": True, "zhitong": True}
+        self.enabled = {"boss": True, "zhilian": True, "zhitong": True, "qiancheng": True}
         self.service = FlowService(
             store,
             platform_enabled=lambda platform: self.enabled[platform],
@@ -52,8 +52,8 @@ class B096FlowApiTests(unittest.TestCase):
             "profile_id": self.profile_id,
             "selection": "all",
             "start_key": "api-start-1",
-            "confirmed": {"boss": True, "zhilian": True, "zhitong": True},
-            "confirmed_filters": {"boss": {}, "zhilian": {}, "zhitong": {}},
+            "confirmed": {"boss": True, "zhilian": True, "zhitong": True, "qiancheng": True},
+            "confirmed_filters": {"boss": {}, "zhilian": {}, "zhitong": {}, "qiancheng": {}},
         }
         body.update(extra)
         return body
@@ -68,8 +68,88 @@ class B096FlowApiTests(unittest.TestCase):
         self.assertEqual(payload["flow"]["selection"], "all")
         self.assertEqual(
             {track["platform"] for track in payload["flow"]["tracks"]},
-            {"boss", "zhilian", "zhitong"},
+            {"boss", "zhilian", "zhitong", "qiancheng"},
         )
+
+    def test_all_accepts_an_explicit_platform_subset(self):
+        response = self.client.post(
+            "/api/flows",
+            json=self._payload(
+                platforms=["qiancheng", "boss"],
+                confirmed_filters={"boss": {}, "qiancheng": {}},
+            ),
+        )
+        self.assertEqual(response.status_code, 201, response.get_data(as_text=True))
+        flow = response.get_json()["flow"]
+        self.assertEqual(
+            [track["platform"] for track in flow["tracks"]],
+            ["boss", "qiancheng"],
+        )
+
+    def test_all_subset_requires_at_least_two_platforms(self):
+        response = self.client.post(
+            "/api/flows",
+            json=self._payload(platforms=["boss"]),
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.get_json()["error_code"], "invalid_request")
+
+    def test_all_subset_rejects_unknown_or_duplicate_platforms(self):
+        for platforms in (["boss", "lagou"], ["boss", "boss"]):
+            response = self.client.post(
+                "/api/flows",
+                json=self._payload(
+                    platforms=platforms,
+                    start_key="api-subset-invalid-" + "-".join(platforms),
+                ),
+            )
+            self.assertEqual(response.status_code, 422, platforms)
+
+    def test_all_subset_ignores_disabled_platforms_outside_the_subset(self):
+        self.enabled["qiancheng"] = False
+        response = self.client.post(
+            "/api/flows",
+            json=self._payload(
+                platforms=["boss", "zhilian"],
+                confirmed_filters={"boss": {}, "zhilian": {}},
+            ),
+        )
+        self.assertEqual(response.status_code, 201, response.get_data(as_text=True))
+        self.assertEqual(
+            {track["platform"] for track in response.get_json()["flow"]["tracks"]},
+            {"boss", "zhilian"},
+        )
+
+    def test_all_subset_round_freezes_tracks_and_rejects_unselected_platforms(self):
+        """端到端：子集建轮 → 当前轮只有这批轨道 → 未选平台的提交/操作都按不存在拒绝。"""
+        response = self.client.post(
+            "/api/flows",
+            json=self._payload(
+                start_key="api-subset-round",
+                platforms=["boss", "zhitong"],
+                confirmed_filters={"boss": {}, "zhitong": {}},
+            ),
+        )
+        self.assertEqual(response.status_code, 201, response.get_data(as_text=True))
+        flow = response.get_json()["flow"]
+        self.assertEqual([track["platform"] for track in flow["tracks"]], ["boss", "zhitong"])
+
+        current = self.client.get(
+            f"/api/flows/current?profile_id={self.profile_id}",
+        ).get_json()["flow"]
+        self.assertEqual([track["platform"] for track in current["tracks"]], ["boss", "zhitong"])
+
+        rejected = self.client.post(
+            f"/api/flows/{flow['id']}/tracks/zhilian/pause",
+            json={"profile_id": self.profile_id},
+        )
+        self.assertEqual(rejected.status_code, 404)
+        self.assertEqual(rejected.get_json()["error_code"], "flow_not_found")
+
+        with self.assertRaises(KeyError):
+            self.service.validate_track_submission(
+                flow_id=flow["id"], platform="zhilian", profile_id=self.profile_id,
+            )
 
     def test_invalid_selection_uses_safe_public_message(self):
         response = self.client.post(
@@ -270,6 +350,11 @@ class B096FlowApiTests(unittest.TestCase):
         )
         self.store.update_flow_track(
             flow["id"], "zhitong",
+            profile_id=self.profile_id, status="failed", stage="scrape",
+            error_code="source_cdp_unavailable", reason="浏览器未就绪",
+        )
+        self.store.update_flow_track(
+            flow["id"], "qiancheng",
             profile_id=self.profile_id, status="failed", stage="scrape",
             error_code="source_cdp_unavailable", reason="浏览器未就绪",
         )
@@ -635,7 +720,7 @@ class B096FlowApiTests(unittest.TestCase):
             profile_id=self.profile_id,
             selection="all",
             start_key="api-finish-flow",
-            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}},
+            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}, "qiancheng": {}},
         )
         boss = next(item for item in flow["tracks"] if item["platform"] == "boss")
         self.store.update_flow_track(
@@ -645,6 +730,11 @@ class B096FlowApiTests(unittest.TestCase):
         )
         self.store.update_flow_track(
             flow["id"], "zhitong", profile_id=self.profile_id,
+            status="failed", stage="scrape", error_code="source_login_required",
+            reason="登录已失效",
+        )
+        self.store.update_flow_track(
+            flow["id"], "qiancheng", profile_id=self.profile_id,
             status="failed", stage="scrape", error_code="source_login_required",
             reason="登录已失效",
         )
@@ -2212,7 +2302,7 @@ class B096V2FlowApiContractTests(unittest.TestCase):
                 (self.profile_id, self.profile_id),
             )
         self.store = store
-        self.enabled = {"boss": True, "zhilian": True, "zhitong": True}
+        self.enabled = {"boss": True, "zhilian": True, "zhitong": True, "qiancheng": True}
         self.service = FlowService(
             store,
             platform_enabled=lambda platform: self.enabled[platform],
@@ -2248,7 +2338,7 @@ class B096V2FlowApiContractTests(unittest.TestCase):
         tracks = payload["flow"]["tracks"]
         self.assertEqual(
             {track["platform"] for track in tracks},
-            {"boss", "zhilian", "zhitong"},
+            {"boss", "zhilian", "zhitong", "qiancheng"},
         )
 
     def test_profile_selection_and_platform_availability_are_still_checked(self):

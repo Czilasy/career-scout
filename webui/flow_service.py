@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 
 from webui.store_flow import FLOW_PLATFORMS, FlowConflictError
+from webui.store_flow_core import normalize_flow_platforms
 from webui.logging_setup import get_logger
 
 _logger = get_logger(__name__)
@@ -98,17 +99,21 @@ class FlowService:
         *,
         profile_id,
         selection,
+        platforms=None,
         confirmed_filters=None,
         start_key=None,
     ) -> dict:
-        platforms = self._platforms_for_selection(selection)
-        for platform in platforms:
+        requested = normalize_flow_platforms(selection, platforms)
+        if requested is None:
+            requested = self._platforms_for_selection(selection)
+        for platform in requested:
             if not self.platform_enabled(platform):
                 raise PlatformUnavailableError(platform)
 
         flow = self.store.create_flow(
             profile_id=profile_id,
             selection=selection,
+            platforms=platforms,
             confirmed_filters=confirmed_filters,
             start_key=start_key,
         )

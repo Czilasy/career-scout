@@ -1,5 +1,5 @@
 import { computed, onBeforeUnmount, ref, watch, type Ref } from "vue";
-import type { ConditionSnapshotV2, Notice, Platform, TaskSnapshot as ApiTaskSnapshot } from "../types";
+import type { ConditionSnapshotV2, LocationCondition, Notice, Platform, TaskSnapshot as ApiTaskSnapshot } from "../types";
 import { errorMessage, userFacingMessage } from "../api";
 import { platformLabel, ACTIVE_TRACK_STATUSES, TRACK_PROBLEM_STATUSES, TERMINAL_TRACK_STATUSES } from "../discovery";
 import { projectConditionChips } from "./useDiscoveryState";
@@ -7,6 +7,8 @@ import { trackHasDeliveredResult, type FlowPresentationTrack } from "./useDiscov
 import { hasUnfinishedRound } from "./useDiscoveryState";
 import type { DiscoveryState, StepId } from "./useDiscoveryState";
 import { setThemePlatform } from "./useTheme";
+import { PLATFORMS } from "../platformRegistry";
+import { MIN_PARALLEL_PLATFORMS } from "./useParallelPlatformSelection";
 import {
   isParallelFlowStartStaleError,
   hasUnfinishedParallelRound,
@@ -19,6 +21,7 @@ import {
 import { useDiscoveryFlowPresentation } from "./useDiscoveryFlowPresentation";
 import { useExecutionPanelCollapse, stageSnapshotHasProgress } from "./useExecutionPanelCollapse";
 import type { useDiscoverySceneState } from "./useDiscoverySceneState";
+import type { OneClickFilterGroup } from "../components/OneClickScreenDialog.vue";
 
 /** A Flow is active when either its envelope or one of its Tracks is active. */
 export function hasActiveDiscoveryFlow(flow: ParallelFlowState | null | undefined): boolean {
@@ -69,6 +72,8 @@ export interface DiscoveryFlowCoordinatorOptions {
   emitIslandNotice: (payload: { id: string; title: string; detail?: string; target?: "results" | "task" }) => void;
   notify: (message: string, tone?: Notice["tone"], meta?: Partial<Notice>) => void;
   requestDraftPlatform: (platform: Exclude<ParallelSelection, "all">) => unknown;
+  /** 聚合模式本轮要跑的平台集合（页面注入的全局选择）；缺省为全部平台。 */
+  selectedPlatforms?: () => Platform[];
   openOneClick: () => unknown;
   resetWorkflow: () => Promise<boolean>;
   abandonRound: () => Promise<boolean>;
@@ -94,6 +99,17 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
   let restoreNavigationPending = Boolean(state.restoredWorkflowSnapshot.value?.activeStep);
   let dialogPreparationGeneration = 0;
   let disposed = false;
+
+  // 聚合轮的平台集合只有一份来源：页面注入的全局选择。缺省（旧接线/测试）
+  // 仍是全部平台，保持既有行为；这里只做注册表顺序归一，不改用户选择。
+  function currentPlatforms(): Platform[] {
+    const provided = options.selectedPlatforms?.();
+    if (!provided) return [...PLATFORMS];
+    return PLATFORMS.filter((platform) => provided.includes(platform));
+  }
+  const parallelPlatformsInvalid = computed(
+    () => currentPlatforms().length < MIN_PARALLEL_PLATFORMS,
+  );
 
   function ownsParallelFlowNavigation(): boolean {
     return parallelMode.value && flow.flow.value?.selection === "all";
@@ -457,11 +473,12 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
   const parallelDialogPreparing = ref(false);
   const conditionSnapshot = ref<ConditionSnapshotV2 | null>(flow.createConditionSnapshot());
   const parallelMappingError = ref("");
-  const parallelPlatformGroups = computed(() => ({
-    boss: flow.platformGroups.boss?.length ? flow.platformGroups.boss : state.oneClickGroups.value,
-    zhilian: flow.platformGroups.zhilian?.length ? flow.platformGroups.zhilian : state.oneClickGroups.value,
-    zhitong: flow.platformGroups.zhitong?.length ? flow.platformGroups.zhitong : state.oneClickGroups.value,
-  }));
+  const parallelPlatformGroups = computed(() => Object.fromEntries(PLATFORMS.map((platform) => [
+    platform,
+    flow.platformGroups[platform]?.length
+      ? flow.platformGroups[platform]
+      : state.oneClickGroups.value,
+  ])) as Partial<Record<Platform, OneClickFilterGroup[]>>);
 
   // ---------------------------------------------------------------------------
   // SPEC 046 Edge Cases：任一平台被系统禁用新建任务时，「全部」必须在提交前挡住并
@@ -472,14 +489,17 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
   // 投影——树干不写平台名，也不新造第二份可用性判定。「全部」的可用性要等平台侧
   // 真读过一次才知道，所以进「全部」就把各平台 schema 取回来。
   // ---------------------------------------------------------------------------
-  const parallelDisabledPlatforms = computed<Platform[]>(() => Object.entries(flow.platformSchemas)
-    .filter(([, schema]) => schema?.enabled_for_new_tasks === false)
-    .map(([platform]) => platform) as Platform[]);
+  const parallelDisabledPlatforms = computed<Platform[]>(() => currentPlatforms().filter(
+    (platform) => flow.platformSchemas[platform]?.enabled_for_new_tasks === false,
+  ));
 
   const parallelStartBlockedNotice = computed(() => {
-    if (!parallelMode.value || !parallelDisabledPlatforms.value.length) return "";
+    if (!parallelMode.value) return "";
+    // 未选平台不参赛：它的可用性不该挡住这一轮；只有本轮要跑的平台才拦。
+    if (parallelPlatformsInvalid.value) return "聚合模式至少选择 2 个平台，请先补齐再开始本轮。";
+    if (!parallelDisabledPlatforms.value.length) return "";
     const names = parallelDisabledPlatforms.value.map((platform) => platformLabel(platform)).join("、");
-    return `「全部」需要各平台都能新建任务：${names} 已停用。可切换到可用平台单独开始这一轮。`;
+    return `「全部」需要各平台都能新建任务：${names} 已停用。可切换到可用平台单独开始这一轮，或取消勾选该平台。`;
   });
 
   // 主启动按钮的禁用判定合并在这一层：页面只绑定结果，不再自己拼「草稿平台门禁 ||
@@ -585,18 +605,23 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
     return `本轮仍在进行，当前只含 ${arrived} 的结果；${pending} 完成后会原地加入，无需等待。`;
   });
 
+  function selectedLocationDrafts(platforms: Platform[]): Partial<Record<Platform, LocationCondition[]>> {
+    return Object.fromEntries(platforms.map((platform) => [
+      platform,
+      state.locationDraft.allLocations(platform, state.cityList.value),
+    ]));
+  }
+
   function parallelDialogInputKey(): string {
     try {
+      const platforms = currentPlatforms();
       return JSON.stringify({
         profileId: options.profileId(),
         draftPlatform: state.draftPlatform.value,
         selectedKeywords: [...state.selectedKeywords.value],
         cities: [...state.effectiveSearchCities.value],
-        locations: {
-          boss: state.locationDraft.allLocations("boss", state.cityList.value),
-          zhilian: state.locationDraft.allLocations("zhilian", state.cityList.value),
-          zhitong: state.locationDraft.allLocations("zhitong", state.cityList.value),
-        },
+        locations: selectedLocationDrafts(platforms),
+        platforms,
         profileSummary: state.profileSummary.value,
         profileFacts: state.profileFacts.value,
         pages: state.pagesValue.value,
@@ -621,19 +646,16 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
       && inputKey === parallelDialogInputKey()
       && state.oneClickOpen.value;
     void prepare("all", (requestIntent) => flow.prepareDialog(
-      { boss: {}, zhilian: {}, zhitong: {} },
+      { boss: {}, zhilian: {}, zhitong: {}, qiancheng: {} },
       {
         keywords: state.selectedKeywords.value,
         cities: state.effectiveSearchCities.value,
-        locations: {
-          boss: state.locationDraft.allLocations("boss", state.cityList.value),
-          zhilian: state.locationDraft.allLocations("zhilian", state.cityList.value),
-          zhitong: state.locationDraft.allLocations("zhitong", state.cityList.value),
-        },
+        locations: selectedLocationDrafts(currentPlatforms()),
         pages: state.pagesValue.value,
         profileSummary: state.profileSummary.value,
         profileFacts: state.profileFacts.value,
         selection: "all",
+        platforms: currentPlatforms(),
         resumeSemantic: state.resumeAnalysis.value?.semantic || null,
       },
       { isCurrent: () => isCurrentPreparation(requestIntent) },
@@ -682,6 +704,8 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
       state.profileFacts,
       state.draftPlatform,
       state.pagesValue,
+      // 平台选择变了就是另一轮输入：旧准备作废，按新集合重新预览。
+      () => currentPlatforms().join(","),
     ],
     () => {
       if (!state.oneClickOpen.value) return;

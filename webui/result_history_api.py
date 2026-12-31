@@ -11,8 +11,9 @@ from flask import jsonify, request
 from webui.result_history import ResultHistoryService
 from webui.result_feedback_backfill import apply_job_feedback_marks
 from webui.run_cleanup import HistoryDeletionBlocked
+from webui.platform_specs import platform_keys
 
-_PLATFORMS = ("boss", "zhilian", "zhitong")
+_PLATFORMS = platform_keys()
 
 
 def _error(code: str, message: str, status: int):
@@ -31,7 +32,7 @@ def register_result_history_routes(app, store) -> None:
     def result_history_list():
         platform = str(request.args.get("platform", "")).strip() or None
         if platform is not None and platform not in _PLATFORMS:
-            return _error("invalid_platform", "平台必须是 boss、zhilian 或 zhitong", 400)
+            return _error("invalid_platform", "平台参数不在已注册平台内", 400)
         try:
             items = service.list_history(platform, _profile_id_arg())
         except Exception:

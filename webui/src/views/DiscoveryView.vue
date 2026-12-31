@@ -19,6 +19,7 @@ import OneClickScreenDialog, {
 } from "../components/OneClickScreenDialog.vue";
 import StepNavigator from "../components/StepNavigator.vue";
 import ContinuePlatformGuide from "../components/ContinuePlatformGuide.vue";
+import DiscoveryTopBar from "../components/DiscoveryTopBar.vue";
 import PauseBatchChoiceDialog from "../components/PauseBatchChoiceDialog.vue";
 import ScreenRoundActions from "../components/ScreenRoundActions.vue";
 import ScreenRecrawlProgress from "../components/ScreenRecrawlProgress.vue";
@@ -27,6 +28,7 @@ import TaskProgress from "../components/TaskProgress.vue";
 import SavedSearchPackagePicker from "../components/SavedSearchPackagePicker.vue";
 import SavedSearchPackageSaveActions from "../components/SavedSearchPackageSaveActions.vue";
 import { useScreenRoundFlow } from "../composables/useScreenRoundFlow";
+import { useParallelPlatformSelection } from "../composables/useParallelPlatformSelection";
 import { useDiscoveryInstanceActions } from "../composables/useDiscoveryInstanceActions";
 import {
   attachRoundFlow,
@@ -36,7 +38,7 @@ import {
 import { useModeWarnings } from "../composables/useModeWarnings"; import { abandonUnfinishedFlow, createLatestRoundContextApplier, fetchLatestRound } from "../composables/useLatestRound";
 import { useNarrowSearchLayout } from "../composables/useNarrowSearchLayout";
 import { withoutRecrawl } from "../screenFlow";
-import { platformLabel, type RoundStatusPayload } from "../discovery";
+import { PLATFORMS, platformLabel, type RoundStatusPayload } from "../discovery";
 import type {
   AdvancedSettingsState, CandidateProfile, ExecutionSelection, ExecutionSettings,
   FrozenSearchScope, LocationCondition, Notice, Platform, PlatformCityCatalog,
@@ -82,6 +84,12 @@ const parallelFlow = useDiscoveryParallelFlow({
   onScopePreview: (platform, preview) => state.setScopePreviewFor(platform, preview),
 });
 const parallelMode = ref(true);
+const platformSelection = useParallelPlatformSelection();
+const unavailableParallelPlatforms = computed(() =>
+  PLATFORMS.filter((platform) => parallelFlow.platformSchemas[platform]?.enabled_for_new_tasks === false));
+function toggleParallelPlatform(platform: Platform): void {
+  platformSelection.toggle(platform);
+}
 const applyLatestRoundContext = createLatestRoundContextApplier({ parallelMode, state, setDraftPlatform: (platform) => setDraftPlatform(platform), flow: parallelFlow });
 const {
   WORKFLOW_STATE_VERSION,
@@ -411,6 +419,7 @@ const flowCoordinator = useDiscoveryFlowCoordinator({
   notify,
   requestDraftPlatform,
   openOneClick,
+  selectedPlatforms: () => platformSelection.selected.value,
   resetWorkflow: tasks.resetWorkflow,
   abandonRound: abandonRoundTask,
   maybeAutoStartNewRound: tasks.maybeAutoStartNewRound,
@@ -576,31 +585,22 @@ watch(restoredTaskHint, (value) => {
     data-testid="discovery-view"
   >
     <!-- 037 复审：restoredTaskHint 恢复提示已融入灵动岛（见 script watch），不再渲染独立 restore-banner 浮窗 -->
-    <div
-      class="platform-segment"
-      role="tablist"
-      aria-label="新任务目标平台"
-      :data-testid="`platform-current-${parallelMode ? 'all' : viewPlatform}`"
-      :data-loaded-schema-platform="schemaRef?.platform || ''"
-      :data-loaded-city-platform="cityCatalogRef?.platform || ''"
-    >
-      <button
-        v-for="platform in (['all', 'boss', 'zhilian', 'zhitong'] as const)"
-        :key="platform"
-        type="button"
-        role="tab"
-        :aria-selected="platform === 'all' ? parallelMode : !parallelMode && viewPlatform === platform"
-        :aria-label="`新任务目标：${platform === 'all' ? '全部' : platformLabel(platform)}`"
-        :class="['platform-segment-btn', { active: platform === 'all' ? parallelMode : !parallelMode && viewPlatform === platform }]"
-        :data-testid="`platform-segment-${platform}`"
-        :disabled="platformLocked"
-        :title="platformLockReason || '下一轮抓取的目标平台（当前结果平台筛选在结果列表内）'"
-        @click="selectParallelMode(platform)"
-      >{{ platform === 'all' ? '全部' : platformLabel(platform) }}</button>
-    </div>
-    <p v-if="flowStatusNotice" class="mode-warning-inline" data-testid="parallel-flow-error" role="alert" aria-live="polite">
-      {{ flowStatusNotice }}
-    </p>
+    <DiscoveryTopBar
+      :parallel-mode="parallelMode"
+      :view-platform="viewPlatform"
+      :platform-locked="platformLocked"
+      :platform-lock-reason="platformLockReason"
+      :schema-platform="schemaRef?.platform || ''" :city-platform="cityCatalogRef?.platform || ''"
+      :flow-status-notice="flowStatusNotice"
+      :show-picker="activeStep === 'upload'"
+      :selected="platformSelection.selected.value"
+      :flow-tracks="parallelFlow.flow.value?.tracks || []"
+      :has-unfinished-round="parallelFlow.hasUnfinishedRound.value"
+      :unavailable="unavailableParallelPlatforms"
+      @select="selectParallelMode"
+      @toggle="toggleParallelPlatform"
+      @select-all="platformSelection.selectAll"
+    />
     <StepNavigator
       :steps="steps"
       :active-step="activeStep"
@@ -1045,11 +1045,12 @@ watch(restoredTaskHint, (value) => {
         <ContinuePlatformGuide v-if="!historyMode && roundFlow.continueGuide" :guide="roundFlow.continueGuide" @choose="roundFlow.chooseContinuePlatform" @cancel="roundFlow.cancelContinueGuide" />
         <div v-if="!historyMode && activeCategory === 'uncertain' && recrawlPlatformGuide" class="recrawl-guide" data-testid="recrawl-platform-guide" role="dialog" aria-label="选择重抓平台">
           <p class="recrawl-guide-title">选择要重抓的平台</p>
-          <p class="recrawl-guide-counts">BOSS {{ recrawlPlatformGuide.boss }} · 智联 {{ recrawlPlatformGuide.zhilian }} · 智通 {{ recrawlPlatformGuide.zhitong || 0 }}</p>
+          <p class="recrawl-guide-counts">BOSS {{ recrawlPlatformGuide.boss }} · 智联 {{ recrawlPlatformGuide.zhilian }} · 智通 {{ recrawlPlatformGuide.zhitong || 0 }} · 前程 {{ recrawlPlatformGuide.qiancheng || 0 }}</p>
           <div class="recrawl-guide-actions">
             <button type="button" class="button secondary small" data-testid="recrawl-choose-boss" :disabled="recrawlPlatformGuide.boss === 0" @click="chooseRecrawlPlatform('boss')">重抓 BOSS（{{ recrawlPlatformGuide.boss }}）</button>
             <button type="button" class="button secondary small" data-testid="recrawl-choose-zhilian" :disabled="recrawlPlatformGuide.zhilian === 0" @click="chooseRecrawlPlatform('zhilian')">重抓 智联（{{ recrawlPlatformGuide.zhilian }}）</button>
             <button type="button" class="button secondary small" data-testid="recrawl-choose-zhitong" :disabled="(recrawlPlatformGuide.zhitong || 0) === 0" @click="chooseRecrawlPlatform('zhitong')">重抓 智通（{{ recrawlPlatformGuide.zhitong || 0 }}）</button>
+            <button type="button" class="button secondary small" data-testid="recrawl-choose-qiancheng" :disabled="(recrawlPlatformGuide.qiancheng || 0) === 0" @click="chooseRecrawlPlatform('qiancheng')">重抓 前程（{{ recrawlPlatformGuide.qiancheng || 0 }}）</button>
             <button type="button" class="button danger small" data-testid="recrawl-guide-cancel" @click="recrawlPlatformGuide = null">取消</button>
           </div>
         </div>
@@ -1177,7 +1178,7 @@ watch(restoredTaskHint, (value) => {
     <OneClickScreenDialog
       :open="oneClickOpen" :platform="draftPlatform" :groups="oneClickGroups"
       v-model="filterValues[draftPlatform]" :has-old-result="hasOldResult"
-      :mode="parallelMode ? 'all' : 'single'" :platforms="['boss', 'zhilian', 'zhitong']"
+      :mode="parallelMode ? 'all' : 'single'" :platforms="parallelMode ? platformSelection.selected.value : [...PLATFORMS]"
       :platform-groups="parallelPlatformGroups" :platform-model-values="parallelFlow.platformValues"
       :unified-values="parallelFlow.unifiedValues" :confirm-disabled="Boolean(parallelMappingError) || parallelFlow.stale.value"
       :preparing="parallelDialogPreparing" :loading="parallelFlow.loading.value"

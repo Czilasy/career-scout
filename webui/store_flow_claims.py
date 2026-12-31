@@ -8,7 +8,7 @@ import sqlite3
 from webui.store_helpers import _decode_json, _now, _uuid
 from webui.store_flow_core import (
     _ACTIVE_TRACK_STATUSES, _FLOW_PLATFORM_SET, _TERMINAL_TRACK_STATUSES,
-    _TRACK_STATUS_TRANSITIONS, FlowConflictError,
+    _TRACK_STATUS_TRANSITIONS, FlowConflictError, normalize_flow_platforms,
 )
 
 
@@ -18,6 +18,7 @@ class StoreFlowClaimsMixin:
             *,
             profile_id,
             selection,
+            platforms=None,
             confirmed_filters=None,
             start_key=None,
         ) -> dict:
@@ -26,10 +27,18 @@ class StoreFlowClaimsMixin:
             ``start_key`` is scoped to ``profile_id``.  Retrying the same key with
             the same selection returns the existing Flow, including while it is
             active; a different profile may use the same key independently.
+            ``platforms`` freezes the exact platform subset for an ``all`` Flow;
+            omitting it keeps the legacy expansion to every enabled platform.
             """
             profile_id = self._flow_required_id(profile_id, "profile_id")
             selection = self._flow_selection(selection)
-            platforms = self._flow_enabled_platforms() if selection == "all" else (selection,)
+            requested = normalize_flow_platforms(selection, platforms)
+            if selection == "all":
+                platforms = requested if requested is not None else self._flow_enabled_platforms()
+                if len(platforms) < 2:
+                    raise ValueError("all selection requires at least two platforms")
+            else:
+                platforms = (selection,)
             filters = self._flow_filters(confirmed_filters, platforms)
             start_key = self._flow_optional_text(start_key)
 
@@ -44,16 +53,14 @@ class StoreFlowClaimsMixin:
 
                     existing = self._find_flow_by_start_key(conn, profile_id, start_key)
                     if existing is not None:
-                        existing_platforms = tuple(
+                        existing_platforms = {
                             row["platform"]
                             for row in conn.execute(
-                                "SELECT platform FROM flow_tracks WHERE flow_id = ? "
-                                "ORDER BY CASE platform WHEN 'boss' THEN 0 "
-                                "WHEN 'zhilian' THEN 1 ELSE 2 END",
+                                "SELECT platform FROM flow_tracks WHERE flow_id = ?",
                                 (existing["id"],),
                             )
-                        )
-                        if existing["selection"] != selection or existing_platforms != platforms:
+                        }
+                        if existing["selection"] != selection or existing_platforms != set(platforms):
                             raise FlowConflictError(
                                 "start_key is already bound to a different Flow selection"
                             )
@@ -101,7 +108,11 @@ class StoreFlowClaimsMixin:
                         profile_id, start_key
                     )
                     if existing is not None and existing["selection"] == selection:
-                        return existing
+                        existing_platforms = {
+                            str(track.get("platform") or "") for track in existing["tracks"]
+                        }
+                        if existing_platforms == set(platforms):
+                            return existing
                 raise
 
     def _flow_enabled_platforms(self) -> tuple[str, ...]:

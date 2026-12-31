@@ -19,6 +19,7 @@ import BaseDialog from "./BaseDialog.vue";
 import { platformLabel, singleSelectNextValue } from "../discovery";
 import { UNIFIED_FILTER_SCHEMA } from "../parallelFilterMapping";
 import type { Platform, UnifiedFilterField, UnifiedFilterValues } from "../types";
+import { isKnownPlatform, PLATFORMS } from "../platformRegistry";
 
 export interface OneClickFilterGroup {
   key: string;
@@ -65,6 +66,7 @@ const parallelValues = ref<Record<Platform, Record<string, string[]>>>({
   boss: {},
   zhilian: {},
   zhitong: {},
+  qiancheng: {},
 });
 type ParallelPage = "unified" | Platform;
 const activeParallelPage = ref<ParallelPage>("unified");
@@ -76,9 +78,9 @@ const isUnifiedPage = computed(() => activeParallelPage.value === "unified");
 const isParallel = computed(() => props.mode === "all");
 const parallelPlatforms = computed<Platform[]>(() => {
   const configured = props.platforms?.filter((item): item is Platform =>
-    item === "boss" || item === "zhilian" || item === "zhitong",
+    isKnownPlatform(item),
   );
-  return configured?.length ? configured : ["boss", "zhilian", "zhitong"];
+  return configured?.length ? configured : [...PLATFORMS];
 });
 const unifiedGroupEntries = Object.entries(UNIFIED_FILTER_SCHEMA) as Array<
   [UnifiedFilterField, { label: string; options: Array<[string, string]> }]
@@ -109,7 +111,7 @@ function syncValues() {
 syncValues();
 
 function syncParallelValues() {
-  const next = { boss: {}, zhilian: {}, zhitong: {} } as Record<Platform, Record<string, string[]>>;
+  const next = { boss: {}, zhilian: {}, zhitong: {}, qiancheng: {} } as Record<Platform, Record<string, string[]>>;
   for (const platform of parallelPlatforms.value) {
     const source = props.platformModelValues?.[platform] || {};
     next[platform] = Object.fromEntries(

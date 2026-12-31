@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from webui.job_fingerprint import fingerprint
+from webui.platform_specs import PLATFORM_SPECS
 from webui.platforms import get_platform_or_none
 from webui.result_rounds import VISIBLE_STATUSES
 
@@ -32,12 +33,10 @@ __all__ = [
     "apply_to_screening_input",
 ]
 
-#: 显式单向跨平台去重对手表（不遍历 KNOWN_PLATFORM_KEYS，防总名单扩张污染）。
-#: BOSS 只对智联、智联只对 BOSS；智通额外与 BOSS+智联去重。
+#: 单向跨平台去重对手表由平台注册点派生（不遍历总名单，防总名单扩张污染）。
+#: BOSS 只对智联、智联只对 BOSS；智通与 BOSS+智联去重；前程无忧对比三平台。
 DEDUPE_PEER_PLATFORMS: dict[str, tuple[str, ...]] = {
-    "boss": ("zhilian",),
-    "zhilian": ("boss",),
-    "zhitong": ("boss", "zhilian"),
+    spec.key: spec.dedupe_peers for spec in PLATFORM_SPECS
 }
 
 #: 对端轮时间窗（天）：超窗整轮不参与，防拿重新招聘的旧同名岗位误剔。

@@ -154,6 +154,7 @@ class FlowPreflightRecoveryMixin:
                 "login_required", "not_logged_in", "login_expired",
                 "source_login_expired", "boss_login_required",
                 "zhilian_login_required", "zhitong_login_required",
+                "qiancheng_login_required",
             }:
                 return "source_login_required"
             if code in {

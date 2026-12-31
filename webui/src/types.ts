@@ -4,11 +4,13 @@
 
 import type { ErrorCode } from "./errorCodes";
 import type { FilterState, SortKey } from "./listFilter";
+import { PLATFORMS as REGISTERED_PLATFORMS } from "./platformRegistry";
+import type { Platform } from "./platformRegistry";
 
-/** 平台稳定键。注册表权威来源是后端 `webui/platforms.py`。 */
-export type Platform = "boss" | "zhilian" | "zhitong";
-/** 前端平台顺序唯一真源；新增平台先改这里，再补各 Record 的键。 */
-export const PLATFORMS = ["boss", "zhilian", "zhitong"] as const;
+/** 平台稳定键。注册表权威来源是 `webui/src/platformRegistry.ts`。 */
+export type { Platform };
+/** 前端平台顺序唯一真源；新增平台改注册表，再补各 Record 的键。 */
+export const PLATFORMS = REGISTERED_PLATFORMS;
 
 /** Spec041：页面现场归属的三段身份。任一段变化都代表另一份现场。 */
 export interface SceneIdentity {
@@ -487,6 +489,7 @@ export interface ConditionSnapshotV2 {
       company_property?: string[]; welfare_tags?: string[]; job_category?: string[];
       update_in?: string[]; urgent_only?: string[]; sort_by?: string[];
     };
+    qiancheng?: { company_type?: string[] };
   };
 }
 

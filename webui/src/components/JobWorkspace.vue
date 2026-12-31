@@ -10,9 +10,10 @@ import {
 import JobListToolbar from "./JobListToolbar.vue";
 import { countActiveFilters, emptyFilterState, filterJobs, sortJobs } from "../listFilter";
 import type { FilterState, SortKey } from "../listFilter";
-import type { JobItem, PageScene, SceneIdentity } from "../types";
+import type { JobItem, PageScene, Platform, SceneIdentity } from "../types";
 import { cleanJobLocation } from "../location";
 import { normalizeResultVerdict, platformLabel as platformDisplayName } from "../discovery";
+import { PLATFORMS } from "../platformRegistry";
 import { createThrottle, useDiscoverySceneState } from "../composables/useDiscoverySceneState";
 
 const props = withDefaults(defineProps<{
@@ -21,7 +22,7 @@ const props = withDefaults(defineProps<{
   emptyMessage: string;
   deferMobileDetail?: boolean;
   /** 结果页平台筛选档位；非空时列表头部渲染全部/BOSS/智联/智通滑块（纯展示层过滤由父组件做）。 */
-  platformFilter?: "" | "all" | "boss" | "zhilian" | "zhitong";
+  platformFilter?: "" | "all" | Platform;
   /**
    * 结果加载代次（contracts/filter-sort.md §6 resultEpoch 信号）：
    * 父组件在 pipelineResult 被新 run 结果替换时递增；本组件 watch 它重置筛选/排序/分片。
@@ -43,16 +44,17 @@ const props = withDefaults(defineProps<{
 });
 
 const emit = defineEmits<{
-  (e: "update:platformFilter", value: "all" | "boss" | "zhilian" | "zhitong"): void;
+  (e: "update:platformFilter", value: "all" | Platform): void;
   (e: "selection-fallback"): void;
 }>();
 
 // 筛选档位枚举保持本组件自有；档位显示名一律取平台显示名权威。
 const PLATFORM_FILTER_OPTIONS = [
   { id: "all" as const, label: "全部" },
-  { id: "boss" as const, label: platformDisplayName("boss") },
-  { id: "zhilian" as const, label: platformDisplayName("zhilian") },
-  { id: "zhitong" as const, label: platformDisplayName("zhitong") },
+  ...PLATFORMS.map((platform) => ({
+    id: platform,
+    label: platformDisplayName(platform),
+  })),
 ];
 
 function platformLabel(job: JobItem): string {
@@ -551,14 +553,14 @@ function uncertainReasonLabel(job: JobItem): string {
 // 应用了筛选条件后列表为空 → 专属“无符合条件岗位”空态（含清除筛选按钮）。
 const emptyTitle = computed(() => {
   if (filterCount.value) return "没有符合条件的岗位";
-  if (props.platformFilter === "boss" || props.platformFilter === "zhilian" || props.platformFilter === "zhitong") {
+  if (props.platformFilter && props.platformFilter !== "all") {
     return "该平台暂无数据";
   }
   return props.emptyMessage;
 });
 const emptyHint = computed(() => {
   if (filterCount.value) return "试试调整筛选条件。";
-  if (props.platformFilter === "boss" || props.platformFilter === "zhilian" || props.platformFilter === "zhitong") {
+  if (props.platformFilter && props.platformFilter !== "all") {
     return "切回「全部」可查看其它平台的岗位。";
   }
   return "完成当前步骤后，岗位会集中显示在这里。";

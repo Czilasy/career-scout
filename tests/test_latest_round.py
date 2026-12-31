@@ -9,6 +9,7 @@ from flask import Flask
 from webui.app import create_app
 from webui.flow_api import register_flow_routes
 from webui.latest_round import resolve_latest_round, resolve_latest_real_flow
+from webui.platform_specs import platform_keys
 from webui.result_history import ResultHistoryService
 from webui.store import TaskStore
 
@@ -65,7 +66,7 @@ def archive_run(store, run_id):
 
 
 def create_flow(store, profile_id, selection="all", start_key="k1"):
-    filters = {platform: {} for platform in (("boss", "zhilian") if selection == "all" else (selection,))}
+    filters = {platform: {} for platform in platform_keys()}
     return store.create_flow(
         profile_id=profile_id,
         selection=selection,
@@ -117,6 +118,9 @@ class LatestRoundTests(unittest.TestCase):
         )
         self.store.update_flow_track(
             failed["id"], "zhitong", profile_id=self.profile_id, status="failed", stage="screen"
+        )
+        self.store.update_flow_track(
+            failed["id"], "qiancheng", profile_id=self.profile_id, status="failed", stage="screen"
         )
         set_created_at(self.store, "flows", failed["id"], "2026-12-02T00:00:00Z")
         descriptor = resolve_latest_round(self.store, self.profile_id)

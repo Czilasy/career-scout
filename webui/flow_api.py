@@ -59,11 +59,14 @@ def register_flow_routes(app, ctx):
         if not profile_id:
             return _error("profile_id_required", "profile_id 不能为空", 422)
         selection = str(body.get("selection") or "all").strip().lower()
+        requested_platforms = body.get("platforms")
+        if requested_platforms is not None and not isinstance(requested_platforms, (list, tuple)):
+            return _error("invalid_request", "流程平台参数无效", 422)
         confirmed_filters = body.get("confirmed_filters")
         if not isinstance(confirmed_filters, Mapping):
             confirmed_filters = {}
         try:
-            platforms = FlowService._platforms_for_selection(selection)
+            FlowService._platforms_for_selection(selection)
         except ValueError:
             return _error("invalid_request", "流程选择参数无效", 422)
 
@@ -85,6 +88,7 @@ def register_flow_routes(app, ctx):
             flow = service.start_flow(
                 profile_id=profile_id,
                 selection=selection,
+                platforms=requested_platforms,
                 confirmed_filters=confirmed_filters,
                 start_key=start_key,
             )

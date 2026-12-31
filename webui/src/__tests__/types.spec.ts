@@ -25,7 +25,7 @@ import type {
 // 这些断言只在编译时由 vue-tsc 校验；运行时为 noop，确保类型存在且形状与契约一致。
 describe("platform types baseline (T501)", () => {
   it("fixes the platform key union", () => {
-    expectTypeOf<Platform>().toEqualTypeOf<"boss" | "zhilian" | "zhitong">();
+    expectTypeOf<Platform>().toEqualTypeOf<"boss" | "zhilian" | "zhitong" | "qiancheng">();
   });
 
   it("projects platform registry summary from GET /api/platforms", () => {

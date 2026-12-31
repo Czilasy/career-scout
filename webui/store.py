@@ -195,7 +195,7 @@ class TaskStore(
             return  # 新库，无需备份
 
         source_version = self._read_schema_version_readonly()
-        from webui.zhitong_migration import (
+        from webui.migration_backup import (
             migration_backup_target_version,
             should_backup_before_migration,
         )

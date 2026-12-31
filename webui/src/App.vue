@@ -13,6 +13,7 @@ import { requestCapsuleNavigation, type CapsuleStatusPayload } from "./composabl
 import { createIslandNotices } from "./composables/useIslandNotices";
 import { useIslandCarousel, type IslandInterruptContent, type IslandLane } from "./composables/useIslandCarousel";
 import { useReminderBadge } from "./composables/useReminderBadge";
+import { isKnownPlatform } from "./platformRegistry";
 import { useDiscoverySceneState } from "./composables/useDiscoverySceneState";
 import { hydratePage2Draft } from "./composables/useSearchDraftSlots";
 import DiscoveryView from "./views/DiscoveryView.vue";
@@ -198,8 +199,8 @@ function favoriteMeta(job: Record<string, unknown>): string {
 function favoriteJobUrl(job: Record<string, unknown>): string {
   const raw = String(job.job_link || job.canonical_url || "");
   const value = String(job.platform ?? "");
-  // 三平台都按各自 host 白名单复验；缺失平台身份时才退化为 BOSS 兼容旧收藏。
-  const platform = value === "zhilian" || value === "zhitong" ? value : "boss";
+  // 各平台都按自己的 host 白名单复验；缺失/未知平台身份时退化为 BOSS 兼容旧收藏。
+  const platform = isKnownPlatform(value) ? value : "boss";
   return safeCanonicalUrl(platform, raw) || "#";
 }
 

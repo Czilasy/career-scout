@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from webui.pipeline_exec_artifacts import _combo_hash
+from webui.platform_specs import PLATFORM_SPECS, load_factory
+from webui.platforms_schema import UnknownPlatformError
 
 
 @dataclass(frozen=True)
@@ -170,23 +172,29 @@ _PLATFORM_INPUT_ADAPTERS = {
 }
 
 
-def _load_zhitong_input_adapter() -> PlatformInputAdapter:
-    """延迟加载智通 adapter，避免与 webui.zhitong 形成顶层循环导入。"""
-    from webui.zhitong.input_adapter import ZHITONG_INPUT_ADAPTER
-
-    return ZHITONG_INPUT_ADAPTER
-
-
-_LAZY_INPUT_ADAPTERS = {"zhitong": _load_zhitong_input_adapter}
+_LAZY_INPUT_ADAPTERS: dict[str, str] = {
+    spec.key: spec.input_adapter_factory
+    for spec in PLATFORM_SPECS
+    if spec.input_adapter_factory
+}
 
 
 def resolve_platform_input_adapter(platform: str | None) -> PlatformInputAdapter:
-    """返回平台输入 hash 能力；空/未知平台保持 BOSS 兼容默认。"""
+    """返回平台输入 hash 能力；空平台保持 BOSS 兼容默认。
+
+    非空未知平台不得静默回退 BOSS（052 FR-022）：找不到适配器时抛
+    ``UnknownPlatformError``，让调用方显式暴露平台口径缺失。
+    """
     key = str(platform or "boss")
     adapter = _PLATFORM_INPUT_ADAPTERS.get(key)
     if adapter is None:
-        loader = _LAZY_INPUT_ADAPTERS.get(key)
-        if loader is not None:
-            adapter = loader()
-            _PLATFORM_INPUT_ADAPTERS[key] = adapter
-    return adapter or _PLATFORM_INPUT_ADAPTERS["boss"]
+        path = _LAZY_INPUT_ADAPTERS.get(key)
+        if path:
+            adapter = load_factory(path)
+            if adapter is not None:
+                _PLATFORM_INPUT_ADAPTERS[key] = adapter
+    if adapter is None:
+        if str(platform or "").strip():
+            raise UnknownPlatformError(f"平台 {key} 缺少输入适配器")
+        return _PLATFORM_INPUT_ADAPTERS["boss"]
+    return adapter

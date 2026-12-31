@@ -19,6 +19,7 @@ import type {
   PageScene,
   TaskSnapshot as ApiTaskSnapshot,
 } from "../types";
+import { PLATFORMS } from "../platformRegistry";
 import type { StepId } from "./useDiscoveryState";
 import type { WorkflowNeeds } from "./discoveryDeps";
 import { setThemePlatform } from "./useTheme";
@@ -335,7 +336,10 @@ function restoreSnapshotPayload(saved: Record<string, any>): void {
     if (roundPlatform) saveSearchDraftFor(roundPlatform);
   }
   if (saved.filterValues && typeof saved.filterValues === "object") {
-    filterValues.value = { boss: {}, zhilian: {}, zhitong: {}, ...saved.filterValues };
+    filterValues.value = {
+      ...Object.fromEntries(PLATFORMS.map((platform) => [platform, {}])),
+      ...saved.filterValues,
+    } as Record<Platform, Record<string, string[]>>;
   }
   profileSummary.value = String(saved.profileSummary || "");
   profileFacts.value = saved.profileFacts && typeof saved.profileFacts === "object" ? saved.profileFacts : {};
@@ -416,7 +420,10 @@ function restoreSaved02State(options?: { preserveResult?: boolean }): void {
   selectedKeywords.value = Array.isArray(saved.selectedKeywords) ? saved.selectedKeywords : [];
   cityText.value = String(saved.cityText || "");
   if (saved.filterValues && typeof saved.filterValues === "object") {
-    filterValues.value = { boss: {}, zhilian: {}, zhitong: {}, ...saved.filterValues };
+    filterValues.value = {
+      ...Object.fromEntries(PLATFORMS.map((platform) => [platform, {}])),
+      ...saved.filterValues,
+    } as Record<Platform, Record<string, string[]>>;
   }
   profileSummary.value = String(saved.profileSummary || "");
   profileFacts.value = saved.profileFacts && typeof saved.profileFacts === "object" ? saved.profileFacts : {};
