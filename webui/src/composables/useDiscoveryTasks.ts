@@ -797,7 +797,7 @@ async function recrawlUncertain(platformOverride?: Platform) {
       recrawlPlatformGuide.value = { ...counts };
       return;
     }
-    filter = pending[0] || "zhilian";
+    filter = pending[0] || PLATFORMS[0];
   }
   // B096 V3 SC-007: only jobs owned by a real result round can be re-crawled.
   // A legacy failed Track without a result snapshot stays read-only.
@@ -1236,7 +1236,7 @@ async function resetWorkflowInternal(
   // 第 2 页输入（关键词/城市/画像/区县）开新一轮不清：用户拍板"回到第 2 页、切平台
   // 再点执行就是复用这些内容"，只有用户手动改才变。
   // T506：第 3 页筛选草稿仍按平台、随新一轮重置。
-  filterValues.value = { boss: {}, zhilian: {}, zhitong: {}, qiancheng: {} };
+  filterValues.value = Object.fromEntries(PLATFORMS.map((platform) => [platform, {}])) as typeof filterValues.value;
   resumeAnalysis.value = null;
   resumeAnalysisReset.value?.();
   resumeAnalysisPhase.value = "idle";

@@ -9,6 +9,8 @@ from flask import Flask
 from webui.app import create_app
 from webui.flow_api import register_flow_routes
 from webui.flow_abandon import FlowHasActiveTasksError, abandon_unfinished_flow
+from webui.flow_run_lifecycle import sync_flow_track_after_scrape
+from webui.flow_service import FlowService
 from webui.store import TaskStore
 
 
@@ -84,6 +86,38 @@ class FlowAbandonTests(unittest.TestCase):
         self.assertEqual(response.get_json()["flow"]["status"], "stopped")
         self.assertEqual(self._track("zhilian")["status"], "cancelled")
         self.assertEqual(self._track("zhilian")["error_code"], "user_cancelled")
+
+    def test_scrape_ledger_closes_on_success_so_abandon_is_allowed(self):
+        """抓取成功后账本必须落终态，否则同进程内放弃已抓取轮会被 409 拦住。"""
+        search = self.store.create_search_run(
+            self.profile_id, {"platform": "boss", "flow_id": self.flow["id"]}, "scrape",
+        )
+        run_id = search["id"]
+        self.store.create_screening_run(
+            run_id,
+            profile_id=self.profile_id,
+            execution_params={
+                "platform": "boss", "flow_id": self.flow["id"],
+                "profile_id": self.profile_id,
+            },
+        )
+        self.store.update_flow_track(
+            self.flow["id"], "boss", profile_id=self.profile_id, scrape_run_id=run_id,
+        )
+        # 真实现场：抓取执行行已随 write_run 收口，只有 search 账本卡在 queued。
+        self.store.update_screening_run(run_id, status="succeeded")
+        ctx = SimpleNamespace(
+            store=self.store,
+            flow_service=FlowService(self.store, platform_enabled=lambda _platform: True),
+        )
+        sync_flow_track_after_scrape(ctx, run_id, "done")
+        self.assertEqual(self.store.get_search_run(run_id)["status"], "succeeded")
+        # 重复收口必须幂等：状态机不允许 succeeded→succeeded。
+        sync_flow_track_after_scrape(ctx, run_id, "done")
+        self.assertEqual(self.store.get_search_run(run_id)["status"], "succeeded")
+        response = self._abandon()
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()["flow"]["status"], "stopped")
 
     def test_half_success_failed_flow_keeps_done_track_and_results(self):
         run_id = self.store.save_pipeline_result(

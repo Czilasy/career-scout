@@ -77,11 +77,10 @@ class QianchengCdpSource:
 
         return preflight
 
-    @staticmethod
-    def _load_list_runner():
-        from scripts.qiancheng.search import run_search_plan
-
-        return run_search_plan
+    def _load_list_runner(self):
+        from scripts.qiancheng.search import build_plan_runner
+        return build_plan_runner(cancel_check=self._is_cancelled, sleeper=self._sleeper,
+                                 min_page_interval=self.min_page_interval)
 
     def _default_sleeper(self, seconds: float) -> None:
         import time
@@ -388,8 +387,18 @@ class QianchengCdpSource:
                     failed_reason="任务已取消，详情未回放",
                 )
                 continue
+            if not isinstance(job, dict):
+                results[f"idx{index}"] = SourceOutcome.failure(
+                    failed_code="source_invalid_output",
+                    safe_log=_safe_log(
+                        stage="batch", failed_code="source_invalid_output",
+                        counts={"idx": index, "reason": "not_dict"},
+                    ),
+                    failed_reason="详情输入必须是对象",
+                )
+                continue
             ok, reason = self._validate_detail_input(job)
-            key = str((job or {}).get("platform_job_id") or "").strip() or f"idx{index}"
+            key = str(job.get("platform_job_id") or "").strip() or f"idx{index}"
             if not ok:
                 results[key] = SourceOutcome.failure(
                     failed_code="source_invalid_output",

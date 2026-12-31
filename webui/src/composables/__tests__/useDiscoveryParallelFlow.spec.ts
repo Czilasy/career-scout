@@ -1222,6 +1222,11 @@ describe("useDiscoveryParallelFlow", () => {
           ...Object.entries(fields).filter(([key]) => key !== "stage").map(([key, options]) => ({ key, label: key, multiple: true, options })),
         ] } as T;
       }
+      if (url.includes("filter-labels?platform=qiancheng")) {
+        return { platform: "qiancheng", fields: [
+          { key: "experience", label: "经验", multiple: false, options: [{ value: "03", label: "3-5年" }] },
+        ] } as T;
+      }
       return { flow: null } as T;
     };
     const state = useDiscoveryParallelFlow({ profileId: "profile-resume", request });
@@ -1241,8 +1246,19 @@ describe("useDiscoveryParallelFlow", () => {
     expect(state.unifiedValues.recruiter_activity).toEqual(["近一个月"]);
     expect(state.platformValues.boss.experience).toEqual(["106"]);
     expect(state.platformValues.zhilian.experience).toEqual(["106"]);
+    expect(state.platformValues.qiancheng.experience).toEqual(["03"]);
     expect(state.platformValues.boss.stage).toEqual([]);
     expect(state.platformValues.zhilian.company_nature).toEqual([]);
+  });
+
+  it("keeps a platform draft when its schema is unavailable during unified edits", () => {
+    const state = useDiscoveryParallelFlow({
+      profileId: "profile-schema-missing",
+      request: async () => ({}) as never,
+    });
+    state.setPlatformFilters("qiancheng", { company_type: ["01"] });
+    state.setUnifiedFilters("salary", []);
+    expect(state.platformValues.qiancheng.company_type).toEqual(["01"]);
   });
 
   it("projects resume semantics once and preserves later platform tuning when all is reopened", async () => {

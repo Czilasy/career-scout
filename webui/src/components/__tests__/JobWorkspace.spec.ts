@@ -65,6 +65,59 @@ describe("JobWorkspace job count", () => {
     expect(link.attributes("href")).toBe("https://www.job5156.com/dongguan/job_abc123.html");
   });
 
+  it("opens a qiancheng job with the cleaned 51job detail url", () => {
+    const wrapper = mount(JobWorkspace, {
+      props: {
+        jobs: [job({
+          platform: "qiancheng",
+          canonical_url: "https://jobs.51job.com/shanghai/123456.html?from=list#top",
+        })],
+        emptyMessage: "暂无岗位",
+      },
+    });
+    const link = wrapper.get('[data-testid="job-detail"] a[target="_blank"]');
+    expect(link.attributes("href")).toBe("https://jobs.51job.com/shanghai/123456.html");
+  });
+
+  it("does not open a qiancheng job link from a non-official host", () => {
+    const wrapper = mount(JobWorkspace, {
+      props: {
+        jobs: [job({
+          platform: "qiancheng",
+          canonical_url: "https://evil.example.com/shanghai/123456.html",
+        })],
+        emptyMessage: "暂无岗位",
+      },
+    });
+    expect(wrapper.find('[data-testid="job-detail"] a[target="_blank"]').exists()).toBe(false);
+  });
+
+  it("renders array extras as tokens with Chinese labels", () => {
+    const wrapper = mount(JobWorkspace, {
+      props: {
+        jobs: [job({
+          platform: "zhitong",
+          extra: {
+            welfare_list: ["五险一金", "双休"],
+            company_property: "民营",
+            numeric_id: "12345",
+            city_code: "14010000",
+          },
+        })],
+        emptyMessage: "暂无岗位",
+      },
+    });
+    const facts = wrapper.get('[data-testid="job-extra-facts"]');
+    expect(facts.text()).toContain("福利");
+    expect(facts.text()).toContain("五险一金");
+    expect(facts.text()).toContain("双休");
+    expect(facts.text()).toContain("企业性质");
+    expect(facts.text()).toContain("岗位编号");
+    expect(facts.text()).not.toContain("company_property");
+    expect(facts.text()).not.toContain("numeric_id");
+    expect(facts.text()).not.toContain("city_code");
+  });
+
   it("removes empty location dots from job cards and detail", () => {
     const wrapper = mount(JobWorkspace, {
       props: {

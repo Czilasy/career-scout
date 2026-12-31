@@ -26,6 +26,8 @@ export interface OneClickFilterGroup {
   label: string;
   /** 028：单选字段（第 7 类招聘者上次活跃）点新值替换、点已选值取消。 */
   multiple?: boolean;
+  /** 平台能力不提供、仅参与统一映射占位的字段不展示。 */
+  hidden?: boolean;
   sentinel: { label: string; code: string } | null;
   options: Array<[string, string]>;
 }
@@ -62,12 +64,9 @@ const emit = defineEmits<{
 }>();
 
 const values = ref<Record<string, string[]>>({});
-const parallelValues = ref<Record<Platform, Record<string, string[]>>>({
-  boss: {},
-  zhilian: {},
-  zhitong: {},
-  qiancheng: {},
-});
+const parallelValues = ref<Record<Platform, Record<string, string[]>>>(
+  Object.fromEntries(PLATFORMS.map((platform) => [platform, {}])) as Record<Platform, Record<string, string[]>>,
+);
 type ParallelPage = "unified" | Platform;
 const activeParallelPage = ref<ParallelPage>("unified");
 const activeParallelPlatform = computed<Platform>(() =>
@@ -111,7 +110,9 @@ function syncValues() {
 syncValues();
 
 function syncParallelValues() {
-  const next = { boss: {}, zhilian: {}, zhitong: {}, qiancheng: {} } as Record<Platform, Record<string, string[]>>;
+  const next = Object.fromEntries(
+    PLATFORMS.map((platform) => [platform, {}]),
+  ) as Record<Platform, Record<string, string[]>>;
   for (const platform of parallelPlatforms.value) {
     const source = props.platformModelValues?.[platform] || {};
     next[platform] = Object.fromEntries(

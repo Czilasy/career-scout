@@ -9,12 +9,7 @@ import type {
 // 平台显示名唯一权威在树干（discovery.ts）：映射表是树枝，出错时点名靠这份投影，
 // 不在这里写平台名，也不把内部平台码吐给用户（contracts/condition-snapshot.md 第 6 节）。
 import { platformLabel } from "./discovery";
-import {
-  QIANCHENG_EXCLUSIVE_DEFAULTS,
-  QIANCHENG_EXCLUSIVE_KEYS,
-  QIANCHENG_MAPPING,
-  QIANCHENG_UNRESTRICTED_CODES,
-} from "./qiancheng/filterMapping";
+import { PLATFORMS, PLATFORM_FILTER_BRANCHES } from "./platformRegistry";
 
 export const MAPPER_VERSION = "b096-v2-2026-09-27";
 export const UNIFIED_FILTER_FIELDS = [
@@ -99,31 +94,31 @@ type MappingTable = Record<UnifiedFilterField, Record<Platform, Record<string, s
 
 const UNRESTRICTED = "__unrestricted__";
 const MAPPED_FIELDS = new Set<UnifiedFilterField>(UNIFIED_FILTER_FIELDS);
-const EXCLUSIVE_KEYS: Record<Platform, string[]> = {
-  boss: ["stage"],
-  zhilian: ["company_nature"],
-  zhitong: [
-    "company_property", "welfare_tags", "job_category",
-    "update_in", "urgent_only", "sort_by",
-  ],
-  qiancheng: QIANCHENG_EXCLUSIVE_KEYS,
-};
-const EXCLUSIVE_ALL: Record<Platform, PlatformFilterValues> = {
-  boss: { stage: [] },
-  zhilian: { company_nature: [] },
-  zhitong: {
-    company_property: [], welfare_tags: [], job_category: [],
-    update_in: [], urgent_only: [], sort_by: [],
-  },
-  qiancheng: { ...QIANCHENG_EXCLUSIVE_DEFAULTS },
-};
+//: 历史平台由树干内置映射兜底；其余平台必须登记前端树枝。
+const BASE_PLATFORMS: Platform[] = ["boss", "zhilian"];
+const EXTRA_PLATFORMS: Platform[] = PLATFORMS.filter(
+  (platform) => Boolean(PLATFORM_FILTER_BRANCHES[platform]),
+);
+const EXCLUSIVE_KEYS: Record<Platform, string[]> = Object.fromEntries(
+  PLATFORMS.map((platform) => {
+    if (platform === "boss") return [platform, ["stage"]];
+    if (platform === "zhilian") return [platform, ["company_nature"]];
+    return [platform, [...(PLATFORM_FILTER_BRANCHES[platform]?.exclusiveKeys || [])]];
+  }),
+) as Record<Platform, string[]>;
+const EXCLUSIVE_ALL: Record<Platform, PlatformFilterValues> = Object.fromEntries(
+  PLATFORMS.map((platform) => [
+    platform,
+    Object.fromEntries(EXCLUSIVE_KEYS[platform].map((key) => [key, []])),
+  ]),
+) as unknown as Record<Platform, PlatformFilterValues>;
 
 /** 参与映射的前提是已加载该平台筛选 schema；旧调用方只传两平台时保持原行为。 */
 function extraPlatforms(schemas: Partial<Record<Platform, PlatformFilterSchema>>): Platform[] {
-  return (["zhitong", "qiancheng"] as Platform[]).filter((platform) => Boolean(schemas[platform]));
+  return EXTRA_PLATFORMS.filter((platform) => Boolean(schemas[platform]));
 }
 
-export const MAPPING: MappingTable = {
+const BASE_MAPPING: Record<UnifiedFilterField, Partial<Record<Platform, Record<string, string[]>>>> = {
   salary: {
     boss: {
       "5K 以下": ["3K以下", "3-5K"], "5K-10K": ["5-10K"], "10K-20K": ["10-20K"],
@@ -134,11 +129,6 @@ export const MAPPING: MappingTable = {
       "10K-20K": ["10K-15K", "15K-25K"], "20K-50K": ["15K-25K", "25K-35K", "35K-50K"],
       "50K 以上": ["50K以上"],
     },
-    zhitong: {
-      "5K 以下": ["5K以下"], "5K-10K": ["5K-10K"], "10K-20K": ["10K-20K"],
-      "20K-50K": ["20K-50K"], "50K 以上": ["50K以上"],
-    },
-    qiancheng: QIANCHENG_MAPPING.salary,
   },
   experience: {
     boss: {
@@ -149,11 +139,6 @@ export const MAPPING: MappingTable = {
       "经验不限": ["经验不限"], "1年以下": ["经验不限", "1年以下"],
       "1-3年": ["1-3年"], "3-5年": ["3-5年"], "5-10年": ["5-10年"], "10年以上": ["10年以上"],
     },
-    zhitong: {
-      "经验不限": ["不限"], "1年以下": ["1年以内"],
-      "1-3年": ["1-3年"], "3-5年": ["3-5年"], "5-10年": ["5-10年"], "10年以上": ["10年以上"],
-    },
-    qiancheng: QIANCHENG_MAPPING.experience,
   },
   degree: {
     boss: {
@@ -164,11 +149,6 @@ export const MAPPING: MappingTable = {
       "初中及以下": ["初中及以下"], "高中": ["高中"], "中专/中技": ["中专/中技"],
       "大专": ["大专"], "本科": ["本科"], "硕士": ["硕士"], "博士": ["博士"],
     },
-    zhitong: {
-      "初中及以下": ["初中及以下"], "高中": ["高中"], "中专/中技": ["中专"],
-      "大专": ["大专"], "本科": ["本科"], "硕士": ["硕士及以上"], "博士": ["硕士及以上"],
-    },
-    qiancheng: QIANCHENG_MAPPING.degree,
   },
   industry: {
     boss: {
@@ -185,16 +165,6 @@ export const MAPPING: MappingTable = {
       "社交网络": ["互联网/AI/软件/IT服务"], "医疗健康": ["生物/制药/医疗/医美"],
       "生活服务": ["生活服务"], "广告营销/传媒": ["广告/传媒/文化/体育"],
     },
-    zhitong: {
-      "互联网/AI/软件/IT服务": ["互联网/IT/电子/通信"],
-      "电子商务/零售贸易": ["消费品/批发/贸易/零售"],
-      "金融": ["金融"],
-      "游戏/数字文娱": ["互联网/IT/电子/通信", "广告/传媒/文化/体育"],
-      "企业/专业服务": ["专业服务"], "教育培训": ["教育/培训"],
-      "社交网络": ["互联网/IT/电子/通信"], "医疗健康": ["制药/医疗"],
-      "生活服务": ["生活服务"], "广告营销/传媒": ["广告/传媒/文化/体育"],
-    },
-    qiancheng: QIANCHENG_MAPPING.industry,
   },
   scale: {
     boss: {
@@ -206,21 +176,27 @@ export const MAPPING: MappingTable = {
       "100-499人": ["100-299人", "300-499人"], "500-999人": ["500-999人"],
       "1000-9999人": ["1000-9999人"], "10000人以上": ["10000人以上"],
     },
-    zhitong: {
-      "20人以下": ["1-100人"], "20-99人": ["1-100人"],
-      "100-499人": ["100-200人", "200-500人"], "500-999人": ["500-1000人"],
-      "1000-9999人": ["1000-2000人", "2000人以上"], "10000人以上": ["2000人以上"],
-    },
-    qiancheng: QIANCHENG_MAPPING.scale,
   },
   recruiter_activity: {
     boss: { "近一周": ["近一周"], "近一个月": ["近一个月"], "近三个月": ["近三个月"], "近半年": ["近半年"] },
     zhilian: { "近一周": ["近一周"], "近一个月": ["近一个月"], "近三个月": ["近三个月"], "近半年": ["近半年"] },
-    zhitong: { "近一周": ["近一周"], "近一个月": ["近一个月"], "近三个月": ["近三个月"], "近半年": ["近半年"] },
-    // 前程无忧不提供招聘者活跃时间：映射恒为空、不拦截。
-    qiancheng: QIANCHENG_MAPPING.recruiter_activity,
   },
 };
+
+function buildMapping(): MappingTable {
+  const result = {} as MappingTable;
+  for (const field of UNIFIED_FILTER_FIELDS) {
+    const row = { ...BASE_MAPPING[field] } as Record<Platform, Record<string, string[]>>;
+    for (const platform of EXTRA_PLATFORMS) {
+      const mapped = PLATFORM_FILTER_BRANCHES[platform]?.mapping[field];
+      if (mapped) row[platform] = mapped;
+    }
+    result[field] = row;
+  }
+  return result;
+}
+
+export const MAPPING: MappingTable = buildMapping();
 function normalizeList(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return [...new Set(value.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
@@ -235,15 +211,20 @@ function normalizeList(value: unknown): string[] {
  * 岗位自身属性档（智联经验 ``-1``「经验不限」、BOSS 经验 ``101``「经验不限」）
  * 不在表内，按普通档参与硬筛。
  */
-const FIELD_UNRESTRICTED_CODES: Record<Platform, Partial<Record<UnifiedFilterField, readonly string[]>>> = {
+const BASE_UNRESTRICTED_CODES: Partial<Record<Platform, Partial<Record<UnifiedFilterField, readonly string[]>>>> = {
   boss: { salary: ["0"], experience: ["0"], degree: ["0"] },
   zhilian: {
     salary: ["0000,9999999"], experience: ["-99"], degree: ["-1"],
     industry: ["-1"], scale: ["-1"],
   },
-  zhitong: { experience: ["exp_any"] },
-  qiancheng: QIANCHENG_UNRESTRICTED_CODES,
 };
+const FIELD_UNRESTRICTED_CODES: Record<Platform, Partial<Record<UnifiedFilterField, readonly string[]>>> =
+  Object.fromEntries(PLATFORMS.map((platform) => [
+    platform,
+    BASE_UNRESTRICTED_CODES[platform]
+      || PLATFORM_FILTER_BRANCHES[platform]?.unrestrictedCodes
+      || {},
+  ])) as Record<Platform, Partial<Record<UnifiedFilterField, readonly string[]>>>;
 
 function dropTiersBelowUnrestricted(
   platform: Platform,
@@ -335,7 +316,7 @@ function platformFieldValues(
     }
   }
   const unique = [...new Set(selected)];
-  // 平台字段本身单选（如前程无忧）时，统一条件多选只能落第一个码，
+  // 平台字段本身单选（如单值筛选接口）时，统一条件多选只能落第一个码，
   // 避免后端“不允许多选”校验失败后静默截断，也避免本地硬筛按多档放行。
   return fieldIsSingleChoice(schemas[platform], field) ? unique.slice(0, 1) : unique;
 }
@@ -560,7 +541,7 @@ export function validateConditionSnapshot(raw: unknown): ConditionSnapshotV2 {
     boss: layer(value.platformValues, "boss", "platformValues"),
     zhilian: layer(value.platformValues, "zhilian", "platformValues"),
   };
-  for (const platform of ["zhitong", "qiancheng"] as Platform[]) {
+  for (const platform of EXTRA_PLATFORMS) {
     if ((value.platformValues as Record<string, unknown>)[platform] !== undefined) {
       platformValues[platform] = layer(value.platformValues, platform, "platformValues");
     }
@@ -569,7 +550,7 @@ export function validateConditionSnapshot(raw: unknown): ConditionSnapshotV2 {
     boss: layer(value.overrides, "boss", "overrides", false),
     zhilian: layer(value.overrides, "zhilian", "overrides", false),
   };
-  for (const platform of ["zhitong", "qiancheng"] as Platform[]) {
+  for (const platform of EXTRA_PLATFORMS) {
     overrides[platform] = (value.overrides as Record<string, unknown>)[platform] !== undefined
       ? layer(value.overrides, platform, "overrides", false)
       : {};
@@ -593,7 +574,7 @@ export function validateConditionSnapshot(raw: unknown): ConditionSnapshotV2 {
     boss: { stage: exclusive("boss", "stage") },
     zhilian: { company_nature: exclusive("zhilian", "company_nature") },
   };
-  for (const platform of ["zhitong", "qiancheng"] as Platform[]) {
+  for (const platform of EXTRA_PLATFORMS) {
     const hasExclusive = exclusiveRaw[platform] !== undefined;
     (exclusiveValues as Record<string, PlatformFilterValues>)[platform] = Object.fromEntries(
       EXCLUSIVE_KEYS[platform].map((key) => [key, hasExclusive ? exclusive(platform, key) : []]),
@@ -601,7 +582,7 @@ export function validateConditionSnapshot(raw: unknown): ConditionSnapshotV2 {
   }
   // 旧快照缺少新平台层时补齐空默认；私有键只存在于 exclusiveValues 时
   // 回填到 platformValues，保证调用方只读 platformValues 也能拿到完整键。
-  for (const platform of ["zhitong", "qiancheng"] as Platform[]) {
+  for (const platform of EXTRA_PLATFORMS) {
     const layerValues = platformValues[platform]
       ?? normalizePlatformValues(platform, undefined);
     for (const key of EXCLUSIVE_KEYS[platform]) {

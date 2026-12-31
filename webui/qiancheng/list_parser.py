@@ -95,7 +95,7 @@ def parse_list_row(row: dict) -> dict | None:
         "province_name": _text(detail.get("provinceString")),
         "district_name": _text(detail.get("districtString")),
         "company_scale": _text(row.get("companySizeString")),
-        "company_property": _text(row.get("companyTypeString")),
+        "company_type_label": _text(row.get("companyTypeString")),
         "company_industry": _text(row.get("industryType1Str")),
         "welfare_list": _labels_of(row.get("jobWelfareCodeDataList")),
         "keyword_tags": _labels_of(row.get("jobTagsList")),

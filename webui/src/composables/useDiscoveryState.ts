@@ -12,12 +12,17 @@ import {
   normalizeResultVerdict,
   normalizeScopePreview,
   partitionPipelineResult,
+  platformLabel,
   projectResumeSuggestionToSchema,
   shouldConfirmNationalScope,
   TRACK_PROBLEM_STATUSES,
   STAGE_COMPLETED_STATUSES,
 } from "../discovery";
 import { isKnownPlatform, PLATFORMS } from "../platformRegistry";
+
+function platformRecord<T>(factory: () => T): Record<Platform, T> {
+  return Object.fromEntries(PLATFORMS.map((platform) => [platform, factory()])) as Record<Platform, T>;
+}
 import type {
   AdvancedSettingsState,
   CandidateProfile,
@@ -378,12 +383,7 @@ const fieldLabels = ref<Record<string, FieldLabel>>({});
 // T506：筛选草稿分平台独立保存（platform-schema.md L139）。
 // boss.stage 与 zhilian.company_nature 互不串用；公共字段（salary/experience/...）
 // 也按平台隔离，避免切换平台时把 A 平台不支持的值带给 B 平台。
-const filterValues = ref<Record<Platform, Record<string, string[]>>>({
-  boss: {},
-  zhilian: {},
-  zhitong: {},
-  qiancheng: {},
-});
+const filterValues = ref<Record<Platform, Record<string, string[]>>>(platformRecord(() => ({})));
 
 
 const profileSummary = ref("");
@@ -461,9 +461,13 @@ const resultLoaded = ref(false);
 // 结束保存后的内存关闭标记：与持久化 round_context 一起驱动“本轮已结束保存”态。
 const finishedPartial = ref(false);
 // “全部”视图重抓的平台选择引导：展示各平台待确认数量，数量为 0 的平台禁用。
-
-// “全部”视图重抓的平台选择引导：展示各平台待确认数量，数量为 0 的平台禁用。
-const recrawlPlatformGuide = ref<{ boss: number; zhilian: number; zhitong?: number; qiancheng?: number } | null>(null);
+const recrawlPlatformGuide = ref<Record<Platform, number> | null>(null);
+// 引导里的平台行同样从 PLATFORMS 派生，新增平台零改动。
+const recrawlPlatformOptions = computed(() => PLATFORMS.map((platform) => ({
+  platform,
+  label: platformLabel(platform),
+  count: Number(recrawlPlatformGuide.value?.[platform] || 0),
+})));
 
 
 const exportBusy = ref(false);
@@ -540,7 +544,7 @@ watch(resultEpoch, () => {
   recrawlCapsuleDismissed.value = false;
 });
 // 最新轮的结果来源 run；保留平台键以兼容岗位动作和导出调用方。
-const resultRunIds = ref<{ boss: string; zhilian: string; zhitong: string; qiancheng: string }>({ boss: "", zhilian: "", zhitong: "", qiancheng: "" });
+const resultRunIds = ref<Record<Platform, string>>(platformRecord(() => ""));
 // 历史轮次：抽屉状态由独立 composable 持有，历史模式状态留在本视图。
 
 // 历史轮次：抽屉状态由独立 composable 持有，历史模式状态留在本视图。
@@ -637,12 +641,7 @@ const executionSelection = ref<ExecutionSelection>("custom");
 // Spec041 返工：搜索范围预览按平台各存一份（真实验收失败项三）。
 // 切平台只读本平台的预览；旧平台的在飞请求由 scopePreviewReqId 与"请求平台
 // 复核"双重作废，绝不把旧平台响应写到新平台。
-const scopePreviewByPlatform = ref<Record<Platform, FrozenSearchScope | null>>({
-  boss: null,
-  zhilian: null,
-  zhitong: null,
-  qiancheng: null,
-});
+const scopePreviewByPlatform = ref<Record<Platform, FrozenSearchScope | null>>(platformRecord(() => null));
 
 const scopePreview = computed<FrozenSearchScope | null>({
   get: () => scopePreviewByPlatform.value[draftPlatform.value] ?? null,
@@ -1162,6 +1161,7 @@ const filterGroups = computed(() => {
   const schema = schemaRef.value;
   if (!schema) return [];
   return schema.fields
+    .filter((field) => field.hidden !== true)
     .map((field) => {
       const sentinelOpt = field.options.find(
         (opt) => opt.value === "0" || FILTER_SENTINEL_LABELS.has(opt.label),
@@ -1362,7 +1362,7 @@ function resetForProfileSwitch(this: NavigationOwner | undefined): void {
   // 不回写（否则会把新画像的草稿清掉）。
   clearSearchDraftRefs();
   fieldLabels.value = {};
-  filterValues.value = { boss: {}, zhilian: {}, zhitong: {}, qiancheng: {} };
+  filterValues.value = platformRecord(() => ({}));
   profileSummary.value = "";
   profileFacts.value = {};
   resumeAnalysis.value = null;
@@ -1400,7 +1400,7 @@ function resetForProfileSwitch(this: NavigationOwner | undefined): void {
   interruptedRunId.value = "";
   restoredTaskHint.value = "";
   recrawlPlatformGuide.value = null;
-  scopePreviewByPlatform.value = { boss: null, zhilian: null, zhitong: null, qiancheng: null };
+  scopePreviewByPlatform.value = platformRecord(() => null);
   scopePreviewBusy.value = false;
   scopePreviewReqId.value += 1;
   autoScreenArmed.value = false;
@@ -1821,6 +1821,7 @@ return {
   resultLoaded,
   finishedPartial,
   recrawlPlatformGuide,
+  recrawlPlatformOptions,
   exportBusy,
   finishSaveBusy,
   cancelBusy,

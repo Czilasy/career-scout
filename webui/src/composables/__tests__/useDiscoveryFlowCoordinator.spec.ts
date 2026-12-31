@@ -121,7 +121,7 @@ describe("useDiscoveryFlowCoordinator 灵动岛轨道事实与新轮清旧成绩
 describe("useDiscoveryFlowCoordinator 聚合平台子集", () => {
   it("对话框只按选中的平台准备，未选平台的停用不拦本轮", async () => {
     const { state, flow, coordinator, scope } = build(() => ["boss", "zhitong"]);
-    const prepare = vi.spyOn(flow, "prepareDialog").mockImplementation(async () => ({}));
+    const prepare = vi.spyOn(flow, "prepareDialog").mockImplementation(async () => ({}) as never);
     flow.platformSchemas.qiancheng = { enabled_for_new_tasks: false } as never;
 
     state.oneClickOpen.value = true;

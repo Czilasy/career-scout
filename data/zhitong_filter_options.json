@@ -1,6 +1,7 @@
 {
  "filter_schema_version": 1,
  "generated_at": "2026-12-30",
+ "verified_at": "2026-12-30",
  "source": "official /api/dictionary/* (logged-in page fetch)",
  "dictionaries": {
   "degree2": [

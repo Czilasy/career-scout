@@ -151,6 +151,7 @@ const {
   resultsBootstrapPending,
   finishedPartial,
   recrawlPlatformGuide,
+  recrawlPlatformOptions,
   exportBusy,
   finishSaveBusy,
   cancelBusy,
@@ -1045,12 +1046,9 @@ watch(restoredTaskHint, (value) => {
         <ContinuePlatformGuide v-if="!historyMode && roundFlow.continueGuide" :guide="roundFlow.continueGuide" @choose="roundFlow.chooseContinuePlatform" @cancel="roundFlow.cancelContinueGuide" />
         <div v-if="!historyMode && activeCategory === 'uncertain' && recrawlPlatformGuide" class="recrawl-guide" data-testid="recrawl-platform-guide" role="dialog" aria-label="选择重抓平台">
           <p class="recrawl-guide-title">选择要重抓的平台</p>
-          <p class="recrawl-guide-counts">BOSS {{ recrawlPlatformGuide.boss }} · 智联 {{ recrawlPlatformGuide.zhilian }} · 智通 {{ recrawlPlatformGuide.zhitong || 0 }} · 前程 {{ recrawlPlatformGuide.qiancheng || 0 }}</p>
+          <p class="recrawl-guide-counts"><span v-for="(item, index) in recrawlPlatformOptions" :key="item.platform">{{ index ? " · " : "" }}{{ item.label }} {{ item.count }}</span></p>
           <div class="recrawl-guide-actions">
-            <button type="button" class="button secondary small" data-testid="recrawl-choose-boss" :disabled="recrawlPlatformGuide.boss === 0" @click="chooseRecrawlPlatform('boss')">重抓 BOSS（{{ recrawlPlatformGuide.boss }}）</button>
-            <button type="button" class="button secondary small" data-testid="recrawl-choose-zhilian" :disabled="recrawlPlatformGuide.zhilian === 0" @click="chooseRecrawlPlatform('zhilian')">重抓 智联（{{ recrawlPlatformGuide.zhilian }}）</button>
-            <button type="button" class="button secondary small" data-testid="recrawl-choose-zhitong" :disabled="(recrawlPlatformGuide.zhitong || 0) === 0" @click="chooseRecrawlPlatform('zhitong')">重抓 智通（{{ recrawlPlatformGuide.zhitong || 0 }}）</button>
-            <button type="button" class="button secondary small" data-testid="recrawl-choose-qiancheng" :disabled="(recrawlPlatformGuide.qiancheng || 0) === 0" @click="chooseRecrawlPlatform('qiancheng')">重抓 前程（{{ recrawlPlatformGuide.qiancheng || 0 }}）</button>
+            <button v-for="item in recrawlPlatformOptions" :key="item.platform" type="button" class="button secondary small" :data-testid="`recrawl-choose-${item.platform}`" :disabled="item.count === 0" @click="chooseRecrawlPlatform(item.platform)">重抓 {{ item.label }}（{{ item.count }}）</button>
             <button type="button" class="button danger small" data-testid="recrawl-guide-cancel" @click="recrawlPlatformGuide = null">取消</button>
           </div>
         </div>

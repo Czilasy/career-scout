@@ -29,6 +29,16 @@ class QianchengPlatformTests(unittest.TestCase):
              "recruiter_activity", "company_type"],
         )
         self.assertEqual(len(reg.city_catalog.entries), 386)
+        activity = next(
+            field for field in reg.filter_schema.fields
+            if field.key == "recruiter_activity"
+        )
+        self.assertTrue(activity.hidden)
+
+    def test_qiancheng_districts_are_empty_not_unknown_platform(self):
+        from webui.location_scope import platform_districts
+
+        self.assertEqual(platform_districts("qiancheng", "上海"), [])
 
     def test_login_space_is_isolated(self):
         space = resolve_login_space(

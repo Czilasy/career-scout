@@ -12,7 +12,7 @@
 // ---------------------------------------------------------------------------
 import { apiRequest } from "./api";
 import type { Platform } from "./types";
-import { isKnownPlatform } from "./platformRegistry";
+import { isKnownPlatform, PLATFORM_URL_NORMALIZERS } from "./platformRegistry";
 
 // ---------------------------------------------------------------------------
 // 生命周期类型
@@ -322,26 +322,8 @@ export function safeCanonicalUrl(platform: Platform, rawUrl: string | null | und
   const port = parsed.port;
   if (port && port !== "443") return null;
   const host = parsed.hostname.toLowerCase();
-  if (platform === "zhitong") {
-    // 智通：job5156.com 子域 + /<城市>/job_<编号> 详情路径；剥离 query 与 fragment。
-    if (parsed.protocol !== "https:") return null;
-    if (host !== "job5156.com" && !host.endsWith(".job5156.com")) return null;
-    if (!/^\/[^/]+\/job_[^/]+$/.test(parsed.pathname)) return null;
-    const clean = new URL(parsed.toString());
-    clean.search = "";
-    clean.hash = "";
-    return clean.toString();
-  }
-  if (platform === "qiancheng") {
-    // 前程无忧：只放行 jobs.51job.com / we.51job.com，详情路径为 /<城市>/<id>.html。
-    if (parsed.protocol !== "https:") return null;
-    if (host !== "jobs.51job.com" && host !== "we.51job.com") return null;
-    if (!/^\/[A-Za-z0-9_-]+\/\d+\.html$/.test(parsed.pathname)) return null;
-    const clean = new URL(parsed.toString());
-    clean.search = "";
-    clean.hash = "";
-    return clean.toString();
-  }
+  const normalizer = PLATFORM_URL_NORMALIZERS[platform];
+  if (normalizer) return normalizer(parsed);
   if (platform === "zhilian") {
     // 智联：host 恰为 zhaopin.com / www.zhaopin.com；path 为 jobdetail/<id>.htm；
     // http 升级 https；剥离 query 与 fragment。

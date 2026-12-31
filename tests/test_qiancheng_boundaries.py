@@ -40,6 +40,40 @@ TRUNK_FILES = (
 
 LEAF_TOKENS = ("51job", "jobDescribe", "isPromotion", "isExpire", "020000", "companyType")
 
+FRONTEND_TRUNK_FILES = (
+    "webui/src/parallelFilterMapping.ts",
+    "webui/src/types.ts",
+    "webui/src/composables/useDiscoveryState.ts",
+    "webui/src/composables/useDiscoveryParallelFlow.ts",
+    "webui/src/composables/useDiscoveryResults.ts",
+    "webui/src/composables/useDiscoveryFlowCoordinator.ts",
+    "webui/src/composables/useDiscoveryTasks.ts",
+    "webui/src/composables/useDiscoverySearch.ts",
+    "webui/src/composables/useScreenRoundFlow.ts",
+    "webui/src/views/DiscoveryView.vue",
+    "webui/src/components/ResultHistoryDrawer.vue",
+    "webui/src/components/JobWorkspace.vue",
+    "webui/src/components/OneClickScreenDialog.vue",
+    "webui/src/components/BrowserAccountsDialog.vue",
+)
+
+BACKEND_TRUNK_FILES = (
+    "webui/core_api.py",
+    "webui/account_round_robin_sources.py",
+    "webui/store_flow_core.py",
+    "webui/platforms_filters.py",
+    "webui/recruiter_activity.py",
+    "webui/core.py",
+    "webui/flow_preflight_recovery.py",
+)
+
+FRONTEND_EXTRA_TRUNK_FILES = (
+    "webui/src/jobFeedback.ts",
+    "webui/src/App.vue",
+)
+
+NEW_PLATFORM_TOKENS = ("zhitong", "qiancheng", "智通", "前程")
+
 
 def _imports(path: Path) -> list[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -78,6 +112,12 @@ class QianchengBoundaryTests(unittest.TestCase):
         for other in ("zhitong_filter_options.json", "zhitong_city_codes.json", "zhilian_city_codes.json"):
             text = (ROOT / "data" / other).read_text(encoding="utf-8")
             self.assertNotIn("qiancheng", text)
+
+    def test_frontend_and_backend_trunk_have_no_new_platform_names(self):
+        for relative in FRONTEND_TRUNK_FILES + FRONTEND_EXTRA_TRUNK_FILES + BACKEND_TRUNK_FILES:
+            text = (ROOT / relative).read_text(encoding="utf-8")
+            for token in NEW_PLATFORM_TOKENS:
+                self.assertNotIn(token, text, f"{relative} contains {token}")
 
     def test_qiancheng_city_codes_are_not_other_platform_codes(self):
         payload = json.loads(

@@ -1538,6 +1538,43 @@ describe("useDiscoveryResults Flow export and result sources", () => {
     vi.unstubAllGlobals();
   });
 
+  it("exports every track-owned snapshot for a four-platform merged Flow result", async () => {
+    apiRequestMock.mockResolvedValue({
+      ok: true,
+      results: {
+        flow_id: "flow-export-four",
+        selection: "all",
+        status: "done",
+        tracks: [
+          { platform: "boss", status: "done", result_run_id: "result-boss", jobs: [], dropped: [] },
+          { platform: "zhilian", status: "done", result_run_id: "result-zhilian", jobs: [], dropped: [] },
+          { platform: "zhitong", status: "done", result_run_id: "result-zhitong", jobs: [], dropped: [] },
+          { platform: "qiancheng", status: "done", result_run_id: "result-qiancheng", jobs: [], dropped: [] },
+        ],
+      },
+    });
+    const state = useDiscoveryState({ profileId: "flow-export-test" }, () => {});
+    const deps = makeDeps();
+    const results = createResults(state, deps, ref("flow-export-four"));
+    await results.loadLatestResult();
+
+    const fetchMock = vi.fn(async () => new Response("title\n", {
+      status: 200,
+      headers: { "Content-Disposition": "attachment; filename=career_scout_jobs_all.csv" },
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("URL", { createObjectURL: vi.fn(() => "blob:csv"), revokeObjectURL: vi.fn() });
+
+    await results.exportResultCsv();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/pipeline-result/export.csv?run_ids=result-boss,result-zhilian,result-zhitong,result-qiancheng&profile_id=platform-result-test",
+      expect.anything(),
+    );
+    expect(deps.notify).toHaveBeenCalledWith("已导出匹配/不匹配分组 CSV", "success", { kind: "export" });
+    vi.unstubAllGlobals();
+  });
+
   it("049 修复12: 收藏与取消收藏提示携带业务 kind=interest 供事件级去重", async () => {
     apiRequestMock.mockResolvedValue({ ok: true });
     const state = useDiscoveryState({ profileId: "platform-result-test" }, () => {});

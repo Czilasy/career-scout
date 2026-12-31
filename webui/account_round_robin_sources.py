@@ -61,38 +61,11 @@ def clone_source(source: Any, account_id: str, *, run_id: str = "") -> Any:
             run_id=str(run_id or getattr(source, "run_id", "") or ""),
             cancel_event=cancel_event,
         )
-    if platform == "zhitong":
-        from webui.zhitong.source import ZhitongCdpSource
-        return ZhitongCdpSource(
-            browser_account=str(account_id),
-            cdp_port=int(getattr(source, "cdp_port", 9224) or 9224),
-            profile_key=f"zhitong:{account_id}",
-            breaker=None,
-            preflight_runner=getattr(source, "_preflight_runner", None),
-            list_runner=getattr(source, "_list_runner", None),
-            detail_runner=getattr(source, "_detail_runner", None),
-            batch_detail_runner=getattr(source, "_batch_detail_runner", None),
-            coarse_filter_provider=getattr(source, "_coarse_filter_provider", None),
-            on_detail_extra=getattr(source, "_on_detail_extra", None),
-            run_id=str(run_id or getattr(source, "run_id", "") or ""),
-            cancel_event=cancel_event,
-        )
-    if platform == "qiancheng":
-        from webui.qiancheng.source import QianchengCdpSource
-        return QianchengCdpSource(
-            browser_account=str(account_id),
-            cdp_port=int(getattr(source, "cdp_port", 9225) or 9225),
-            profile_key=f"qiancheng:{account_id}",
-            breaker=None,
-            preflight_runner=getattr(source, "_preflight_runner", None),
-            list_runner=getattr(source, "_list_runner", None),
-            coarse_filter_provider=getattr(source, "_coarse_filter_provider", None),
-            run_id=str(run_id or getattr(source, "run_id", "") or ""),
-            cancel_event=cancel_event,
-        )
     cls = type(source)
+    platform_key = str(platform or "")
     kwargs: dict[str, Any] = {
         "browser_account": str(account_id),
+        "profile_key": f"{platform_key}:{account_id}" if platform_key else None,
         "run_id": str(run_id or getattr(source, "run_id", "") or ""),
         "cancel_event": cancel_event,
     }
@@ -106,9 +79,16 @@ def clone_source(source: Any, account_id: str, *, run_id: str = "") -> Any:
     aliases = {
         "executor": "_executor",
         "runner": "_runner",
+        "preflight_runner": "_preflight_runner",
+        "list_runner": "_list_runner",
+        "detail_runner": "_detail_runner",
+        "batch_detail_runner": "_batch_detail_runner",
+        "coarse_filter_provider": "_coarse_filter_provider",
+        "on_detail_extra": "_on_detail_extra",
+        "sleeper": "_sleeper",
     }
     for name, parameter in parameters.items():
-        if name in {"self", "browser_account", "run_id", "cancel_event", "cdp_port"}:
+        if name in {"self", "browser_account", "profile_key", "run_id", "cancel_event", "cdp_port"}:
             continue
         if parameter.kind not in (parameter.POSITIONAL_OR_KEYWORD, parameter.KEYWORD_ONLY):
             continue

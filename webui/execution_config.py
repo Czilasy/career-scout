@@ -377,7 +377,7 @@ def _validate_scope_cities(platform: str, cities: list[str] | None) -> list[str]
     """按平台校验城市：旧码表优先（BOSS 别名/禁用语义不变），失败再用平台目录补足。
 
     树木分层：城市码是各平台树叶，树干不得只认某一个平台的码表；注册表里
-    有城市目录的平台（当前为智联、智通）允许使用自己的城市名。
+    有城市目录的平台（由注册表声明）允许使用自己的城市名。
     """
     try:
         return validate_cities(cities)

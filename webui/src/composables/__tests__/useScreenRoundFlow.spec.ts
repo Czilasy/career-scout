@@ -285,7 +285,7 @@ describe("useScreenRoundFlow", () => {
     const { refs, api } = makeDeps();
     const flow = useScreenRoundFlow({ refs, api });
     flow.registerRoundContext("boss", roundContext());
-    flow.continueGuide.value = { boss: true, zhilian: false };
+    flow.continueGuide.value = { boss: true, zhilian: false, zhitong: false, qiancheng: false };
     flow.clearRoundContext();
     expect(flow.roundContexts.value).toEqual({});
     expect(flow.continueGuide.value).toBeNull();

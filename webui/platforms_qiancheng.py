@@ -108,6 +108,8 @@ def build_qiancheng_filter_schema() -> PlatformFilterSchema:
             label=qc_filters.FIELD_LABELS[key],
             multiple=False,
             options=tuple(FilterOption(value=value, label=label) for value, label in pairs),
+            # 前程无忧不提供招聘者活跃时间：统一映射仍需该键占位，但不展示。
+            hidden=key == recruiter_activity.FIELD_KEY,
         ))
     enabled = bool(fields) and all(field.options for field in fields)
     return PlatformFilterSchema(
@@ -174,6 +176,9 @@ def _register_qiancheng() -> PlatformRegistry:
         resolve_login_space_fn=resolve_qiancheng_login_space,
         source_factory=None,
         supports_business_area=False,
+        # 前程无忧只有城市码，没有区县；返回空目录而不是让通用层报“未知平台”。
+        districts_provider=lambda _city: [],
+        district_finder=lambda _city, _code: None,
     )
     register_platform(registry)
     return registry

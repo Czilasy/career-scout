@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from webui.constants import CLEANUP_EXPIRED_DAYS
-# 051 迁移备份判定属于智通树枝，使用时延迟导入，避免树干顶层依赖树枝。
+# 迁移备份判定属于平台迁移树枝，使用时延迟导入，避免树干顶层依赖树枝。
 from webui.store_helpers import (
     latest_screening_run_for_source,
     _CST,

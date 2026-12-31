@@ -999,6 +999,23 @@ class LoginSpaceIsolationTests(unittest.TestCase):
         )
         self.assertFalse(ok2)
 
+    def test_delete_blocked_by_qiancheng_port_use(self):
+        """前程 profile 被 9225 占用 → 阻断删除。"""
+        from webui.platform_specs import derive_profile_dir
+
+        qiancheng_dir = derive_profile_dir("qiancheng", "/tmp/profile-a")
+        ok, reason = check_browser_account_delete(
+            "a",
+            boss_profile_dir="/tmp/profile-a",
+            running_locks=[],
+            port_profiles_boss=[],
+            port_profiles_zhilian=[],
+            port_profiles_by_platform={"qiancheng": [qiancheng_dir]},
+        )
+        self.assertFalse(ok)
+        self.assertIn("browser_in_use", reason)
+        self.assertIn("qiancheng", reason)
+
     def test_delete_does_not_leak_profile_paths_in_reason(self):
         """delete reason 不含 profile 路径。"""
         ok, reason = check_browser_account_delete(

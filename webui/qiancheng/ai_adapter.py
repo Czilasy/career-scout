@@ -71,12 +71,6 @@ class QianchengAiAdapter(PlatformAiAdapter):
 
     filter_fields = ("experience", "degree", "scale", "industry")
 
-    #: 官方「无需经验」「无学历要求」是字段级不限制：远端不下发，本地放行。
-    _UNRESTRICTED_CODES: dict[str, frozenset[str]] = {
-        "experience": frozenset({"06"}),
-        "degree": frozenset({"07"}),
-    }
-
     def option_maps(self, field: str) -> tuple[dict[str, str], dict[str, str]]:
         from webui.platforms import get_platform
 
@@ -95,7 +89,9 @@ class QianchengAiAdapter(PlatformAiAdapter):
         return ""
 
     def is_unrestricted(self, field: str, code: object) -> bool:
-        return str(code) in self._UNRESTRICTED_CODES.get(field, frozenset())
+        # 「无需经验」「无学历要求」是真实岗位属性，不是字段级不限制：
+        # 远端会下发对应码，本地筛选也必须按该码拦截。
+        return False
 
     def screen_hard_fields_text(self, *, domain_active=False) -> str:
         return "薪资/经验/学历/规模" if domain_active else "薪资/经验/学历/规模/行业"
@@ -144,7 +140,12 @@ class QianchengAiAdapter(PlatformAiAdapter):
         }
 
     def job_experience_codes(self, job: dict) -> set[str]:
-        return self._codes_by_label(self.job_field_text(job, "experience"), "experience")
+        codes = self._codes_by_label(self.job_field_text(job, "experience"), "experience")
+        # 「在校生/应届生」与「无需经验」都落在统一条件「1年以下」；
+        # 单值远端只能选一档，本地硬筛把两档视为同一区间，避免误杀。
+        if codes & {"01", "06"}:
+            codes |= {"01", "06"}
+        return codes
 
     def job_degree_codes(self, job: dict) -> set[str]:
         return self._codes_by_label(self.job_field_text(job, "degree"), "degree")

@@ -11,9 +11,9 @@ import re
 from urllib.parse import quote, urlsplit
 
 from webui import recruiter_activity
+from webui.zhitong.activity import normalize_activity as normalize_zhitong_activity
 from webui.platforms_registry import register_platform
 from webui.platforms_schema import (
-    ZHITONG_DEFAULT_CDP_PORT,
     CityEntry,
     FilterField,
     FilterOption,
@@ -24,6 +24,8 @@ from webui.platforms_schema import (
     _MSG_BOSS_PROFILE_DIR_REQUIRED,
     _MSG_BROWSER_ACCOUNT_REQUIRED,
 )
+
+ZHITONG_DEFAULT_CDP_PORT = 9224
 from webui.zhitong import filters as zt_filters
 
 ZHITONG_FILTER_SCHEMA_VERSION = zt_filters.ZHITONG_FILTER_SCHEMA_VERSION
@@ -317,6 +319,7 @@ def _register_zhitong() -> PlatformRegistry:
         source_factory=None,
         districts_provider=zt_filters.list_zhitong_districts,
         district_finder=zt_filters.find_zhitong_district,
+        activity_normalizer=normalize_zhitong_activity,
         supports_business_area=False,
     )
     register_platform(registry)

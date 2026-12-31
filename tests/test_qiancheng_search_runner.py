@@ -80,6 +80,14 @@ class QianchengSearchRunnerTests(unittest.TestCase):
             classify_page_payload({"url": "https://login.51job.com/x", "text": "请登录"}),
             "login_wall",
         )
+        # 游客页正文里的登录引导文案不能把整轨判成登录墙。
+        self.assertEqual(
+            classify_page_payload({
+                "url": "https://we.51job.com/pc/search",
+                "text": "登录后查看更多岗位，游客也可以直接搜索。",
+            }),
+            "ok",
+        )
 
     def test_target_pages_stops_cleanly(self):
         result = run_search_plan(

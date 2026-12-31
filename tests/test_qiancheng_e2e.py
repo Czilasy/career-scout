@@ -28,8 +28,13 @@ _TERMINAL = {
 _TIMEOUT_SECONDS = 60.0
 
 
-def _fake_list_runner(plan: dict) -> dict:
-    """浏览器边界替身：回放一页 51job 列表响应，解析与过滤走真实代码。"""
+def _fake_list_runner(plan: dict, *, on_page_completed=None, cancel_check=None,
+                      sleeper=None, page_interval=None, **_) -> dict:
+    """浏览器边界替身：回放一页 51job 列表响应，解析与过滤走真实代码。
+
+    关键字参数与真实 ``scripts.qiancheng.search.run_search_plan`` 一致：
+    source 会把页回调、取消探针和页间隔按关键字传进来。
+    """
     payload = json.loads(_FIXTURE.read_text(encoding="utf-8"))
     items = payload["resultbody"]["job"]["items"]
     jobs, counts = filter_page_items(items)
@@ -51,7 +56,7 @@ def _fake_list_runner(plan: dict) -> dict:
         "stop_reason": "page_limit",
         "total_count": int(payload["resultbody"]["job"]["totalCount"]),
     }
-    callback = plan.get("on_page_completed")
+    callback = on_page_completed or plan.get("on_page_completed")
     if callback is not None:
         callback(event)
     return {"signal": "ok", "jobs": jobs, "quality_counts": counts}

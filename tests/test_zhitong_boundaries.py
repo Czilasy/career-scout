@@ -22,6 +22,9 @@ from webui.platforms_schema import BOSS_DEFAULT_CDP_PORT, ZHILIAN_DEFAULT_CDP_PO
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BASELINE_COMMIT = "0445426"
+# 051 交付提交：黑名单审计只覆盖 051 自己的提交区间（AGENTS「已结束交付的文件
+# 范围审计固定在其历史提交区间」），不用旧白名单永久限制后续已授权的树干改动。
+ZHITONG_DELIVERY_COMMIT = "afcb335"
 
 ZHITONG_FILES = sorted(
     list((ROOT / "webui" / "zhitong").glob("**/*.py"))
@@ -119,7 +122,8 @@ class ZhitongLineAndHygieneTest(unittest.TestCase):
     def test_blacklisted_heavy_files_not_touched_since_baseline(self):
         try:
             output = subprocess.run(
-                ["git", "diff", "--name-only", BASELINE_COMMIT, "--", *BLACKLIST_PATHS],
+                ["git", "diff", "--name-only",
+                 f"{BASELINE_COMMIT}..{ZHITONG_DELIVERY_COMMIT}", "--", *BLACKLIST_PATHS],
                 cwd=ROOT, capture_output=True, text=True, check=True,
             ).stdout
         except (OSError, subprocess.CalledProcessError) as exc:

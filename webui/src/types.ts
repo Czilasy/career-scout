@@ -208,6 +208,7 @@ export interface FilterField {
   key: string;
   label: string;
   multiple: boolean;
+  hidden?: boolean;
   options: FilterOption[];
 }
 
@@ -482,15 +483,7 @@ export interface ConditionSnapshotV2 {
   unifiedValues: UnifiedFilterValues;
   platformValues: Partial<Record<Platform, PlatformFilterValues>>;
   overrides: Partial<Record<Platform, PlatformFilterValues>>;
-  exclusiveValues: {
-    boss?: { stage?: string[] };
-    zhilian?: { company_nature?: string[] };
-    zhitong?: {
-      company_property?: string[]; welfare_tags?: string[]; job_category?: string[];
-      update_in?: string[]; urgent_only?: string[]; sort_by?: string[];
-    };
-    qiancheng?: { company_type?: string[] };
-  };
+  exclusiveValues: Partial<Record<Platform, PlatformFilterValues>>;
 }
 
 /** V2 配置包快照；V1 仍没有该字段且读取时视为空白。 */

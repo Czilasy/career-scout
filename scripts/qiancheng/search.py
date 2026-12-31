@@ -77,7 +77,10 @@ def classify_page_payload(payload: object) -> str:
         return "rate_limited"
     if any(marker.lower() in lowered for marker in _VERIFY_MARKERS):
         return "verification"
-    if "login.51job.com" in url or any(marker in text for marker in _LOGIN_WALL_MARKERS):
+    if "login.51job.com" in url:
+        # 游客搜索页本身可能带「登录后查看更多」引导文案；页面级预检只认
+        # 真正跳到登录域的 URL，避免把游客态误判成登录墙。列表响应仍按
+        # 正文文案识别登录墙。
         return "login_wall"
     return "ok"
 
@@ -287,6 +290,24 @@ def run_search_plan(
     finally:
         if session is not None:
             session.close()
+
+
+def build_plan_runner(*, cancel_check, sleeper, min_page_interval):
+    """把 source 的取消/睡眠钩子绑进 ``run_search_plan`` 的关键字参数。
+
+    ``run_search_plan`` 的页回调、取消探针和页间隔都是关键字参数，plan 里
+    的同名键只是 source 内部中转，不能指望 runner 自己读取。
+    """
+    def _runner(plan_item):
+        return run_search_plan(
+            plan_item,
+            on_page_completed=plan_item.get("on_page_completed"),
+            cancel_check=cancel_check,
+            sleeper=sleeper,
+            page_interval=float(plan_item.get("page_interval") or min_page_interval),
+        )
+
+    return _runner
 
 
 def _extract_items(payload: dict) -> tuple[list, int]:

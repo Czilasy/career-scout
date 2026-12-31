@@ -35,7 +35,7 @@ class QianchengListParserTests(unittest.TestCase):
         self.assertEqual(job["extra"]["salary_min"], item["jobSalaryMin"])
         self.assertEqual(job["extra"]["salary_max"], item["jobSalaryMax"])
         self.assertEqual(job["extra"]["company_scale"], item["companySizeString"])
-        self.assertEqual(job["extra"]["company_property"], item["companyTypeString"])
+        self.assertEqual(job["extra"]["company_type_label"], item["companyTypeString"])
         self.assertEqual(job["extra"]["company_industry"], item["industryType1Str"])
         self.assertEqual(job["extra"]["hr_name"], item["hrName"])
         self.assertEqual(job["extra"]["hr_position"], item["hrPosition"])

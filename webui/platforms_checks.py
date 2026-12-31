@@ -173,7 +173,7 @@ def check_browser_account_delete(
     running_locks: list[dict],
     port_profiles_boss: list[str],
     port_profiles_zhilian: list[str],
-    port_profiles_zhitong: list[str] | None = None,
+    port_profiles_by_platform: dict[str, list[str]] | None = None,
 ) -> tuple[bool, str]:
     """检查账号删除是否允许（T210）。
 
@@ -204,11 +204,9 @@ def check_browser_account_delete(
     data_dir_key = selection_data_dir_key()
     from webui.platform_specs import PLATFORM_SPECS, derive_profile_dir
 
-    port_profiles = {
-        "boss": port_profiles_boss,
-        "zhilian": port_profiles_zhilian,
-        "zhitong": port_profiles_zhitong or [],
-    }
+    port_profiles = dict(port_profiles_by_platform or {})
+    port_profiles.setdefault("boss", port_profiles_boss)
+    port_profiles.setdefault("zhilian", port_profiles_zhilian)
     if boss_profile_dir:
         for spec in PLATFORM_SPECS:
             platform_dir = effective_data_dir(

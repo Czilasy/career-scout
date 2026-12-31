@@ -33,8 +33,7 @@ __all__ = [
     "apply_to_screening_input",
 ]
 
-#: 单向跨平台去重对手表由平台注册点派生（不遍历总名单，防总名单扩张污染）。
-#: BOSS 只对智联、智联只对 BOSS；智通与 BOSS+智联去重；前程无忧对比三平台。
+#: 单向跨平台去重对手表由平台注册点派生（各树枝登记自己的对端，不遍历总名单）。
 DEDUPE_PEER_PLATFORMS: dict[str, tuple[str, ...]] = {
     spec.key: spec.dedupe_peers for spec in PLATFORM_SPECS
 }

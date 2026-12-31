@@ -197,14 +197,14 @@ class FlowStoreSupportMixin:
     def _flow_selection(value):
             value = str(value or "").strip().lower()
             if value not in _FLOW_SELECTIONS:
-                raise ValueError("selection must be all, boss, zhilian, or zhitong")
+                raise ValueError(f"selection must be all or one of: {', '.join(FLOW_PLATFORMS)}")
             return value
 
     @staticmethod
     def _flow_platform(value):
             value = str(value or "").strip().lower()
             if value not in _FLOW_PLATFORM_SET:
-                raise ValueError("platform must be boss, zhilian, or zhitong")
+                raise ValueError(f"platform must be one of: {', '.join(FLOW_PLATFORMS)}")
             return value
 
     @staticmethod

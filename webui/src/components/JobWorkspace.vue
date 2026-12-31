@@ -13,7 +13,8 @@ import type { FilterState, SortKey } from "../listFilter";
 import type { JobItem, PageScene, Platform, SceneIdentity } from "../types";
 import { cleanJobLocation } from "../location";
 import { normalizeResultVerdict, platformLabel as platformDisplayName } from "../discovery";
-import { PLATFORMS } from "../platformRegistry";
+import { PLATFORMS, PLATFORM_BADGE_STYLES, isKnownPlatform } from "../platformRegistry";
+import { safeCanonicalUrl } from "../jobFeedback";
 import { createThrottle, useDiscoverySceneState } from "../composables/useDiscoverySceneState";
 
 const props = withDefaults(defineProps<{
@@ -21,7 +22,7 @@ const props = withDefaults(defineProps<{
   batchSize?: number;
   emptyMessage: string;
   deferMobileDetail?: boolean;
-  /** 结果页平台筛选档位；非空时列表头部渲染全部/BOSS/智联/智通滑块（纯展示层过滤由父组件做）。 */
+  /** 结果页平台筛选档位；非空时列表头部渲染全部/各平台滑块（纯展示层过滤由父组件做）。 */
   platformFilter?: "" | "all" | Platform;
   /**
    * 结果加载代次（contracts/filter-sort.md §6 resultEpoch 信号）：
@@ -415,44 +416,27 @@ function company(job: JobItem): string {
   return String(job.company || job.boss_name || "公司待确认");
 }
 
-// T511：按 job.platform 选 host 白名单（platform-schema.md L196-216）。
-// 不按 URL 猜平台 — job.platform 是后端权威来源；缺失时退化为 BOSS 兼容旧结果。
+function badgeStyle(platform?: string) {
+  const key = isKnownPlatform(platform)
+    ? String(platform).trim().toLowerCase() as Platform
+    : "boss";
+  const badge = PLATFORM_BADGE_STYLES[key];
+  return {
+    color: badge.ink,
+    background: badge.background,
+    boxShadow: `inset 2px 0 0 ${badge.bar}`,
+  };
+}
+
+// 链接白名单唯一权威在 jobFeedback.safeCanonicalUrl；本组件只负责按
+// job.platform 查表，缺失/未知平台退化为 BOSS 兼容旧结果，不再复制规则。
 function jobUrl(job: JobItem): string {
   const raw = String(job.canonical_url || job.job_link || job.source_url || "").trim();
   if (!raw) return "";
-  try {
-    const parsed = new URL(raw);
-    const host = parsed.hostname.toLowerCase();
-    if (parsed.username || parsed.password) return "";
-    const port = parsed.port;
-    if (port && port !== "443") return "";
-    if (job.platform === "zhitong") {
-      // 智通：job5156.com 子域 + /<城市>/job_<编号> 详情路径；剥离 query 与 fragment。
-      if (host !== "job5156.com" && !host.endsWith(".job5156.com")) return "";
-      if (!/^\/[^/]+\/job_[^/]+$/.test(parsed.pathname)) return "";
-      const clean = new URL(parsed.toString());
-      clean.search = "";
-      clean.hash = "";
-      return clean.toString();
-    }
-    if (job.platform === "zhilian") {
-      // 智联：host 恰为 zhaopin.com 或 www.zhaopin.com；
-      // path 符合 jobdetail/<id>.htm；http 升级为 https；移除 query 和 fragment。
-      const isZhilianHost = host === "zhaopin.com" || host === "www.zhaopin.com";
-      if (!isZhilianHost) return "";
-      if (!/^\/jobdetail\/[^/]+\.htm$/.test(parsed.pathname)) return "";
-      const clean = new URL(parsed.toString());
-      clean.protocol = "https:";
-      clean.search = "";
-      clean.hash = "";
-      return clean.toString();
-    }
-    // 默认分支（boss 或缺失 platform）：保持现有 BOSS HTTPS-only 规则
-    const isBossHost = host === "zhipin.com" || host.endsWith(".zhipin.com");
-    return parsed.protocol === "https:" && isBossHost ? parsed.toString() : "";
-  } catch {
-    return "";
-  }
+  const platform = isKnownPlatform(job.platform)
+    ? String(job.platform).trim().toLowerCase() as Platform
+    : "boss";
+  return safeCanonicalUrl(platform, raw) || "";
 }
 
 // T511：智联结果常带的 extra 标签（如 company_nature_label）。
@@ -461,6 +445,9 @@ function jobUrl(job: JobItem): string {
 const EXTRA_LABEL_MAP: Record<string, string> = {
   company_nature_label: "公司性质",
   company_nature: "公司性质",
+  company_type: "公司性质",
+  company_type_label: "企业性质",
+  company_property: "企业性质",
   company_size: "公司规模",
   scale_label: "公司规模",
   scale: "公司规模",
@@ -471,17 +458,37 @@ const EXTRA_LABEL_MAP: Record<string, string> = {
   stage_label: "融资阶段",
   stage: "融资阶段",
   company_stage: "融资阶段",
+  company_short_name: "公司简称",
+  numeric_id: "岗位编号",
+  refresh_time_text: "刷新时间",
+  city_name: "城市",
+  town_name: "镇区",
+  job_category_path: "职位类别",
+  welfare_list: "福利",
+  keyword_tags: "标签",
+  hr_name: "招聘人",
+  hr_position: "招聘人职位",
+  issue_date: "发布时间",
 };
+// 技术/内部字段不展示给用户；其余字符串与数组字段一律展示。
+const EXTRA_HIDDEN_KEYS = new Set([
+  "url_city_en", "city_code", "jd_length", "is_promotion", "is_expire",
+  "salary_min", "salary_max", "recruiter_activity",
+]);
 const extraLabels = computed(() => {
   const extra = selectedJob.value?.extra;
   if (!extra) return [];
   return Object.entries(extra)
-    .filter(([, v]) => typeof v === "string" && v)
-    .map(([k, v]) => ({
-      key: k,
-      label: EXTRA_LABEL_MAP[k] || k.replace(/_label$/, "").replace(/_/g, " "),
-      value: v as string,
-    }));
+    .filter(([key, value]) => !EXTRA_HIDDEN_KEYS.has(key)
+      && (typeof value === "string" || Array.isArray(value)))
+    .map(([key, value]) => ({
+      key,
+      label: EXTRA_LABEL_MAP[key] || key.replace(/_label$/, "").replace(/_/g, " "),
+      values: (Array.isArray(value) ? value : [value])
+        .map((item) => String(item ?? "").trim())
+        .filter(Boolean),
+    }))
+    .filter((item) => item.values.length);
 });
 
 // B033：岗位靠谱判定 flags（高危红 / 中危黄）。高危强制 not_match 已由后端保证，
@@ -655,6 +662,7 @@ function saveFilterDraft(state: FilterState): void {
                 v-if="platformLabel(job)"
                 class="job-row-platform"
                 :data-platform="job.platform"
+                :style="badgeStyle(job.platform)"
                 data-testid="job-row-platform-badge"
               >{{ platformLabel(job) }}</span>
               <span
@@ -782,7 +790,11 @@ function saveFilterDraft(state: FilterState): void {
           :key="item.key"
           class="job-extra-fact"
           :data-extra-key="item.key"
-        ><span class="job-extra-fact-label">{{ item.label + ": " }}</span><span class="job-extra-fact-value">{{ item.value }}</span></span>
+        ><span class="job-extra-fact-label">{{ item.label + ": " }}</span><span class="job-extra-fact-value"><span
+          v-for="(value, index) in item.values"
+          :key="`${item.key}-${index}`"
+          class="job-extra-fact-token"
+        >{{ value }}</span></span></span>
       </div>
 
       <!-- 019：跨平台重复簇成组区——对端平台副本并排（平台/薪资/链接），如实展示不合并。 -->
@@ -799,7 +811,7 @@ function saveFilterDraft(state: FilterState): void {
           class="job-also-on-copy"
           :data-platform="copy.platform"
         >
-          <span class="job-also-on-platform">{{ copyPlatformLabel(copy.platform) }}</span>
+          <span class="job-also-on-platform" :style="badgeStyle(copy.platform)">{{ copyPlatformLabel(copy.platform) }}</span>
           <span class="job-also-on-salary">{{ copy.salary || "薪资面议" }}</span>
           <a
             v-if="copy.source_url"
@@ -887,9 +899,8 @@ function saveFilterDraft(state: FilterState): void {
   color: #14532d;
   background: #b9ecc7;
 }
-.job-also-on-copy[data-platform="zhilian"] .job-also-on-platform {
-  color: #e6efff;
-  background: #1e40af;
+.job-also-on-copy .job-also-on-platform {
+  font-weight: 700;
 }
 .job-also-on-salary {
   font-weight: 600;

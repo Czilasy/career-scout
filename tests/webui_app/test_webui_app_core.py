@@ -247,6 +247,27 @@ class WebUIAppTests(unittest.TestCase):
             ERROR_USER_MESSAGES["source_cdp_unavailable"],
         )
 
+    def test_qiancheng_check_uses_registered_source_factory(self):
+        outcome = mock.Mock(ok=True, failed_code="", failed_reason="")
+        source = mock.Mock()
+        source.preflight.return_value = outcome
+        login_space = mock.Mock(cdp_port=9225, profile_key="qiancheng:a")
+        with mock.patch(
+            "webui.pipeline_exec.resolve_browser_account",
+            return_value="C:\\profiles\\a",
+        ), mock.patch(
+            "webui.platforms.resolve_login_space",
+            return_value=login_space,
+        ), mock.patch(
+            "webui.qiancheng.source.QianchengCdpSource",
+            return_value=source,
+        ):
+            response = self.client.get("/api/check?platform=qiancheng")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.get_json()["connected"])
+        source.preflight.assert_called_once()
+
     def test_profile_is_normalized_and_persisted(self):
         response = self.client.put("/api/profile", json={
             "target_titles": "后端工程师, Python 后端",

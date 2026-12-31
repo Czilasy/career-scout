@@ -109,6 +109,32 @@ class ZhitongRunnerPagingTest(unittest.TestCase):
         self.assertEqual(events[0]["jobs_count"], 1)
         self.assertEqual(events[0]["jobs_snapshot"][0]["platform_job_id"], "k1")
 
+    def test_resume_start_page_uses_absolute_target_page(self) -> None:
+        calls: list[str] = []
+
+        def evaluate(expression):
+            calls.append(expression)
+            return _payload([_row(f"k{len(calls) + 5}")], pn=len(calls) + 5, page_count=50)
+
+        result = runner.run_search_plan(
+            _plan(start_page=6, target_pages=10),
+            evaluate=evaluate, sleeper=lambda *_: None,
+        )
+        self.assertEqual(len(calls), 5)
+        self.assertEqual(result["stop_reason"], "target_pages_reached")
+        self.assertTrue(result["scope_complete"])
+
+    def test_start_page_beyond_target_does_not_fetch(self) -> None:
+        calls: list[str] = []
+        result = runner.run_search_plan(
+            _plan(start_page=11, target_pages=10),
+            evaluate=lambda expression: calls.append(expression) or _payload([_row("k1")]),
+            sleeper=lambda *_: None,
+        )
+        self.assertEqual(calls, [])
+        self.assertEqual(result["stop_reason"], "target_pages_reached")
+        self.assertTrue(result["scope_complete"])
+
     def test_page_count_exhausted(self) -> None:
         result = runner.run_search_plan(
             _plan(target_pages=5),

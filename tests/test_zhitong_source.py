@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import threading
 import unittest
+from unittest import mock
 
 from webui.source_breaker import JobSource, SourceCircuitBreaker
 from webui.zhitong import input_adapter as ia
@@ -189,6 +190,39 @@ class ZhitongSourceListTest(unittest.TestCase):
         self.assertEqual(outcome.quality_counts["promotion_filtered"], 2)
         self.assertEqual(captured["cdp_port"], 9224)
         self.assertEqual(outcome.input_hash, _plan()["input_hash"])
+
+    def test_default_runner_receives_callback_cancel_and_interval(self) -> None:
+        """source 必须把回调/取消/页间隔当关键字参数交给真实 runner。"""
+        seen = {}
+
+        def fake_run(plan_item, *, on_page_completed=None, cancel_check=None,
+                     sleeper=None, page_interval=1.2):
+            seen.update(
+                callback=on_page_completed, cancel_check=cancel_check,
+                sleeper=sleeper, page_interval=page_interval,
+            )
+            return {"signal": "ok", "jobs": [], "page_evidence": []}
+
+        with mock.patch("scripts.zhitong.search.run_search_plan", fake_run):
+            source = ZhitongCdpSource()
+            events = []
+            outcome = source.fetch_list(_plan(), on_page_completed=events.append)
+
+        self.assertTrue(outcome.ok)
+        self.assertTrue(callable(seen["callback"]))
+        self.assertTrue(callable(seen["cancel_check"]))
+        self.assertTrue(callable(seen["sleeper"]))
+        self.assertEqual(seen["page_interval"], source.min_page_interval)
+
+    def test_empty_early_return_uses_top_level_scope(self) -> None:
+        source = ZhitongCdpSource(list_runner=lambda plan: {
+            "signal": "ok", "jobs": [], "page_evidence": [],
+            "scope_complete": True, "stop_reason": "target_pages_reached",
+        })
+        outcome = source.fetch_list(_plan())
+        self.assertTrue(outcome.ok)
+        self.assertTrue(outcome.scope_complete)
+        self.assertEqual(outcome.stop_reason, "target_pages_reached")
 
     def test_empty_result_reports_empty_with_evidence(self) -> None:
         source = ZhitongCdpSource(list_runner=lambda plan: {

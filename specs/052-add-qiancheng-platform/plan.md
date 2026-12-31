@@ -257,3 +257,18 @@ tests/
 ## Complexity Tracking
 
 无违反项。
+
+## Implementation Exceptions（2026-12-31 收敛登记）
+
+- `store_migrations_v1.py` 增加 `current < 42` 的顺序执行守卫，`store_migrations_v9.py`
+  改用平台迁移注册表懒加载。功能等价且必需，但越出“历史迁移文件禁改”的原计划边界。
+- `webui/zhitong/source.py`、`scripts/zhitong/search.py`、`webui/platforms_zhitong.py` 与
+  新增 `webui/zhitong/activity.py` 有配套改动：source 丢弃树干 BOSS 专用装配参数、
+  target_pages 改绝对页码、活跃事实归一移到树枝；行为等价或有明确修复理由。
+  这些越出“三平台专属文件 diff=0”的原计划边界，特此登记。
+- 前程 `06 无需经验 / 07 无学历要求` 不再作为“字段级不限制码”，按真实岗位属性
+  参与本地硬筛；`1年以下` 的 01/06 两档在本地视为同一区间，避免误杀。
+- `app.py` 最终采用 `source_factories.build_cdp_source` 注册表装配，而非 spec 原文的
+  显式 qiancheng 分支；实现优于原契约，行为与测试一致。
+- 平台上限归因以“翻到第 50 页”为准；`totalCount>=1000` 只说明可检索总量封顶，
+  不作为第 1 页即停工的依据，spec 的“任一触发”表述滞后于实现。

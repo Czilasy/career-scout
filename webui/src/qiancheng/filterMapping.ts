@@ -12,11 +12,6 @@ export const QIANCHENG_EXCLUSIVE_DEFAULTS: Record<string, string[]> = {
   company_type: [],
 };
 
-export const QIANCHENG_UNRESTRICTED_CODES: Record<string, readonly string[]> = {
-  experience: ["06"],
-  degree: ["07"],
-};
-
 export const QIANCHENG_MAPPING: Record<string, Record<string, string[]>> = {
   // 统一区间取中点最接近的官方档；10K-20K 与相邻两档等距时取较低档。
   salary: {
@@ -70,4 +65,11 @@ export const QIANCHENG_MAPPING: Record<string, Record<string, string[]>> = {
     "近三个月": [],
     "近半年": [],
   },
+};
+
+export const QIANCHENG_FILTER_BRANCH = {
+  exclusiveKeys: QIANCHENG_EXCLUSIVE_KEYS,
+  exclusiveDefaults: QIANCHENG_EXCLUSIVE_DEFAULTS,
+  mapping: QIANCHENG_MAPPING,
+  unrestrictedCodes: {} as Record<string, readonly string[]>,
 };

@@ -254,6 +254,24 @@ def run_search_plan(
             session.close()
 
 
+def build_plan_runner(*, cancel_check, sleeper, min_page_interval):
+    """把 source 的取消/睡眠钩子绑进 ``run_search_plan`` 的关键字参数。
+
+    ``run_search_plan`` 的页回调、取消探针和页间隔都是关键字参数，plan 里
+    的同名键只是 source 内部中转，不能指望 runner 自己读取。
+    """
+    def _runner(plan_item):
+        return run_search_plan(
+            plan_item,
+            on_page_completed=plan_item.get("on_page_completed"),
+            cancel_check=cancel_check,
+            sleeper=sleeper,
+            page_interval=float(plan_item.get("page_interval") or min_page_interval),
+        )
+
+    return _runner
+
+
 def _run_pages(
     *, plan, evaluate, keyword, target_pages, start_page, existing_jobs,
     remote_params, sleep_fn, on_page_completed, cancel_check, page_interval,
@@ -272,7 +290,16 @@ def _run_pages(
     source_exhausted = False
     scope_complete = False
     pn = start_page
-    pages_fetched = 0
+    if pn > target_pages:
+        return {
+            "signal": "ok",
+            "jobs": [],
+            "page_evidence": [],
+            "quality_counts": totals,
+            "stop_reason": "target_pages_reached",
+            "source_exhausted": False,
+            "scope_complete": True,
+        }
     while True:
         if cancel_check is not None and cancel_check():
             stop_reason = "cancelled"
@@ -299,14 +326,13 @@ def _run_pages(
         for key in counts:
             totals[key] = totals.get(key, 0) + counts[key]
         jobs.extend(page_jobs)
-        pages_fetched += 1
         page_count = 0
         try:
             page_count = int(pos_data.get("pageCount") or 0)
         except (TypeError, ValueError):
             page_count = 0
         all_seen = bool(raw_keys) and all(key and key in prior_seen for key in raw_keys)
-        if pages_fetched >= target_pages:
+        if pn >= target_pages:
             stop_reason = "target_pages_reached"
             scope_complete = True
         elif page_count and pn >= page_count:

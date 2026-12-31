@@ -646,7 +646,7 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
       && inputKey === parallelDialogInputKey()
       && state.oneClickOpen.value;
     void prepare("all", (requestIntent) => flow.prepareDialog(
-      { boss: {}, zhilian: {}, zhitong: {}, qiancheng: {} },
+      Object.fromEntries(PLATFORMS.map((platform) => [platform, {}])),
       {
         keywords: state.selectedKeywords.value,
         cities: state.effectiveSearchCities.value,

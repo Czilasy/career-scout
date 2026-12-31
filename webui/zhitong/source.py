@@ -90,11 +90,10 @@ class ZhitongCdpSource:
 
         return preflight
 
-    @staticmethod
-    def _load_list_runner():
-        from scripts.zhitong.search import run_search_plan
-
-        return run_search_plan
+    def _load_list_runner(self):
+        from scripts.zhitong.search import build_plan_runner
+        return build_plan_runner(cancel_check=self._is_cancelled, sleeper=self._sleeper,
+                                 min_page_interval=self.min_page_interval)
 
     @staticmethod
     def _load_detail_runner():
@@ -290,6 +289,13 @@ class ZhitongCdpSource:
         else:
             signal, jobs, quality = "invalid_output", [], {}
         signal = str(signal or "invalid_output")
+
+        def _scope(field: str):
+            # 目标页在开始前已抓满时 runner 不产生页证据，结论以顶层字段为准。
+            if page_evidence:
+                return page_evidence[-1].get(field)
+            return result.get(field) if isinstance(result, dict) else None
+
         if signal == "ok":
             if jobs:
                 self.breaker.record_success()
@@ -300,10 +306,9 @@ class ZhitongCdpSource:
                         counts={"job_count": len(jobs), "cdp_port": self.cdp_port},
                     ),
                     input_hash=str(plan_item.get("input_hash") or ""),
-                    scope_complete=(page_evidence[-1].get("scope_complete") if page_evidence else None),
-                    source_exhausted=(
-                        page_evidence[-1].get("source_exhausted") if page_evidence else None),
-                    stop_reason=(page_evidence[-1].get("stop_reason") if page_evidence else None),
+                    scope_complete=_scope("scope_complete"),
+                    source_exhausted=_scope("source_exhausted"),
+                    stop_reason=_scope("stop_reason"),
                     page_evidence=page_evidence,
                     quality_counts=quality,
                 )
@@ -316,10 +321,9 @@ class ZhitongCdpSource:
                 },
                 safe_log=_safe_log(stage="list", counts={"empty_result": 1}),
                 input_hash=str(plan_item.get("input_hash") or ""),
-                scope_complete=(page_evidence[-1].get("scope_complete") if page_evidence else None),
-                source_exhausted=(
-                    page_evidence[-1].get("source_exhausted") if page_evidence else None),
-                stop_reason=(page_evidence[-1].get("stop_reason") if page_evidence else None),
+                scope_complete=_scope("scope_complete"),
+                source_exhausted=_scope("source_exhausted"),
+                stop_reason=_scope("stop_reason"),
                 page_evidence=page_evidence,
             )
         failed_code = _LIST_SIGNAL_MAP.get(signal, "source_unknown_error") or "source_unknown_error"

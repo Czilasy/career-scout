@@ -17,6 +17,8 @@ SRC = ROOT / "webui" / "src"
 APP = (SRC / "App.vue").read_text(encoding="utf-8")
 DIALOG = (SRC / "components" / "BaseDialog.vue").read_text(encoding="utf-8")
 JOBS = (SRC / "components" / "JobWorkspace.vue").read_text(encoding="utf-8")
+# 岗位外链的 https/域名白名单只有一份，落在统一归一器里（组件只调用）。
+JOB_URL_RULES = (SRC / "jobFeedback.ts").read_text(encoding="utf-8")
 AI = (SRC / "components" / "AiSettingsDialog.vue").read_text(encoding="utf-8")
 NOTICE = (SRC / "components" / "NoticeBar.vue").read_text(encoding="utf-8")
 CSS = (SRC / "styles.css").read_text(encoding="utf-8")
@@ -119,8 +121,11 @@ class VueBrowserContractTests(unittest.TestCase):
     def test_external_job_links_use_noopener(self):
         self.assertIn('target="_blank"', JOBS)
         self.assertIn('rel="noopener noreferrer"', JOBS)
-        self.assertIn('parsed.protocol === "https:"', JOBS)
-        self.assertIn('host.endsWith(".zhipin.com")', JOBS)
+        # 组件不再自带白名单：外链必须走统一的 safeCanonicalUrl，禁止复制域名规则。
+        self.assertIn("safeCanonicalUrl(", JOBS)
+        self.assertNotIn(".zhipin.com", JOBS)
+        self.assertIn('parsed.protocol !== "https:"', JOB_URL_RULES)
+        self.assertIn('host.endsWith(".zhipin.com")', JOB_URL_RULES)
 
     def test_global_notices_are_live_and_dismissible(self):
         self.assertIn('role="status"', NOTICE)

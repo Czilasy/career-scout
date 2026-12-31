@@ -125,6 +125,29 @@ def sync_blocked_reason(store, *, run_id, flow_id, platform) -> str:
     return ""
 
 
+def close_scrape_ledger(store, scrape_run_id) -> None:
+    """抓取成功后把这一轮的 ``search_runs`` 账本推进到终态。
+
+    抓取段成功时只有 Track 往前走，账本没人收口，行会永远停在 ``queued``；
+    ``has_active_tasks_for_flow`` 据此把「已抓取轮」判成仍有任务在跑，同一
+    进程内的「放弃本轮」必然被 409 拦住。这里按 RUN_TRANSITIONS 只推进
+    queued/running，重复调用与缺账本行的 legacy 轮都幂等。
+    """
+    run_id = str(scrape_run_id or "").strip()
+    if not run_id:
+        return
+    try:
+        current = str(store.get_search_run(run_id).get("status") or "")
+    except (KeyError, ValueError):
+        return
+    if current not in {"queued", "running"}:
+        return
+    try:
+        store.update_search_run(run_id, status="succeeded")
+    except (KeyError, ValueError):
+        _logger.warning("抓取账本终态写入失败（%s）", run_id, exc_info=True)
+
+
 def sync_flow_track_after_scrape(ctx, task_id, status, *, error_code="", reason="", defer_auto_screen=False):
     flow_service = None
     flow_id = platform = profile_id = None
@@ -140,6 +163,7 @@ def sync_flow_track_after_scrape(ctx, task_id, status, *, error_code="", reason=
         if status == "finished":
             return
         if status == "done":
+            close_scrape_ledger(ctx.store, task_id)
             flow_service.mark_scrape_complete(
                 flow_id=flow_id, platform=platform, profile_id=profile_id,
             )

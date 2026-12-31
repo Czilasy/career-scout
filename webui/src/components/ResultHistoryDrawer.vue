@@ -79,24 +79,21 @@ const flowOwnedRunIds = computed(() => new Set(
     .filter(Boolean),
 ));
 const roundItems = computed(() => (props.items || []).filter((item) => !flowOwnedRunIds.value.has(item.run_id)));
-const bossItems = computed(() => roundItems.value.filter((item) => item.platform === "boss"));
-const zhilianItems = computed(() => roundItems.value.filter((item) => item.platform === "zhilian"));
-const zhitongItems = computed(() => roundItems.value.filter((item) => item.platform === "zhitong"));
-const qianchengItems = computed(() => roundItems.value.filter((item) => item.platform === "qiancheng"));
+const roundItemsById = computed(() => new Map(props.items.map((item) => [item.run_id, item])));
+const platformRoundItems = computed(() => Object.fromEntries(
+  PLATFORMS.map((platform) => [
+    platform,
+    roundItems.value.filter((item) => item.platform === platform),
+  ]),
+) as Record<Platform, HistoryRoundItem[]>);
 const platformCounts = computed(() => ({
   aggregate: aggregateFlowItems.value.length,
-  boss: bossItems.value.length + singlePlatformFlowItems.value.filter((flow) => flow.selection === "boss").length,
-  zhilian: zhilianItems.value.length + singlePlatformFlowItems.value.filter((flow) => flow.selection === "zhilian").length,
-  zhitong: zhitongItems.value.length + singlePlatformFlowItems.value.filter((flow) => flow.selection === "zhitong").length,
-  qiancheng: qianchengItems.value.length + singlePlatformFlowItems.value.filter((flow) => flow.selection === "qiancheng").length,
-}));
-const roundItemsById = computed(() => new Map(props.items.map((item) => [item.run_id, item])));
-const platformRoundItems = computed(() => ({
-  boss: bossItems.value,
-  zhilian: zhilianItems.value,
-  zhitong: zhitongItems.value,
-  qiancheng: qianchengItems.value,
-}));
+  ...Object.fromEntries(PLATFORMS.map((platform) => [
+    platform,
+    platformRoundItems.value[platform].length
+      + singlePlatformFlowItems.value.filter((flow) => flow.selection === platform).length,
+  ])),
+}) as Record<"aggregate" | Platform, number>);
 
 /** 聚合流程级删除资格：任一轨道被服务端权威拦住或仍活动，整条流程都不可删。 */
 function flowDeleteAllowed(flow: FlowHistoryItem): boolean {

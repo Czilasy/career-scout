@@ -1040,10 +1040,10 @@ async function exportResultCsv() {
   if (exportBusy.value) return;
   exportBusy.value = true;
   try {
-    // A Flow result may contain one result snapshot per platform. Export both
-    // track-owned snapshots so the CSV matches the current merged result page.
-    const flowRunIds = [...new Set([resultRunIds.value.boss, resultRunIds.value.zhilian]
-      .map((value) => String(value || "").trim())
+    // A Flow result may contain one result snapshot per platform. Export every
+    // track-owned snapshot so the CSV matches the current merged result page.
+    const flowRunIds = [...new Set(PLATFORMS
+      .map((platform) => String(resultRunIds.value[platform] || "").trim())
       .filter(Boolean))];
     const singlePlatform = !historyMode.value && resultPlatformFilter.value !== "all"
       ? resultPlatformFilter.value : null;

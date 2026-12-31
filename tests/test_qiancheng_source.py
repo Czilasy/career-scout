@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest import mock
 
 from webui.qiancheng.source import QianchengCdpSource, make_qiancheng_cdp_source
 from webui.source_factories import build_cdp_source
@@ -128,6 +129,47 @@ class QianchengSourceTests(unittest.TestCase):
         outcome = source.fetch_list(plan)
         self.assertFalse(outcome.jobs)
         self.assertEqual(outcome.empty_evidence["marker"], "qiancheng_job_items_empty")
+
+    def test_default_runner_receives_callback_cancel_and_interval(self):
+        """source 必须把回调/取消/页间隔当关键字参数交给真实 runner。"""
+        from webui.qiancheng.input_adapter import compute_qiancheng_input_hash
+
+        plan = _plan()
+        plan["input_hash"] = compute_qiancheng_input_hash(plan, 1)
+        seen = {}
+
+        def fake_run(plan_item, *, on_page_completed=None, cancel_check=None,
+                     sleeper=None, page_interval=1.2):
+            seen.update(
+                callback=on_page_completed, cancel_check=cancel_check,
+                sleeper=sleeper, page_interval=page_interval,
+            )
+            return {"signal": "ok", "jobs": [], "page_evidence": []}
+
+        with mock.patch("scripts.qiancheng.search.run_search_plan", fake_run):
+            source = QianchengCdpSource(
+                browser_account="acct", cdp_port=9225,
+                profile_key="qiancheng:acct",
+                preflight_runner=lambda *_a, **_k: "ok",
+            )
+            events = []
+            outcome = source.fetch_list(plan, on_page_completed=events.append)
+
+        self.assertTrue(outcome.ok)
+        self.assertTrue(callable(seen["callback"]))
+        self.assertTrue(callable(seen["cancel_check"]))
+        self.assertTrue(callable(seen["sleeper"]))
+        self.assertEqual(seen["page_interval"], source.min_page_interval)
+
+    def test_batch_detail_keeps_going_after_non_dict_item(self):
+        source = QianchengCdpSource(
+            browser_account="acct", cdp_port=9225,
+            profile_key="qiancheng:acct",
+            preflight_runner=lambda *_a, **_k: "ok",
+        )
+        results = source.fetch_details_batch(["not-a-dict", _job()])
+        self.assertEqual(results["idx0"].failed_code, "source_invalid_output")
+        self.assertTrue(results["153287833"].ok)
 
     def test_detail_never_hits_network(self):
         source = QianchengCdpSource(
