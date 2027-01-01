@@ -80,6 +80,9 @@ try {
     }
     $keyArgs = @()
     if ($keyToUse) { $keyArgs = @('-i', $keyToUse) }
+    # 跨境链路可能单流限速且偶发静默断流：保活探针让死连接在数分钟内报错以便续传重试，而非无限挂起
+    $sshOpts += '-oServerAliveInterval=30'
+    $sshOpts += '-oServerAliveCountMax=6'
 
     $uploads = @()
     $entries = @()
@@ -123,8 +126,69 @@ try {
         [Text.Encoding]::UTF8.GetBytes($summaryJson)
     )
 
-    & scp @sshOpts @keyArgs @uploads "${User}@${Host_}:$RemoteDir/"
-    if ($LASTEXITCODE -ne 0) { Write-Error '安装包上传失败'; exit 1 }
+    # 跨境单流 scp 易受单连接限速且重传从零开始：优先并行 rsync 断点续传（--partial --inplace），
+    # 失败的文件自动多轮续传重试；远端无 rsync 时回退 scp 有限重试。传完仍逐个核对 SHA256 后才原子写清单。
+    $dest = "${User}@${Host_}:$RemoteDir/"
+    $pkgUploads = @($uploads | Where-Object { $_ -notlike '*.sha256' })
+    $smallUploads = @($uploads | Where-Object { $_ -like '*.sha256' })
+
+    $probeOut = & ssh @sshOpts @keyArgs "${User}@${Host_}" "command -v rsync" 2>$null
+    $hasRemoteRsync = ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace(($probeOut | Out-String)))
+    $localRsyncCmd = Get-Command rsync -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $rsyncExe = if ($localRsyncCmd) { $localRsyncCmd.Source } else { '' }
+    $sshCmdStr = 'ssh ' + (($sshOpts + $keyArgs | ForEach-Object { "'" + ($_ -replace "'", "'\''") + "'" }) -join ' ')
+
+    function Invoke-SeqPkgUpload {
+        param([array]$Files)
+        foreach ($pkg in $Files) {
+            $okOne = $false
+            for ($tryN = 1; $tryN -le 4 -and -not $okOne; $tryN++) {
+                if ($hasRemoteRsync -and $rsyncExe -ne '') {
+                    & rsync @('-a', '--partial', '--inplace', '--timeout=120', '-e', $sshCmdStr, $pkg, $dest)
+                } else {
+                    & scp @sshOpts @keyArgs $pkg $dest
+                }
+                if ($LASTEXITCODE -eq 0) { $okOne = $true } else { Start-Sleep -Seconds 5 }
+            }
+            if (-not $okOne) { Write-Error "安装包上传失败：$pkg"; exit 1 }
+        }
+    }
+
+    $parallelStarted = $false
+    if ($hasRemoteRsync -and $rsyncExe -ne '' -and $rsyncExe -notmatch '\.(cmd|bat)$') {
+        $procs = @()
+        try {
+            foreach ($pkg in $pkgUploads) {
+                $rsArgs = @('-a', '--partial', '--inplace', '--timeout=120', '-e', $sshCmdStr, $pkg, $dest)
+                $psi = [System.Diagnostics.ProcessStartInfo]::new()
+                $psi.FileName = $rsyncExe
+                $psi.UseShellExecute = $false
+                foreach ($a in $rsArgs) { $psi.ArgumentList.Add($a) }
+                $procs += @{ proc = [System.Diagnostics.Process]::Start($psi); file = $pkg; args = $rsArgs }
+            }
+            $parallelStarted = $true
+            foreach ($p in $procs) { $p['proc'].WaitForExit() }
+            foreach ($p in $procs) {
+                if ($p['proc'].ExitCode -ne 0) {
+                    Invoke-SeqPkgUpload -Files @($p['file'])
+                }
+            }
+        } catch {
+            foreach ($p in $procs) {
+                if ($p['proc'] -and -not $p['proc'].HasExited) { try { $p['proc'].Kill() } catch {} }
+            }
+            Write-Warning "并行上传启动异常，转顺序断点续传/重试：$($_.Exception.Message)"
+            $parallelStarted = $false
+        }
+    }
+    if (-not $parallelStarted) {
+        Invoke-SeqPkgUpload -Files $pkgUploads
+    }
+
+    foreach ($sf in $smallUploads) {
+        & scp @sshOpts @keyArgs $sf $dest
+        if ($LASTEXITCODE -ne 0) { Write-Error "校验文件上传失败：$sf"; exit 1 }
+    }
 
     # 先全部远程校验 SHA256，全部通过后再单次原子更新 manifest（防半截文件/错包写入清单）
     foreach ($e in $entries) {
