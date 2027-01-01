@@ -394,7 +394,7 @@ jobs:
         run: |
           set -euo pipefail
           VER="$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' pyproject.toml | head -n1)"
-          python3 - "$VER" "$RUNNER_TEMP/merged_manifest.json" <<'PY'
+          uv run python - "$VER" "$RUNNER_TEMP/merged_manifest.json" <<'PY'
           import base64, hashlib, json, pathlib, subprocess, sys
           sys.path.insert(0, "scripts")
           from update_manifest import merge_manifest
