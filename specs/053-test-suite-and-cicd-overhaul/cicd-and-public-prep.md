@@ -1468,3 +1468,10 @@ webui/updater.py:47: mirror_host_ip
 - 本地真实端到端（补充证据，不替代真实 GitHub 验收）：正式入口 `webui/app.py` 隔离状态目录实启，真实 HTTP 11/11 通过；IDE 内置浏览器真实打开首页、展开设置、打开环境检查并取得真实检测结果；服务已停、端口 5000 已释放、临时状态目录已清理。
 - T070/T071/T072 终值：后端全量 4101 条 / 677.278 秒 / 12 条失败（改动前已有偶发，失败数 0 未达成，详见 `timing-comparison.md`）；前端 91 文件 1847 条全过、构建 14 秒成功；仓库卫生 17 条 6.452 秒通过。
 - 外部未执行项保持不变：真实推 tag / GitHub Release / 生产镜像上传 / 转公有 / 分支保护 / 改写历史均未执行；SC-015 全历史 661 条命中未归零（工作树 0 命中），标「未达成」。
+
+## 9. 外部实测记录（2027-01-01 已执行）
+
+- 仓库可见性：经用户明确指令已转 `PUBLIC`（661 条历史命中按用户选择保留不改写，当前工作树仍 0 命中）。
+- `main` 分支保护：已开启，`protected=true`，必需检查 `quick-check`、`windows-platform-subset`、`full-suite`，`strict=true`、`enforce_admins=true`、禁强推、禁删除；PR #2～#5 真实验证三检查出现并全绿合并。
+- 真实 tag 发布：`v1.11.4` release run `53143779142` 全部作业 `success`，`ci` tag run `53143779949` `success`；Release 四资产与镜像 `win`/`mac`/`latest` 均为 `1.11.4`，外网下载哈希三方一致。
+- 同步外部修正记录：Nginx `career-scout` server 块仅新增更新文件白名单 location（其余仍 444，备份 `/tmp/career-scout.nginx.orig-20270101-210612`）；线上旧 `manifest.json` 的 `files.mac` 由失配的 `1.10.2` 修正为服务器上真实存在且哈希与 GitHub `v1.10.4` 一致的 `1.10.4` 条目（`latest` 未改，备份 `/tmp/manifest.json.bak-20270101-211810`）。

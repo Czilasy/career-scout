@@ -2,7 +2,7 @@
 
 ## 0. 总状态
 
-- **〈Spec 053 测试体系与 CI/CD 改造（含用户追加授权的数据库并发修复）〉本地部分可交付**；还有两件外部/授权事项需你决定：① 转公有前需你决定是否改写 Git 历史以清掉全历史 661 条敏感信息命中（当前工作树 0 命中，SC-015 未达成）；② GitHub 真实发版流水线验收、仓库转公开与分支保护未执行，需你单独授权后触发。后端全量「失败数为 0」已在用户授权修复连接层后达成（见第 7 节）。
+- **〈Spec 053 测试体系与 CI/CD 改造（本地与 GitHub 云端发版全链路）〉可交付**：仓库已按你的指令转公开，`main` 分支保护已开启，`v1.11.4` 已完成真实 GitHub 双平台打包、服务器镜像同步与 GitHub Release 发布，外网下载哈希三方一致。唯一保留未勾项是 T079 长期更新说明条数口径统一（本次按 5 条撰写，两套口径均满足）；另需你知晓：全历史 661 条旧信息（不含密码密钥）按你「首先将我的仓库转为公开」的决定未改写保留，仓库已公开。
 
 ## 1. 做了什么
 
@@ -78,3 +78,26 @@
 - **定性**：不是业务筛选/状态机逻辑写错。纯 `sqlite3` 标准库脚本（无项目业务代码）在同样「每次操作新开连接再关闭」并发写下复现同一 `attempt to write a readonly database`；失败线程死在 SQL 写入阶段，还没进入业务判断。产品层原因是每次操作即开即关连接放大了底层句柄只读竞态。
 - **改法与安全性**：在 `TaskStore._connection()` 把连接交给调用方前，先执行 `BEGIN IMMEDIATE` 写锁探测并立即回滚；若遇只读错误则关闭旧连接、短退避后重开（最多 6 次），确认可写后才进入业务块。重试只发生在把连接交给业务之前，业务块绝不重跑；非只读错误与业务自身异常均不重试，失败连接全部显式关闭。
 - **验证结果**：纯库对照 12000 次写普通写法有 7 次报错、探测重开写法 0 次；5 条 TDD 单测先 RED 后 GREEN；原偶发测试加压 100 次 0 失败；相邻 169 条全过；卫生 17 条 OK；**终态干净全量 4106 条、1305.782 秒，0 失败 0 报错（OK，EXIT=0）**，较基线 1798.080 秒仍快 27.4%。
+
+## 8. 外部平台真实验收记录（2027-01-01，用户授权「全部做完」后执行）
+
+### 8.1 已真实完成的外部动作（全部实测核验）
+- **仓库转公开**：`gh repo edit` 设为 `public`，回读确认 `visibility=PUBLIC`。按用户明确指令，历史 661 条命中（旧账号名、历史本地路径、旧镜像 IP；凭据/私钥类为 0）保留不改写；原 SC-015 未达成的历史数据说明仍见第 5 节与 `cicd-and-public-prep.md` 第 8 节，由用户本次指令豁免该门槛。
+- **`main` 分支保护**：在 PR #2 真实确认 `quick-check`、`windows-platform-subset`、`full-suite` 三个检查名原样出现后开启。回读确认 `protected=true`、三个必需检查、up-to-date 严格模式、`enforce_admins=true`（管理员不可绕过）、禁止强推、禁止删除主分支；个人仓库未设必需审批人数以免自审死锁。PR #2/#3/#4/#5 均走 PR 检查全绿后合并，主题分支合并后本地与远端均删除。
+- **普通推送快检时效（T060）**：普通分支 push 实测 `quick-check` 1 分 21 秒～2 分 01 秒完成（≤10 分钟），`windows-platform-subset` 50～64 秒通过，`full-suite` 在普通 push 按设计跳过；PR 上三检查全跑且 Linux 全量（约 4 分钟）全过。
+- **真实发布流水线（`v1.11.4`）**：release run `53143779142` 终态 7 个作业全部 `success`（`release-preflight`、`test-gate`、`test-gate-windows`、`build-exe`、`build-dmg`、`publish-mirror`、`publish-release`）；`ci` 标签全量 run `53143779949` 亦 `success`。
+- **GitHub Release 与镜像三方一致**：Release `https://github.com/Czilasy/career-scout-preview/releases/tag/v1.11.4` 含 4 资产（EXE 24,636,804 字节、DMG 24,209,059 字节及各自 `.sha256`）。外网读取 `manifest.json`：`latest`/`win`/`mac` 均为 `1.11.4`，5 条更新说明；从外网真实下载两包计算 SHA256，与镜像清单和 GitHub 资产 `digest` 三方完全一致（EXE `2a6e70fc...`、DMG `0def6a30...`），`.sha256` 链接 200 且内容相符。
+
+### 8.2 真实云端验证发现并修复的问题（全部留痕）
+1. **PR 快检/全量作者邮箱误判**：GitHub PR 自动合并提交的提交者为 `noreply@github.com`，`test_commit_identity_email_is_gmail` 直接查 HEAD 误判失败。改为与相邻检查一致的 `--no-merges -1` 查最近项目提交（PR #2 复跑 Linux 全量与快检全绿）。
+2. **前程短路径 E2E 浏览器边界替身不全**：测试注释声明只替浏览器边界，但漏 mock 启动调试浏览器 `ensure_chrome_ready`，本机有调试浏览器掩盖了问题，Linux 云端无浏览器停在 `ensure_chrome` 转 `paused`。补齐门面 `webui.pipeline_exec.ensure_chrome_ready` 替身（业务流水线、入库与接口仍全真），Linux 全量全绿。
+3. **DMG 自检瞬时占用误报**：`hdiutil create` 刚结束即 `hdiutil verify` 报 `Resource temporarily unavailable`。自检加仅针对资源忙/暂时不可用错误最多 5 次退避重试（真损坏错误立即失败），DMG 自检后续多次通过。
+4. **镜像本地预演裸 Python 缺依赖**：`publish-mirror` 内嵌预演用 `python3`（非虚拟环境）导致 `sys.executable` 调 `release_summary.py` 找不到 `requests`。改为 `uv run python -` 并用隔离模拟脚本验证通过。
+5. **macOS 云端 runner 排队超时**：`build-dmg` 两次在队列中约 15 分钟未分配机器、0 步骤被 GitHub 取消（`runner_name` 为空、steps 为 0），守卫均正确阻止后续半套发布。通过原生 `rerun --failed` 重排后打包通过（已测过的门禁与 EXE 不重复跑）。
+6. **跨境 `scp` 单流 45 分钟超时**：实测线上跨境链路约 16～25KB/s，`scp` 传 50MB 超 45 分钟被杀；期间 `manifest.json` 原子保护使线上旧清单完全未被污染。改为 `publish_mirror.ps1` 并行 `rsync` 断点续传 + 保活 + 失败续传重试（无 `rsync` 回退 `scp` 有限重试），`publish-mirror` 超时上限调至 120 分钟；`v1.11.4` 实测约 37 分钟传完并一次通过哈希核对与原子清单替换。
+7. **Nginx 更新白名单缺失与线上旧清单指针不一致**：
+   - 服务器 80 端口既有规则 `location / { return 444; }`（2026-11-16 防 IP 直探规则）未放行更新路径，导致客户端 `http://<IP>/manifest.json` 与安装包下载在服务器本机也回空响应。最小修改：仅在 Career Scout 专属 server 块内加白名单放行 `/manifest.json` 与 `/CareerScout-vX.Y.Z.(exe|dmg|.sha256)`，`nginx -t` 通过后平滑 reload，原配置备份于服务器 `/tmp/career-scout.nginx.orig-20270101-210612`。实测清单与安装包 200、其它未知路径仍回 444 断开，其它站点未动。
+   - `v1.11.4` 首次 `release-preflight` **真实拦截了线上旧清单不一致**（`mac 1.10.2 != latest 1.10.4`，SC-014/T077「线上版本不一致构建前拦截」在真实环境生效的直接证据）。核对服务器上实际 `v1.10.4.dmg` 的 SHA256 与 GitHub Release `v1.10.4` 资产完全一致后，备份原清单至 `/tmp/manifest.json.bak-20270101-211810` 并原子修正 `files.mac` 指针（`latest` 保持 `1.10.4` 不变），随后重跑 preflight 即通过。
+
+### 8.3 本版发版小插曲说明
+`v1.11.1`、`v1.11.2`、`v1.11.3` 三个标签在调试过程中推送，分别停在 DMG 自检、镜像预演 Python 环境、Mac 排队/45 分钟跨境超时阶段，均未生成 GitHub Release、未把对应版本写入镜像清单。其未发布的更新说明已逐次并入最终成功发布的 `1.11.4`（对应 CHANGELOG 仅保留已发布的 `1.11.4` 段），三个历史标签按不改写远端标签原则保留原指向。唯一仍待你拍板项为 T079（长期统一 3~6 与 3–8 条口径），不阻塞本次发版。
