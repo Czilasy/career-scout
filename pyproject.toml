@@ -33,9 +33,9 @@ career-scout = "scripts.boss_cdp_raw:main"
 career-summary = "scripts.job_summary:main"
 
 [project.urls]
-Homepage = "https://github.com/Czilasy/career-scout-preview"
-Repository = "https://github.com/Czilasy/career-scout-preview"
-Issues = "https://github.com/Czilasy/career-scout-preview/issues"
+Homepage = "https://github.com/Czilasy/career-scout"
+Repository = "https://github.com/Czilasy/career-scout"
+Issues = "https://github.com/Czilasy/career-scout/issues"
 
 [build-system]
 requires = ["hatchling"]

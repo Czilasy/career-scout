@@ -12,8 +12,8 @@
 ## 开发环境
 
 ```bash
-git clone https://github.com/Czilasy/career-scout-preview.git
-cd career-scout-preview
+git clone https://github.com/Czilasy/career-scout.git
+cd career-scout
 uv sync            # 或 pip install -r requirements.txt
 git config core.hooksPath hooks   # 必须，提交/推送门禁依赖
 ```

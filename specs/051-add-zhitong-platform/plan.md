@@ -6,7 +6,7 @@
 
 ## Summary
 
-在 Career Scout Preview 中新增第三个独立招聘平台「智通直聘」（平台键 `zhitong`，域名 `job5156.com`），进入「全部」模式后与 BOSS、智联三轨并行、各自进度卡、单轨控制与单轨异常隔离，并完整接通结果筛选、历史、导出、重抓、反馈、继续筛选、配置包/草稿与账号管理血管。
+在 Career Scout 中新增第三个独立招聘平台「智通直聘」（平台键 `zhitong`，域名 `job5156.com`），进入「全部」模式后与 BOSS、智联三轨并行、各自进度卡、单轨控制与单轨异常隔离，并完整接通结果筛选、历史、导出、重抓、反馈、继续筛选、配置包/草稿与账号管理血管。
 
 **技术路线**：
 1. **独立树枝抓取链路**：在已登录智通的独立 Chrome 窗口（独立 `.zhitong` profile 目录 + 默认独立 CDP 端口 `9224`）内，用页内同源 `fetch` 调官方 JSON 列表接口 `GET /s/result`（`pn`/`pageSize=20`，不与首屏 10 条 SSR 混拼），强制登录态；详情通过后台标签打开归一化详情 URL，读 `input#pcDetail` 的 `data-state` 状态机与 `pre.pos-desc`。智通私有代码不 import 任何 BOSS/智联专属平台、source 或脚本模块，不引入 Playwright/BS4 等新依赖。

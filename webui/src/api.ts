@@ -34,7 +34,7 @@ declare global {
   }
 }
 
-export const GITHUB_REPO_URL = "https://github.com/Czilasy/career-scout-preview";
+export const GITHUB_REPO_URL = "https://github.com/Czilasy/career-scout";
 
 /** 打开外链：桌面壳走 js_api 抛到系统浏览器（后端有域名白名单），
  * 浏览器模式直接新窗口打开。 */

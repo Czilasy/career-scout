@@ -2,12 +2,12 @@
 
 <div align="center">
 
-[![Release](https://img.shields.io/github/v/release/Czilasy/career-scout-preview)](https://github.com/Czilasy/career-scout-preview/releases/latest)
-[![License](https://img.shields.io/github/license/Czilasy/career-scout-preview)](./LICENSE)
+[![Release](https://img.shields.io/github/v/release/Czilasy/career-scout)](https://github.com/Czilasy/career-scout/releases/latest)
+[![License](https://img.shields.io/github/license/Czilasy/career-scout)](./LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-blue)](#桌面版)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB)](./pyproject.toml)
 [![Vue](https://img.shields.io/badge/Vue-3-42B883)](./webui/package.json)
-[![CI](https://img.shields.io/github/actions/workflow/status/Czilasy/career-scout-preview/ci.yml?branch=main)](https://github.com/Czilasy/career-scout-preview/actions/workflows/ci.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/Czilasy/career-scout/ci.yml?branch=main)](https://github.com/Czilasy/career-scout/actions/workflows/ci.yml)
 
 </div>
 
@@ -238,7 +238,7 @@ flowchart LR
 
 ## 桌面版
 
-Windows 与 macOS 用户可直接使用桌面版，无需安装 Python 或 Node.js（最新版本以 [Releases](https://github.com/Czilasy/career-scout-preview/releases) 页为准）：
+Windows 与 macOS 用户可直接使用桌面版，无需安装 Python 或 Node.js（最新版本以 [Releases](https://github.com/Czilasy/career-scout/releases) 页为准）：
 
 - 最新正式版：v1.11.4
 - Windows 安装包：`CareerScout-v1.11.4.exe`，下载后双击运行
@@ -270,7 +270,7 @@ macOS 安装包未签名，首次打开可能被 Gatekeeper 拦截，两种处�
 
 源码模式（`python webui/app.py`）不显示应用内更新提示；用 `git pull` 更新代码后重启 Web 工作台即可。
 
-下载地址：[GitHub Releases](https://github.com/Czilasy/career-scout-preview/releases)
+下载地址：[GitHub Releases](https://github.com/Czilasy/career-scout/releases)
 
 ## 快速开始
 
@@ -283,8 +283,8 @@ macOS 安装包未签名，首次打开可能被 Gatekeeper 拦截，两种处�
 ### 安装
 
 ```bash
-git clone https://github.com/Czilasy/career-scout-preview.git
-cd career-scout-preview
+git clone https://github.com/Czilasy/career-scout.git
+cd career-scout
 pip install -r requirements.txt
 # 或使用 uv
 uv sync

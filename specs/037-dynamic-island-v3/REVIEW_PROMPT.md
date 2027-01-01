@@ -2,7 +2,7 @@
 
 > 用途：把本文档交给**另一个 AI / 有能力的评审者**，让它**独立审查** 037 v3 的实现是否真的兑现了 Spec 的承诺。
 > 关键：审查方**不应只信实现方自述**，而应把「Spec 承诺 ↔ 代码实况 ↔ 测试证据」三者对照，独立挑刺。
-> 项目根：`/d/项目/career-scout-preview`（下文所有路径以此相对）。
+> 项目根：`/d/项目/career-scout`（下文所有路径以此相对）。
 
 ---
 
@@ -99,9 +99,9 @@
 
 ### 4.8 你可以独立复跑的门禁（不要只信自述）
 ```
-cd /d/项目/career-scout-preview/webui && npm run test        # 应全绿
-cd /d/项目/career-scout-preview/webui && npm run build       # vue-tsc --noEmit + vite 应 0 错
-cd /d/项目/career-scout-preview && uv run python -m unittest tests.test_repo_hygiene   # 应 14/14 OK
+cd /d/项目/career-scout/webui && npm run test        # 应全绿
+cd /d/项目/career-scout/webui && npm run build       # vue-tsc --noEmit + vite 应 0 错
+cd /d/项目/career-scout && uv run python -m unittest tests.test_repo_hygiene   # 应 14/14 OK
 ```
 - `useDiscoveryState.ts` 与 `DiscoveryView.vue` 的实际变更必须符合上面的已确认例外；不要用旧行数假设替代 `git diff` 证据。
 - `wc -l` 复核关键 Vue 文件未破线，并单独记录当前实际行数。

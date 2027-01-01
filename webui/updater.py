@@ -41,7 +41,7 @@ from webui.logging_setup import get_logger
 
 logger = get_logger(__name__)
 
-GITHUB_REPO = "Czilasy/career-scout-preview"
+GITHUB_REPO = "Czilasy/career-scout"
 GITHUB_LATEST_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASE_TAG_URL = (
     f"https://api.github.com/repos/{GITHUB_REPO}/releases/tags/{{tag}}"

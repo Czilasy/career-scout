@@ -33,7 +33,7 @@
   Templates: plan-template.md / tasks-template.md 已同步增加 File Boundaries
 -->
 
-# Career Scout Preview Constitution
+# Career Scout Constitution
 
 ## Core Principles
 
