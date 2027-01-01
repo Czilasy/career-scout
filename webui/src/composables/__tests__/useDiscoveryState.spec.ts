@@ -201,7 +201,7 @@ describe("isRecrawlableJob 与可重抓计数（049 FR-003）", () => {
       ],
     };
     state.pipelineResult.value = payload as never;
-    state.resultRunIds.value = { boss: "r-b", zhilian: "r-z-so" };
+    state.resultRunIds.value = { boss: "r-b", zhilian: "r-z-so", zhitong: "", qiancheng: "" };
     state.currentRoundStatus.value = "screened";
 
     const helper = (state as unknown as { isRecrawlableJob?: (job: never) => boolean }).isRecrawlableJob;
@@ -211,7 +211,7 @@ describe("isRecrawlableJob 与可重抓计数（049 FR-003）", () => {
     expect(helper!(payload.jobs[2] as never)).toBe(false);
     expect(helper!(payload.jobs[3] as never)).toBe(false);
     expect(state.recrawlableUncertainCount.value).toBe(1);
-    expect(state.uncertainByPlatform.value).toEqual({ boss: 1, zhilian: 0 });
+    expect(state.uncertainByPlatform.value).toEqual({ boss: 1, zhilian: 0, zhitong: 0, qiancheng: 0 });
   });
 });
 
@@ -691,7 +691,7 @@ describe("useDiscoveryState 画像切换清理", () => {
     }]);
     state.resultLoaded.value = true;
     state.pipelineResult.value = { ok: true, jobs: [{ job_id: "old-job" }] } as never;
-    state.filterValues.value = { boss: { salary: ["old"] }, zhilian: {} };
+    state.filterValues.value = { boss: { salary: ["old"] }, zhilian: {}, zhitong: {}, qiancheng: {} };
     state.workflowStateRestored.value = true;
 
     props.profileId = "profile-new";
@@ -708,7 +708,7 @@ describe("useDiscoveryState 画像切换清理", () => {
     expect(state.locationDraft.getLocations("boss", "旧城市")).toHaveLength(1);
     expect(state.resultLoaded.value).toBe(false);
     expect(state.pipelineResult.value).toBeNull();
-    expect(state.filterValues.value).toEqual({ boss: {}, zhilian: {} });
+    expect(state.filterValues.value).toEqual({ boss: {}, zhilian: {}, zhitong: {}, qiancheng: {} });
     expect(state.workflowStateRestored.value).toBe(false);
   });
 });
@@ -882,6 +882,45 @@ describe("useDiscoveryState.scopeLockReason（禁用原因如实说明）", () =
     expect(state.scopeLocked.value).toBe(true);
     expect(state.scopeLockReason.value).not.toContain("任务进行中");
     expect(state.scopeLockReason.value).toContain("平台已锁定");
+  });
+});
+
+describe("platformLocked 平台切换锁与灵动岛平台名口径", () => {
+  it("第 1/2 步可切平台（第 2 步表单也可编辑），第 3/4 步锁平台按钮且提示不谎称进行中", () => {
+    const state = useDiscoveryState({ profileId: "plat-lock-steps" }, () => {});
+    expect(state.platformLocked.value).toBe(false);
+    expect(state.platformLockReason.value).toBe("");
+
+    state.activeStep.value = "search";
+    expect(state.platformLocked.value).toBe(false);
+    expect(state.scopeLocked.value).toBe(false);
+
+    state.activeStep.value = "screen";
+    expect(state.platformLocked.value).toBe(true);
+    expect(state.platformLockReason.value).toContain("平台已锁定");
+    expect(state.platformLockReason.value).not.toContain("任务进行中");
+    state.activeStep.value = "results";
+    expect(state.platformLocked.value).toBe(true);
+  });
+
+  it("灵动岛平台口径跟随全部/单平台目标与全部历史", () => {
+    const state = useDiscoveryState({ profileId: "plat-capsule-name" }, () => {});
+    state.setParallelAllSelected(true);
+    expect(state.roundStatusPayload.value?.capsule.platform).toBe("all");
+
+    state.setParallelAllSelected(false);
+    state.draftPlatform.value = "zhilian";
+    expect(state.roundStatusPayload.value?.capsule.platform).toBe("zhilian");
+    state.draftPlatform.value = "boss";
+    expect(state.roundStatusPayload.value?.capsule.platform).toBe("boss");
+
+    state.historyRound.value = { runId: "hf1", platform: "boss", status: "done", jobCount: 4 };
+    state.resultPlatformFilter.value = "all";
+    state.setParallelAllSelected(true);
+    expect(state.roundStatusPayload.value?.capsule.platform).toBe("all");
+    state.resultPlatformFilter.value = "zhilian";
+    state.historyRound.value.platform = "zhilian";
+    expect(state.roundStatusPayload.value?.capsule.platform).toBe("zhilian");
   });
 });
 

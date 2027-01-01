@@ -1,5 +1,5 @@
 import { computed, onBeforeUnmount, ref, watch, type Ref } from "vue";
-import type { ConditionSnapshotV2, Notice, Platform, TaskSnapshot as ApiTaskSnapshot } from "../types";
+import type { ConditionSnapshotV2, LocationCondition, Notice, Platform, TaskSnapshot as ApiTaskSnapshot } from "../types";
 import { errorMessage, userFacingMessage } from "../api";
 import { platformLabel, ACTIVE_TRACK_STATUSES, TRACK_PROBLEM_STATUSES, TERMINAL_TRACK_STATUSES } from "../discovery";
 import { projectConditionChips } from "./useDiscoveryState";
@@ -7,6 +7,8 @@ import { trackHasDeliveredResult, type FlowPresentationTrack } from "./useDiscov
 import { hasUnfinishedRound } from "./useDiscoveryState";
 import type { DiscoveryState, StepId } from "./useDiscoveryState";
 import { setThemePlatform } from "./useTheme";
+import { PLATFORMS } from "../platformRegistry";
+import { MIN_PARALLEL_PLATFORMS } from "./useParallelPlatformSelection";
 import {
   isParallelFlowStartStaleError,
   hasUnfinishedParallelRound,
@@ -19,6 +21,7 @@ import {
 import { useDiscoveryFlowPresentation } from "./useDiscoveryFlowPresentation";
 import { useExecutionPanelCollapse, stageSnapshotHasProgress } from "./useExecutionPanelCollapse";
 import type { useDiscoverySceneState } from "./useDiscoverySceneState";
+import type { OneClickFilterGroup } from "../components/OneClickScreenDialog.vue";
 
 /** A Flow is active when either its envelope or one of its Tracks is active. */
 export function hasActiveDiscoveryFlow(flow: ParallelFlowState | null | undefined): boolean {
@@ -69,6 +72,8 @@ export interface DiscoveryFlowCoordinatorOptions {
   emitIslandNotice: (payload: { id: string; title: string; detail?: string; target?: "results" | "task" }) => void;
   notify: (message: string, tone?: Notice["tone"], meta?: Partial<Notice>) => void;
   requestDraftPlatform: (platform: Exclude<ParallelSelection, "all">) => unknown;
+  /** 聚合模式本轮要跑的平台集合（页面注入的全局选择）；缺省为全部平台。 */
+  selectedPlatforms?: () => Platform[];
   openOneClick: () => unknown;
   resetWorkflow: () => Promise<boolean>;
   abandonRound: () => Promise<boolean>;
@@ -88,11 +93,23 @@ export interface DiscoveryFlowCoordinatorOptions {
 export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOptions) {
   const { state, flow, parallelMode, results } = options;
   let userModeIntent = 0;
+  let userExplicitAll = false;
   let profileRestoreInProgress: number | null = null;
   let flowNavigationOwned = false;
   let restoreNavigationPending = Boolean(state.restoredWorkflowSnapshot.value?.activeStep);
   let dialogPreparationGeneration = 0;
   let disposed = false;
+
+  // 聚合轮的平台集合只有一份来源：页面注入的全局选择。缺省（旧接线/测试）
+  // 仍是全部平台，保持既有行为；这里只做注册表顺序归一，不改用户选择。
+  function currentPlatforms(): Platform[] {
+    const provided = options.selectedPlatforms?.();
+    if (!provided) return [...PLATFORMS];
+    return PLATFORMS.filter((platform) => provided.includes(platform));
+  }
+  const parallelPlatformsInvalid = computed(
+    () => currentPlatforms().length < MIN_PARALLEL_PLATFORMS,
+  );
 
   function ownsParallelFlowNavigation(): boolean {
     return parallelMode.value && flow.flow.value?.selection === "all";
@@ -121,16 +138,16 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
       options.notify("本轮仍在进行，结束当前流程后才能切换平台", "warning");
       return;
     }
-    const leavingAllFlow = selection !== "all" && flow.flow.value?.selection === "all";
     userModeIntent += 1;
+    userExplicitAll = selection === "all";
     invalidate();
     flow.clearFlowError();
     if (selection === "all" && flow.flow.value?.selection !== "all" && !flow.hasUnfinishedRound.value) {
       flow.restore(null);
     }
     parallelMode.value = selection === "all";
+    state.setParallelAllSelected(parallelMode.value);
     if (selection !== "all") options.requestDraftPlatform(selection);
-    if (leavingAllFlow && state.activeStep.value === "results") void results.loadLatestResult();
   }
 
   let intent = 0;
@@ -141,6 +158,7 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
 
   function beginProfileSwitch(): number {
     invalidate();
+    userExplicitAll = false;
     parallelMode.value = true;
     flow.restore(null);
     return intent;
@@ -212,7 +230,7 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
     },
     deps: {
       fetchTaskState: (runId) => flow.fetchTaskState(runId) as Promise<ApiTaskSnapshot | null>,
-      fetchFlowResults: async (flowId) => flow.flow.value?.id === flowId ? flow.fetchFlowResults(flowId) : null,
+      fetchFlowResults: (flowId) => flow.fetchFlowResults(flowId),
       refreshResults: (preservePresentation = true) => results.loadLatestResult({ preservePresentation }),
       onNoticeReady: drainFlowPresentationNotices,
     },
@@ -285,8 +303,36 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
   // 顺序，pre flush 时它会先跑，而 loadLatestResult 的闸门要求 resultsPageSeen 已置位——
   // 于是恢复现场进 04 的结果永远载入不进来。
   watch(state.activeStep, (step) => {
-    if (step === "results") void results.loadLatestResult({ preservePresentation: Boolean(flow.flow.value?.id) });
+    if (step !== "results") return;
+    const current = flow.flow.value;
+    const ownsCurrentFlow = Boolean(current?.id) && (
+      (parallelMode.value && current?.selection === "all")
+      || (!parallelMode.value && current?.selection === state.draftPlatform.value)
+    );
+    // 「全部」目标且已有可用四桶、无活体交付：切目标/回页直接保留当前四桶。
+    if (parallelMode.value && state.pipelineResult.value && state.resultLoaded.value
+      && !state.isScrapedOnly.value
+      && !state.scrapeBusy.value && !state.screenBusy.value && !flow.hasLiveWorker.value) return;
+    // 单平台目标若未归属当前 Flow，全量替换为该来源结果（不拼接旧 Flow 岗位）；
+    // 若 latest 只回未筛快照，applyFetchedLatestResult 会拒绝它顶掉现有四桶。
+    void results.loadLatestResult({ preservePresentation: ownsCurrentFlow && Boolean(current?.id) });
   }, { flush: "post" });
+  // 书签恢复（完成态快照只记书签、不含岗位明细）：当前 Flow 就绪后补拉本轮结果，
+  // 让「正在恢复上次的结果…」骨架落到真实岗位；正常进入 04 已有结果时不会触发。
+  watch(
+    [state.resultsBootstrapPending, () => flow.flow.value?.id],
+    async ([pending, flowId]) => {
+      if (!pending || !flowId) return;
+      try {
+        await results.loadLatestResult({ preservePresentation: true });
+      } finally {
+        if (flow.flow.value?.id === flowId && state.resultsBootstrapPending.value) {
+          state.resultsBootstrapPending.value = false;
+        }
+      }
+    },
+    { immediate: true, flush: "post" },
+  );
   watch(
     [parallelMode, () => flow.flow.value?.id, () => flow.flow.value?.selection, state.draftPlatform],
     ([allPlatforms, flowId, selection]) => {
@@ -427,10 +473,12 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
   const parallelDialogPreparing = ref(false);
   const conditionSnapshot = ref<ConditionSnapshotV2 | null>(flow.createConditionSnapshot());
   const parallelMappingError = ref("");
-  const parallelPlatformGroups = computed(() => ({
-    boss: flow.platformGroups.boss?.length ? flow.platformGroups.boss : state.oneClickGroups.value,
-    zhilian: flow.platformGroups.zhilian?.length ? flow.platformGroups.zhilian : state.oneClickGroups.value,
-  }));
+  const parallelPlatformGroups = computed(() => Object.fromEntries(PLATFORMS.map((platform) => [
+    platform,
+    flow.platformGroups[platform]?.length
+      ? flow.platformGroups[platform]
+      : state.oneClickGroups.value,
+  ])) as Partial<Record<Platform, OneClickFilterGroup[]>>);
 
   // ---------------------------------------------------------------------------
   // SPEC 046 Edge Cases：任一平台被系统禁用新建任务时，「全部」必须在提交前挡住并
@@ -441,14 +489,17 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
   // 投影——树干不写平台名，也不新造第二份可用性判定。「全部」的可用性要等平台侧
   // 真读过一次才知道，所以进「全部」就把各平台 schema 取回来。
   // ---------------------------------------------------------------------------
-  const parallelDisabledPlatforms = computed<Platform[]>(() => Object.entries(flow.platformSchemas)
-    .filter(([, schema]) => schema?.enabled_for_new_tasks === false)
-    .map(([platform]) => platform) as Platform[]);
+  const parallelDisabledPlatforms = computed<Platform[]>(() => currentPlatforms().filter(
+    (platform) => flow.platformSchemas[platform]?.enabled_for_new_tasks === false,
+  ));
 
   const parallelStartBlockedNotice = computed(() => {
-    if (!parallelMode.value || !parallelDisabledPlatforms.value.length) return "";
+    if (!parallelMode.value) return "";
+    // 未选平台不参赛：它的可用性不该挡住这一轮；只有本轮要跑的平台才拦。
+    if (parallelPlatformsInvalid.value) return "聚合模式至少选择 2 个平台，请先补齐再开始本轮。";
+    if (!parallelDisabledPlatforms.value.length) return "";
     const names = parallelDisabledPlatforms.value.map((platform) => platformLabel(platform)).join("、");
-    return `「全部」需要各平台都能新建任务：${names} 已停用。可切换到可用平台单独开始这一轮。`;
+    return `「全部」需要各平台都能新建任务：${names} 已停用。可切换到可用平台单独开始这一轮，或取消勾选该平台。`;
   });
 
   // 主启动按钮的禁用判定合并在这一层：页面只绑定结果，不再自己拼「草稿平台门禁 ||
@@ -554,17 +605,23 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
     return `本轮仍在进行，当前只含 ${arrived} 的结果；${pending} 完成后会原地加入，无需等待。`;
   });
 
+  function selectedLocationDrafts(platforms: Platform[]): Partial<Record<Platform, LocationCondition[]>> {
+    return Object.fromEntries(platforms.map((platform) => [
+      platform,
+      state.locationDraft.allLocations(platform, state.cityList.value),
+    ]));
+  }
+
   function parallelDialogInputKey(): string {
     try {
+      const platforms = currentPlatforms();
       return JSON.stringify({
         profileId: options.profileId(),
         draftPlatform: state.draftPlatform.value,
         selectedKeywords: [...state.selectedKeywords.value],
         cities: [...state.effectiveSearchCities.value],
-        locations: {
-          boss: state.locationDraft.allLocations("boss", state.cityList.value),
-          zhilian: state.locationDraft.allLocations("zhilian", state.cityList.value),
-        },
+        locations: selectedLocationDrafts(platforms),
+        platforms,
         profileSummary: state.profileSummary.value,
         profileFacts: state.profileFacts.value,
         pages: state.pagesValue.value,
@@ -589,18 +646,16 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
       && inputKey === parallelDialogInputKey()
       && state.oneClickOpen.value;
     void prepare("all", (requestIntent) => flow.prepareDialog(
-      { boss: {}, zhilian: {} },
+      Object.fromEntries(PLATFORMS.map((platform) => [platform, {}])),
       {
         keywords: state.selectedKeywords.value,
         cities: state.effectiveSearchCities.value,
-        locations: {
-          boss: state.locationDraft.allLocations("boss", state.cityList.value),
-          zhilian: state.locationDraft.allLocations("zhilian", state.cityList.value),
-        },
+        locations: selectedLocationDrafts(currentPlatforms()),
         pages: state.pagesValue.value,
         profileSummary: state.profileSummary.value,
         profileFacts: state.profileFacts.value,
         selection: "all",
+        platforms: currentPlatforms(),
         resumeSemantic: state.resumeAnalysis.value?.semantic || null,
       },
       { isCurrent: () => isCurrentPreparation(requestIntent) },
@@ -649,6 +704,8 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
       state.profileFacts,
       state.draftPlatform,
       state.pagesValue,
+      // 平台选择变了就是另一轮输入：旧准备作废，按新集合重新预览。
+      () => currentPlatforms().join(","),
     ],
     () => {
       if (!state.oneClickOpen.value) return;
@@ -811,11 +868,21 @@ export function useDiscoveryFlowCoordinator(options: DiscoveryFlowCoordinatorOpt
     });
   });
   watch(state.activeTaskRestored, (restored) => {
-    if (restored && !flow.flow.value && profileRestoreInProgress === null) parallelMode.value = false;
+    if (restored && !flow.flow.value && profileRestoreInProgress === null) {
+      userExplicitAll = false;
+      parallelMode.value = false;
+    }
   });
   watch(state.pipelineResult, (result) => {
-    if (result && !flow.flow.value && profileRestoreInProgress === null) parallelMode.value = false;
+    // 用户显式选了「全部」（或正在看「全部」聚合历史）时，结果落位不得把它强改回单平台；
+    // 未显式选全部的 legacy 单平台结果恢复仍按原契约落到对应单平台。
+    if (result && !flow.flow.value && profileRestoreInProgress === null
+      && !userExplicitAll && !(state.historyMode.value && state.resultPlatformFilter.value === "all")
+      && String((result as { flow_selection?: string }).flow_selection || "") !== "all") {
+      parallelMode.value = false;
+    }
   });
+  watch(parallelMode, (all) => state.setParallelAllSelected(all), { immediate: true });
 
   // Initial Flow/legacy recovery belongs to the same coordinator as profile
   // replacement recovery.  Capturing this intent at mount prevents a late

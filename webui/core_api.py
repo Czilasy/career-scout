@@ -250,10 +250,21 @@ def register_core_routes(app, ctx):
                 }), 503
             login_space = resolve_login_space(
                 check_platform, account, boss_profile_dir=boss_dir)
-            from webui.source import ZhilianCdpSource
-            source = ZhilianCdpSource(
-                browser_account=account, cdp_port=login_space.cdp_port,
-                profile_key=login_space.profile_key)
+            from webui.source_factories import build_cdp_source
+
+            source = build_cdp_source(
+                check_platform,
+                browser_account=account,
+                cdp_port=login_space.cdp_port,
+                profile_key=login_space.profile_key,
+                run_id="",
+            )
+            if source is None:
+                return jsonify({
+                    "ok": False, "platform": check_platform, "connected": False,
+                    "error_code": "platform_schema_unavailable",
+                    "user_message": "账号浏览器资料目录不可用",
+                }), 503
             outcome = source.preflight()
             from webui.pipeline_exec_status import user_visible_failure_reason
 

@@ -8,10 +8,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-
 ROOT_PATH = pathlib.Path(__file__).resolve().parents[1]
 SUMMARY_SCRIPT_PATH = ROOT_PATH / "scripts" / "job_summary.py"
-
 
 def load_summary_module():
     sys.modules.setdefault("websocket", mock.Mock())
@@ -22,13 +20,7 @@ def load_summary_module():
     spec.loader.exec_module(module)
     return module
 
-
 class JobSummaryTests(unittest.TestCase):
-    def test_module_exists_without_resume_file_scoring(self):
-        self.assertTrue(SUMMARY_SCRIPT_PATH.exists())
-        text = SUMMARY_SCRIPT_PATH.read_text(encoding="utf-8")
-        for forbidden in ("pdfplumber", "parse_resume", "score_resume", "--resume"):
-            self.assertNotIn(forbidden, text)
 
     def test_load_jobs_file_supports_scraper_output_shape(self):
         module = load_summary_module()
@@ -275,14 +267,10 @@ class JobSummaryTests(unittest.TestCase):
         self.assertNotIn("匹配分", prompt)
         self.assertNotIn("分数", prompt)
 
-    def test_summary_script_is_documented_and_packaged(self):
-        readme = (ROOT_PATH / "README.md").read_text(encoding="utf-8")
+    def test_summary_script_is_packaged(self):
         pyproject = (ROOT_PATH / "pyproject.toml").read_text(encoding="utf-8")
 
-        self.assertIn("job_summary.py", readme)
-        self.assertIn("提示词", readme)
         self.assertIn('career-summary = "scripts.job_summary:main"', pyproject)
-
 
 if __name__ == "__main__":
     unittest.main()

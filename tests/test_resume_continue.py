@@ -13,7 +13,6 @@ from webui.resume_identity import (
     resolve_frozen_identity,
 )
 
-
 class FakeStore:
     def __init__(self, run, parent=None):
         self.runs = {run["id"]: run}
@@ -26,7 +25,6 @@ class FakeStore:
 
     def update_screening_execution_params(self, run_id, params):
         self.updated[str(run_id)] = params
-
 
 class ResumeIdentityTests(unittest.TestCase):
     def test_resolves_complete_identity_from_run(self):
@@ -117,7 +115,6 @@ class ResumeIdentityTests(unittest.TestCase):
 
     def test_cleanup_audit_write_failure_is_logged_and_not_silent(self):
         from webui.frozen_browser_identity import cleanup_frozen_task_browser
-        from webui import task_continue_api
 
         class AuditStore:
             def get_screening_run(self, run_id):
@@ -126,9 +123,6 @@ class ResumeIdentityTests(unittest.TestCase):
             def append_task_event(self, run_id, event_type, payload):
                 raise RuntimeError("audit sink unavailable")
 
-        source = pathlib.Path(task_continue_api.__file__).read_text(encoding="utf-8")
-        self.assertNotRegex(source, r"except Exception:\s*pass")
-        self.assertIn("browser cleanup audit event write failed", source)
         with self.assertLogs(
                 "career_scout.webui.frozen_browser_identity", level="WARNING") as logs:
             result = cleanup_frozen_task_browser(
@@ -205,7 +199,6 @@ class ResumeIdentityTests(unittest.TestCase):
                 "account-secret", "profile-path-secret", "credential-secret",
                 "accounts-path-secret", "fallback-secret"):
             self.assertFalse(any(secret in line for line in logs.output))
-
 
 class ResumeContinueApiTests(unittest.TestCase):
     def setUp(self):

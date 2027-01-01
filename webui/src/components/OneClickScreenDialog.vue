@@ -19,12 +19,15 @@ import BaseDialog from "./BaseDialog.vue";
 import { platformLabel, singleSelectNextValue } from "../discovery";
 import { UNIFIED_FILTER_SCHEMA } from "../parallelFilterMapping";
 import type { Platform, UnifiedFilterField, UnifiedFilterValues } from "../types";
+import { isKnownPlatform, PLATFORMS } from "../platformRegistry";
 
 export interface OneClickFilterGroup {
   key: string;
   label: string;
   /** 028：单选字段（第 7 类招聘者上次活跃）点新值替换、点已选值取消。 */
   multiple?: boolean;
+  /** 平台能力不提供、仅参与统一映射占位的字段不展示。 */
+  hidden?: boolean;
   sentinel: { label: string; code: string } | null;
   options: Array<[string, string]>;
 }
@@ -61,21 +64,22 @@ const emit = defineEmits<{
 }>();
 
 const values = ref<Record<string, string[]>>({});
-const parallelValues = ref<Record<Platform, Record<string, string[]>>>({
-  boss: {},
-  zhilian: {},
-});
+const parallelValues = ref<Record<Platform, Record<string, string[]>>>(
+  Object.fromEntries(PLATFORMS.map((platform) => [platform, {}])) as Record<Platform, Record<string, string[]>>,
+);
 type ParallelPage = "unified" | Platform;
 const activeParallelPage = ref<ParallelPage>("unified");
 const activeParallelPlatform = computed<Platform>(() =>
-  activeParallelPage.value === "boss" ? "boss" : "zhilian");
+  activeParallelPage.value === "unified"
+    ? (parallelPlatforms.value[0] ?? "boss")
+    : activeParallelPage.value);
 const isUnifiedPage = computed(() => activeParallelPage.value === "unified");
 const isParallel = computed(() => props.mode === "all");
 const parallelPlatforms = computed<Platform[]>(() => {
   const configured = props.platforms?.filter((item): item is Platform =>
-    item === "boss" || item === "zhilian",
+    isKnownPlatform(item),
   );
-  return configured?.length ? configured : ["boss", "zhilian"];
+  return configured?.length ? configured : [...PLATFORMS];
 });
 const unifiedGroupEntries = Object.entries(UNIFIED_FILTER_SCHEMA) as Array<
   [UnifiedFilterField, { label: string; options: Array<[string, string]> }]
@@ -106,7 +110,9 @@ function syncValues() {
 syncValues();
 
 function syncParallelValues() {
-  const next = { boss: {}, zhilian: {} } as Record<Platform, Record<string, string[]>>;
+  const next = Object.fromEntries(
+    PLATFORMS.map((platform) => [platform, {}]),
+  ) as Record<Platform, Record<string, string[]>>;
   for (const platform of parallelPlatforms.value) {
     const source = props.platformModelValues?.[platform] || {};
     next[platform] = Object.fromEntries(
@@ -176,14 +182,12 @@ function confirm() {
 }
 
 function confirmParallel() {
-  const copied = {
-    boss: Object.fromEntries(
-      Object.entries(parallelValues.value.boss || {}).map(([key, list]) => [key, [...list]]),
+  const copied = Object.fromEntries(parallelPlatforms.value.map((platform) => [
+    platform,
+    Object.fromEntries(
+      Object.entries(parallelValues.value[platform] || {}).map(([key, list]) => [key, [...list]]),
     ),
-    zhilian: Object.fromEntries(
-      Object.entries(parallelValues.value.zhilian || {}).map(([key, list]) => [key, [...list]]),
-    ),
-  } as Record<Platform, Record<string, string[]>>;
+  ])) as Record<Platform, Record<string, string[]>>;
   emit("parallel-confirm", copied);
 }
 </script>

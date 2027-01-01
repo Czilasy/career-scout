@@ -19,6 +19,7 @@ import OneClickScreenDialog, {
 } from "../components/OneClickScreenDialog.vue";
 import StepNavigator from "../components/StepNavigator.vue";
 import ContinuePlatformGuide from "../components/ContinuePlatformGuide.vue";
+import DiscoveryTopBar from "../components/DiscoveryTopBar.vue";
 import PauseBatchChoiceDialog from "../components/PauseBatchChoiceDialog.vue";
 import ScreenRoundActions from "../components/ScreenRoundActions.vue";
 import ScreenRecrawlProgress from "../components/ScreenRecrawlProgress.vue";
@@ -27,16 +28,17 @@ import TaskProgress from "../components/TaskProgress.vue";
 import SavedSearchPackagePicker from "../components/SavedSearchPackagePicker.vue";
 import SavedSearchPackageSaveActions from "../components/SavedSearchPackageSaveActions.vue";
 import { useScreenRoundFlow } from "../composables/useScreenRoundFlow";
+import { useParallelPlatformSelection } from "../composables/useParallelPlatformSelection";
 import { useDiscoveryInstanceActions } from "../composables/useDiscoveryInstanceActions";
 import {
   attachRoundFlow,
   createDiscoveryDeps,
   wireDiscoveryDeps,
 } from "../composables/discoveryDeps";
-import { useModeWarnings } from "../composables/useModeWarnings";
+import { useModeWarnings } from "../composables/useModeWarnings"; import { abandonUnfinishedFlow, createLatestRoundContextApplier, fetchLatestRound } from "../composables/useLatestRound";
 import { useNarrowSearchLayout } from "../composables/useNarrowSearchLayout";
 import { withoutRecrawl } from "../screenFlow";
-import { platformLabel, type RoundStatusPayload } from "../discovery";
+import { PLATFORMS, platformLabel, type RoundStatusPayload } from "../discovery";
 import type {
   AdvancedSettingsState, CandidateProfile, ExecutionSelection, ExecutionSettings,
   FrozenSearchScope, LocationCondition, Notice, Platform, PlatformCityCatalog,
@@ -54,13 +56,8 @@ import { useProfileInputScene } from "../composables/useProfileInputScene";
 import { useDiscoveryIslandBridge } from "../composables/useDiscoveryIslandBridge";
 import { useDiscoveryLogViewer } from "../composables/useDiscoveryLogViewer";
 import { useSearchPackages } from "../composables/useSearchPackages";
-import {
-  useDiscoveryParallelFlow,
-} from "../composables/useDiscoveryParallelFlow";
-import {
-  createDiscoveryFlowResultProjection,
-  useDiscoveryFlowCoordinator,
-} from "../composables/useDiscoveryFlowCoordinator";
+import { useDiscoveryParallelFlow } from "../composables/useDiscoveryParallelFlow";
+import { createDiscoveryFlowResultProjection, useDiscoveryFlowCoordinator } from "../composables/useDiscoveryFlowCoordinator";
 type ResultCategory = "matched" | "unmatched" | "uncertain" | "dropped";
 type FieldLabel = [string, unknown, string | Record<string, string>];
 interface AnalyzeResponse {
@@ -87,6 +84,13 @@ const parallelFlow = useDiscoveryParallelFlow({
   onScopePreview: (platform, preview) => state.setScopePreviewFor(platform, preview),
 });
 const parallelMode = ref(true);
+const platformSelection = useParallelPlatformSelection();
+const unavailableParallelPlatforms = computed(() =>
+  PLATFORMS.filter((platform) => parallelFlow.platformSchemas[platform]?.enabled_for_new_tasks === false));
+function toggleParallelPlatform(platform: Platform): void {
+  platformSelection.toggle(platform);
+}
+const applyLatestRoundContext = createLatestRoundContextApplier({ parallelMode, state, setDraftPlatform: (platform) => setDraftPlatform(platform), flow: parallelFlow });
 const {
   WORKFLOW_STATE_VERSION,
   workflowStateKey,
@@ -147,6 +151,7 @@ const {
   resultsBootstrapPending,
   finishedPartial,
   recrawlPlatformGuide,
+  recrawlPlatformOptions,
   exportBusy,
   finishSaveBusy,
   cancelBusy,
@@ -167,6 +172,7 @@ const {
   historyRound,
   platformBeforeHistory,
   historyMode,
+  isAggregateHistory,
   returningFromHistory,
   currentRoundStatus,
   isScrapedOnly, mixedScrapedTracks,
@@ -203,6 +209,8 @@ const {
   pollTimer,
   scopeLocked,
   scopeLockReason,
+  platformLocked,
+  platformLockReason,
   enabledSteps,
   completedSteps,
   currentCopy,
@@ -280,7 +288,7 @@ wireDiscoveryDeps(deps, {
     getFlowTaskCancellationPlan: parallelFlow.getFlowTaskCancellationPlan,
     abandonRound: async () => { await tasks.abandonRound(); },
   },
-  results,
+  results: { ...results, fetchLatestRound, applyLatestRoundContext, abandonUnfinishedFlow },
 });
 const sceneStore = useDiscoverySceneState();
 const { identity: sceneIdentity } = useDiscoverySceneIdentity(state, props);
@@ -380,6 +388,7 @@ const {
   toggleHistoryDrawer,
   closeHistoryDrawer,
   enterHistoryRound,
+  enterHistoryFlow,
   returnToLatest,
   onResultPlatformFilterChange,
   exportResultCsv,
@@ -411,6 +420,7 @@ const flowCoordinator = useDiscoveryFlowCoordinator({
   notify,
   requestDraftPlatform,
   openOneClick,
+  selectedPlatforms: () => platformSelection.selected.value,
   resetWorkflow: tasks.resetWorkflow,
   abandonRound: abandonRoundTask,
   maybeAutoStartNewRound: tasks.maybeAutoStartNewRound,
@@ -449,7 +459,6 @@ const {
 const parallelPlannedPages = computed(() => parallelMode.value ? scopePreviewTotalPages.value : 0);
 const modeWarnings = useModeWarnings(executionSelection, scopePreview, parallelPlannedPages);
 const searchPackages = useSearchPackages({ keywords, selectedKeywords, customKeyword, cityText, customCity, profileSummary, profileFacts, conditionSnapshot, analysisReady }, { persistDraft: () => { state.saveSearchDraftFor(draftPlatform.value); if (conditionSnapshot.value) parallelFlow.restoreConditionSnapshot(conditionSnapshot.value); }, prepareSnapshot: () => { conditionSnapshot.value = parallelFlow.createConditionSnapshot(); }, restoreDraft: () => state.saveSearchDraftFor(draftPlatform.value), restoreConditions: (snapshot) => { if (snapshot) parallelFlow.restoreConditionSnapshot(snapshot); else parallelFlow.resetConditionState(); }, restoreStep: () => state.navigateStep("upload", { source: "system" }), enterSearchStep: () => { skipAvailabilityPrecheckForPackageRestore(); enterSearchStep(); }, notify }, { profileId: () => props.profileId, roundKey: () => sceneIdentity.value.runEpoch, analysisKey: () => state.resumeAnalysisPhase.value, fileKey: () => selectedFile.value ? `${selectedFile.value.name}:${selectedFile.value.size}:${selectedFile.value.lastModified}` : "" });
-
 // 结果已可渲染的判定在 useDiscoveryState（hasRenderableResult），页面只绑定。
 const roundFlow = reactive(useScreenRoundFlow({
   refs: {
@@ -577,30 +586,22 @@ watch(restoredTaskHint, (value) => {
     data-testid="discovery-view"
   >
     <!-- 037 复审：restoredTaskHint 恢复提示已融入灵动岛（见 script watch），不再渲染独立 restore-banner 浮窗 -->
-    <div
-      class="platform-segment"
-      role="tablist"
-      aria-label="新任务目标平台"
-      :data-testid="`platform-current-${parallelMode ? 'all' : viewPlatform}`"
-      :data-loaded-schema-platform="schemaRef?.platform || ''"
-      :data-loaded-city-platform="cityCatalogRef?.platform || ''"
-    >
-      <button
-        v-for="platform in (['all', 'boss', 'zhilian'] as const)"
-        :key="platform"
-        type="button"
-        role="tab"
-        :aria-selected="platform === 'all' ? parallelMode : !parallelMode && viewPlatform === platform"
-        :class="['platform-segment-btn', { active: platform === 'all' ? parallelMode : !parallelMode && viewPlatform === platform }]"
-        :data-testid="`platform-segment-${platform}`"
-        :disabled="scopeLocked"
-        :title="scopeLockReason || undefined"
-        @click="selectParallelMode(platform)"
-      >{{ platform === 'all' ? '全部' : platformLabel(platform) }}</button>
-    </div>
-    <p v-if="flowStatusNotice" class="mode-warning-inline" data-testid="parallel-flow-error" role="alert" aria-live="polite">
-      {{ flowStatusNotice }}
-    </p>
+    <DiscoveryTopBar
+      :parallel-mode="parallelMode"
+      :view-platform="viewPlatform"
+      :platform-locked="platformLocked"
+      :platform-lock-reason="platformLockReason"
+      :schema-platform="schemaRef?.platform || ''" :city-platform="cityCatalogRef?.platform || ''"
+      :flow-status-notice="flowStatusNotice"
+      :show-picker="activeStep === 'upload'"
+      :selected="platformSelection.selected.value"
+      :flow-tracks="parallelFlow.flow.value?.tracks || []"
+      :has-unfinished-round="parallelFlow.hasUnfinishedRound.value"
+      :unavailable="unavailableParallelPlatforms"
+      @select="selectParallelMode"
+      @toggle="toggleParallelPlatform"
+      @select-all="platformSelection.selectAll"
+    />
     <StepNavigator
       :steps="steps"
       :active-step="activeStep"
@@ -617,7 +618,7 @@ watch(restoredTaskHint, (value) => {
         </div>
         <div v-if="activeStep === 'results'" class="stage-actions">
           <span v-if="historyMode" class="history-round-marker" data-testid="history-round-marker">
-            <History :size="17" aria-hidden="true" />历史轮次 · {{ historyStatusText }}
+            <History :size="17" aria-hidden="true" />历史轮次 · {{ isAggregateHistory ? "全部 · " : "" }}{{ historyStatusText }}
           </span>
           <HistoryRoundProfile v-if="historyMode && !isScrapedOnly" :profile-text="historyProfileText" />
           <button v-if="historyMode && isScrapedOnly" class="button primary" type="button" data-testid="screen-from-history" :disabled="historyScreenBusy" :title="historyScreenBusy ? '正在载入…' : '开始 AI 筛选'" :aria-label="historyScreenBusy ? '正在载入…' : '开始 AI 筛选'" @click="startScreenFromHistory">
@@ -1045,10 +1046,9 @@ watch(restoredTaskHint, (value) => {
         <ContinuePlatformGuide v-if="!historyMode && roundFlow.continueGuide" :guide="roundFlow.continueGuide" @choose="roundFlow.chooseContinuePlatform" @cancel="roundFlow.cancelContinueGuide" />
         <div v-if="!historyMode && activeCategory === 'uncertain' && recrawlPlatformGuide" class="recrawl-guide" data-testid="recrawl-platform-guide" role="dialog" aria-label="选择重抓平台">
           <p class="recrawl-guide-title">选择要重抓的平台</p>
-          <p class="recrawl-guide-counts">BOSS {{ recrawlPlatformGuide.boss }} · 智联 {{ recrawlPlatformGuide.zhilian }}</p>
+          <p class="recrawl-guide-counts"><span v-for="(item, index) in recrawlPlatformOptions" :key="item.platform">{{ index ? " · " : "" }}{{ item.label }} {{ item.count }}</span></p>
           <div class="recrawl-guide-actions">
-            <button type="button" class="button secondary small" data-testid="recrawl-choose-boss" :disabled="recrawlPlatformGuide.boss === 0" @click="chooseRecrawlPlatform('boss')">重抓 BOSS（{{ recrawlPlatformGuide.boss }}）</button>
-            <button type="button" class="button secondary small" data-testid="recrawl-choose-zhilian" :disabled="recrawlPlatformGuide.zhilian === 0" @click="chooseRecrawlPlatform('zhilian')">重抓 智联（{{ recrawlPlatformGuide.zhilian }}）</button>
+            <button v-for="item in recrawlPlatformOptions" :key="item.platform" type="button" class="button secondary small" :data-testid="`recrawl-choose-${item.platform}`" :disabled="item.count === 0" @click="chooseRecrawlPlatform(item.platform)">重抓 {{ item.label }}（{{ item.count }}）</button>
             <button type="button" class="button danger small" data-testid="recrawl-guide-cancel" @click="recrawlPlatformGuide = null">取消</button>
           </div>
         </div>
@@ -1057,13 +1057,12 @@ watch(restoredTaskHint, (value) => {
           :jobs="currentJobs"
           :empty-message="currentEmptyMessage"
           :defer-mobile-detail="Boolean(recrawlSnapshot && recrawlSnapshot.status === 'paused')"
-          :platform-filter="historyMode ? '' : resultPlatformFilter"
+          :platform-filter="!historyMode || isAggregateHistory ? resultPlatformFilter : ''"
           :result-epoch="resultEpoch"
           :scene-identity="sceneIdentity"
           :scene-mode="historyMode ? 'history' : 'current'"
           :history-run-id="historyRound?.runId || ''"
           @update:platform-filter="onResultPlatformFilterChange"
-          @selection-fallback="notify('原选中岗位已不在新结果中，已切换到第一条', 'info')"
         >
           <template #heading-actions>
              <button
@@ -1152,7 +1151,8 @@ watch(restoredTaskHint, (value) => {
       :delete-target="historyDeleteTarget"
       :flow-delete-target="historyFlowDeleteTarget"
       @close="hideHistory"
-      @open-round="openHistoryRound"
+      @open-round="parallelMode = false; openHistoryRound($event)"
+      @open-flow="async (flowId) => { if (await enterHistoryFlow(flowId)) parallelMode = true; }"
       @confirm-delete="confirmHistoryDelete"
       @cancel-delete="cancelHistoryDelete"
       @delete-round="deleteHistoryRound"
@@ -1176,7 +1176,7 @@ watch(restoredTaskHint, (value) => {
     <OneClickScreenDialog
       :open="oneClickOpen" :platform="draftPlatform" :groups="oneClickGroups"
       v-model="filterValues[draftPlatform]" :has-old-result="hasOldResult"
-      :mode="parallelMode ? 'all' : 'single'" :platforms="['boss', 'zhilian']"
+      :mode="parallelMode ? 'all' : 'single'" :platforms="parallelMode ? platformSelection.selected.value : [...PLATFORMS]"
       :platform-groups="parallelPlatformGroups" :platform-model-values="parallelFlow.platformValues"
       :unified-values="parallelFlow.unifiedValues" :confirm-disabled="Boolean(parallelMappingError) || parallelFlow.stale.value"
       :preparing="parallelDialogPreparing" :loading="parallelFlow.loading.value"

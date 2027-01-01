@@ -6,17 +6,32 @@
   Runs only hygiene/diff/rebuild/artifact checks. It deliberately does NOT run full
   backend or frontend test suites. Release closure tasks must use this script
   instead of inventing a verification matrix.
+  Spec 053 T065：保留原六段检查不变，追加「镜像清单条目与产物文件名版本一致」一段；
+  流水线在构建前与合并清单后各调用一次。
 
 .PARAMETER Version
   Expected product version, e.g. 1.7.10.
 
 .PARAMETER RequireArtifact
   Fail if .release/CareerScout-v<Version>.exe and .sha256 do not exist.
+
+.PARAMETER MirrorManifestPath
+  Optional path to a mirror manifest.json snapshot to verify. Defaults to
+  CAREER_SCOUT_MANIFEST_PATH when set; empty skips remote manifest check.
+
+.PARAMETER RequireManifestVersion
+  Additionally require manifest latest and every platform entry to equal -Version.
+
+.PARAMETER RequireAllArtifacts
+  Require both EXE and DMG (and .sha256 files) to exist and match their recorded hashes.
 #>
 param(
     [string]$Version = "",
     [switch]$RequireArtifact,
-    [switch]$SkipTagCheck
+    [switch]$SkipTagCheck,
+    [string]$MirrorManifestPath = $env:CAREER_SCOUT_MANIFEST_PATH,
+    [switch]$RequireManifestVersion,
+    [switch]$RequireAllArtifacts
 )
 
 $ErrorActionPreference = "Stop"
@@ -75,6 +90,75 @@ if ($RequireArtifact -and $Version -ne "") {
     if (-not (Test-Path -LiteralPath $exe)) { throw "Missing release artifact: $exe" }
     if (-not (Test-Path -LiteralPath $sha)) { throw "Missing release checksum: $sha" }
     Write-Host "==> Artifacts present: $exe"
+}
+
+# 附加检查 A：双平台产物齐全且 SHA256 与实际文件一致（供统一挂 Release / 同步镜像前调用）
+if ($RequireAllArtifacts) {
+    if ($Version -eq "") { throw "-RequireAllArtifacts 需要显式 -Version" }
+    foreach ($ext in @("exe", "dmg")) {
+        $pkg = Join-Path $root ".release\CareerScout-v$Version.$ext"
+        $sha = "$pkg.sha256"
+        if (-not (Test-Path -LiteralPath $pkg)) { throw "Missing release artifact: $pkg" }
+        if (-not (Test-Path -LiteralPath $sha)) { throw "Missing release checksum: $sha" }
+        $expectedHash = ((Get-Content -LiteralPath $sha -Raw).Trim() -split '\s+')[0].ToLower()
+        $actualHash = (Get-FileHash -LiteralPath $pkg -Algorithm SHA256).Hash.ToLower()
+        if ($expectedHash -ne $actualHash) { throw "SHA256 与产物实际哈希不一致: $pkg" }
+        Write-Host "==> Artifact checksum verified: $pkg"
+    }
+}
+
+# 附加检查 B（Spec 053 T065 / FR-035）：产物文件名版本与镜像清单条目版本一致
+Write-Host "==> Artifact filename and mirror manifest version consistency"
+$targetVersion = $Version
+if ($targetVersion -eq "") {
+    $pm = Select-String -LiteralPath (Join-Path $root "pyproject.toml") -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
+    if (-not $pm) { throw "pyproject.toml 未找到 version 字段" }
+    $targetVersion = $pm.Matches[0].Groups[1].Value
+}
+foreach ($ext in @("exe", "dmg")) {
+    $expectedName = "CareerScout-v$targetVersion.$ext"
+    $nm = [regex]::Match($expectedName, '^CareerScout-v(\d+\.\d+\.\d+)\.(exe|dmg)$')
+    if (-not $nm.Success -or $nm.Groups[1].Value -ne $targetVersion) {
+        throw "产物文件名版本与项目版本不一致: $expectedName（期望版本 $targetVersion）"
+    }
+}
+if ($MirrorManifestPath -ne "") {
+    $manifestFull = $MirrorManifestPath
+    if (-not [System.IO.Path]::IsPathRooted($manifestFull)) { $manifestFull = Join-Path $root $manifestFull }
+    if (-not (Test-Path -LiteralPath $manifestFull)) { throw "镜像清单文件不存在: $manifestFull" }
+    try {
+        $m = Get-Content -LiteralPath $manifestFull -Raw -Encoding UTF8 | ConvertFrom-Json
+    } catch {
+        throw "镜像清单不是合法 JSON: $manifestFull（$($_.Exception.Message)）"
+    }
+    $mLatest = [string]$m.latest
+    if ($mLatest -ne "" -and $mLatest -notmatch '^\d+\.\d+\.\d+$') {
+        throw "镜像清单 latest 版本格式非法 ($mLatest): $manifestFull 字段 latest"
+    }
+    foreach ($pk in @(@{ key = "win"; ext = "exe" }, @{ key = "mac"; ext = "dmg" })) {
+        $prop = $null
+        if ($null -ne $m.files) { $prop = $m.files.PSObject.Properties[$pk.key] }
+        if ($null -eq $prop -or $null -eq $prop.Value) { continue }
+        $entryName = [string]$prop.Value.name
+        $fieldPath = "files.$($pk.key).name"
+        $em = [regex]::Match($entryName, ('^CareerScout-v(\d+\.\d+\.\d+)\.' + $pk.ext + '$'))
+        if (-not $em.Success) {
+            throw "镜像清单条目文件名与平台/版本格式不符: $manifestFull 字段 $fieldPath ($entryName)，期望 CareerScout-v<版本>.$($pk.ext)"
+        }
+        $ev = $em.Groups[1].Value
+        if ($mLatest -ne "" -and $ev -ne $mLatest) {
+            throw "镜像清单条目版本与 latest 不一致: $manifestFull 字段 $fieldPath 版本 $ev != latest $mLatest（禁止把旧平台包当新版本推送）"
+        }
+        if ($RequireManifestVersion -and $ev -ne $targetVersion) {
+            throw "镜像清单条目版本与目标版本不一致: $manifestFull 字段 $fieldPath 版本 $ev != $targetVersion"
+        }
+    }
+    if ($RequireManifestVersion -and $mLatest -ne $targetVersion) {
+        throw "镜像清单 latest 与目标版本不一致: $manifestFull 字段 latest=$mLatest，期望 $targetVersion"
+    }
+    Write-Host "==> Mirror manifest consistency OK: $manifestFull"
+} else {
+    Write-Host "==> Mirror manifest check: 未指定清单路径，跳过远端清单核对（产物文件名格式已核对）"
 }
 
 Write-Host "==> Release closure checks passed"

@@ -24,7 +24,6 @@ from scripts import boss_cdp_raw as boss
 from webui.app import TaskRunner, WorkbenchRunner
 from webui.store import TaskStore
 
-
 # ===========================================================================
 # 辅助
 # ===========================================================================
@@ -41,18 +40,15 @@ def _make_search(detail=True, **overrides):
     base.update(overrides)
     return base
 
-
 def _write_list_artifact(path, jobs=None):
     p = pathlib.Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps({"jobs": jobs or []}, ensure_ascii=False), encoding="utf-8")
 
-
 def _write_detail_artifact(path, details=None):
     p = pathlib.Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(details or [], ensure_ascii=False), encoding="utf-8")
-
 
 # ===========================================================================
 # T023/T024/T027：TaskRunner in_process 模式
@@ -355,7 +351,6 @@ class TaskRunnerInProcessTests(unittest.TestCase):
         self.assertEqual(task["status"], "failed")
         self.assertIn("process_timeout", task.get("error") or "")
 
-
 # ===========================================================================
 # T025: WorkbenchRunner in_process 流式持久化
 # ===========================================================================
@@ -426,7 +421,7 @@ class WorkbenchRunnerInProcessTests(unittest.TestCase):
         runner = WorkbenchRunner(
             self.store, str(self.result_dir), sys.executable,
             start_tasks=False, execution_mode="in_process",
-            in_process_timeout=0.3,
+            in_process_timeout=0.2,
         )
         profile = self.store.create_profile("超时画像")
         run = self.store.create_search_run(
@@ -439,9 +434,10 @@ class WorkbenchRunnerInProcessTests(unittest.TestCase):
             run_id, 0, {"keyword": "AI", "city": "上海", "filters": {}},
             list_path, detail_path, 5,
         )
+        blocker = threading.Event()
 
         def fake_run(**kwargs):
-            time.sleep(2)
+            blocker.wait(timeout=0.6)
 
         with mock.patch.object(boss, "run_search_programmatic", side_effect=fake_run):
             runner._execute_search_run(run_id)
@@ -450,7 +446,6 @@ class WorkbenchRunnerInProcessTests(unittest.TestCase):
         queries = self.store.list_run_queries(run_id)
         self.assertEqual(queries[0]["status"], "failed")
         self.assertEqual(queries[0].get("error_code"), "scrape_failed")
-
 
 # ===========================================================================
 # BossCdpSource in-process 路径（超时 / 输入缺失显式失败 / captured 收集）
@@ -560,7 +555,6 @@ class BossCdpSourceInProcessTests(unittest.TestCase):
             with self.assertRaises(subprocess.TimeoutExpired):
                 self.source._run_in_process(command, timeout=0.3)
 
-
 # ===========================================================================
 # run_with_deadline（in-process 超时执行器）
 # ===========================================================================
@@ -600,7 +594,6 @@ class RunWithDeadlineTests(unittest.TestCase):
         self.assertFalse(completed)
         self.assertIsInstance(payload, TimeoutError)
         self.assertTrue(cancel.is_set())
-
 
 # ===========================================================================
 # 风控 reason 兜底分类器词表（RiskControlError 缺 code 时的防御路径，016）
@@ -655,7 +648,6 @@ class RiskControlClassifierTests(unittest.TestCase):
         self.assertEqual(_classify_risk_control_reason(""), "source_unknown_error")
         self.assertEqual(_classify_risk_control_reason("unknown reason"), "source_unknown_error")
 
-
 # ===========================================================================
 # 线程感知 stdout buffer（并发日志不串线）
 # ===========================================================================
@@ -697,7 +689,6 @@ class ThreadAwareStdoutTests(unittest.TestCase):
         self.assertIn("task line", tail)
         self.assertNotIn("foreign line", tail)
 
-
 # ===========================================================================
 # execution_mode 默认值
 # ===========================================================================
@@ -714,7 +705,6 @@ class ExecutionModeDefaultTests(unittest.TestCase):
         runner = TaskRunner(store, "/tmp", sys.executable, start_tasks=False,
                             execution_mode="in_process")
         self.assertEqual(runner.execution_mode, "in_process")
-
 
 if __name__ == "__main__":
     unittest.main()

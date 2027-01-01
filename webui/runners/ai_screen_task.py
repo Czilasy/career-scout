@@ -16,7 +16,7 @@ from webui.task_runner_support import _carry_batch_signal
 from webui.task_runners import _split_resume_verdicts
 from webui.runners.ai_screen_rough import run_rough_stage
 from webui.runners.ai_screen_jd import run_jd_stage
-from webui.runners.ai_screen_fine import run_fine_stage
+from webui.runners.ai_screen_fine import run_fine_stage, is_failure_uncertain_job
 from webui.ai_screen_failure import mark_flow_failure as _mark_flow_failure
 from webui.ai_screen_failure import persist_ai_worker_failure as _persist_ai_worker_failure
 from webui.ai_domain_context import DomainContextError, ScreeningPolicyIncompatibleError, load_resume_progress as _load_resume_progress, prepare_domain_run as _prepare_domain_run
@@ -408,7 +408,7 @@ def run_ai_screen_task(ctx, task_id, screening_fields, profile_summary, scrape_t
         job_events = []
         for job in enriched:
             verdict = job.get('verdict')
-            is_failure = verdict == 'uncertain'
+            is_failure = is_failure_uncertain_job(job)
             job_events.append(('job_fail' if is_failure else 'job_success', {'stage': 'ai_fine', 'job_id': str(job.get('job_id') or ''), 'verdict': verdict, 'failed_code': job.get('failed_code') or job.get('jd_failed_code') if is_failure else None, 'reason': job.get('verdict_reason', ''), **({'evidence_detail': str(job.get('jd_failed_evidence') or '')} if is_failure else {})}))
         ctx.store.append_task_events(task_id, job_events)
         mismatch_count = sum((1 for job in enriched if job.get('verdict') == 'not_match'))

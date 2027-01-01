@@ -51,6 +51,7 @@ function makeDeps(overrides: Partial<TasksNeeds> = {}): TasksNeeds {
     continueAiScreen: vi.fn(async () => {}),
     emit: vi.fn(),
     enterScreenStep: vi.fn(),
+    abandonUnfinishedFlow: vi.fn(async () => {}),
     fetchMergedLatestResult: vi.fn(async () => ({ kind: "empty" } as const)),
     finishPausedTask: vi.fn(async () => {}),
     isLoginErrorCode: vi.fn(() => false),
@@ -1179,7 +1180,7 @@ describe("useDiscoveryTasks recrawl source identity", () => {
     ];
     const state = makeState();
     state.pipelineResult.value = { jobs, dropped: [] } as never;
-    state.resultRunIds.value = { boss: "rb", zhilian: "rz" };
+    state.resultRunIds.value = { boss: "rb", zhilian: "rz", zhitong: "", qiancheng: "" };
     state.currentRoundStatus.value = "screened";
     const deps = makeDeps({ jobId: vi.fn((job) => String(job.job_id || "")) });
     apiRequestMock.mockImplementation(async (url: string) => {
@@ -1189,9 +1190,9 @@ describe("useDiscoveryTasks recrawl source identity", () => {
     const tasks = useDiscoveryTasks(state, deps);
 
     expect(state.recrawlableUncertainCount.value).toBe(2);
-    expect(state.uncertainByPlatform.value).toEqual({ boss: 1, zhilian: 1 });
+    expect(state.uncertainByPlatform.value).toEqual({ boss: 1, zhilian: 1, zhitong: 0, qiancheng: 0 });
     await tasks.recrawlUncertain();
-    expect(state.recrawlPlatformGuide.value).toEqual({ boss: 1, zhilian: 1 });
+    expect(state.recrawlPlatformGuide.value).toEqual({ boss: 1, zhilian: 1, zhitong: 0, qiancheng: 0 });
     expect(apiRequestMock.mock.calls.some(([url]) => url === "/api/pipeline/recrawl")).toBe(false);
 
     (deps.roundFlow.startRecrawl as ReturnType<typeof vi.fn>).mockClear();
@@ -1211,7 +1212,7 @@ describe("useDiscoveryTasks recrawl source identity", () => {
       pipelineResultRunId: ref("global-run"),
     });
     // 共享 isRecrawlableJob 读取 state 内部真实 ref，夹具直接写内部 ref 而非替换返回对象属性。
-    state.resultRunIds.value = { boss: "boss-run", zhilian: "zhilian-run" };
+    state.resultRunIds.value = { boss: "boss-run", zhilian: "zhilian-run", zhitong: "", qiancheng: "" };
     state.pipelineResult.value = {
       jobs: [{ platform: "boss", job_id: "boss-job", verdict: "uncertain", _result_run_id: "boss-run" }],
       dropped: [],
@@ -1587,5 +1588,86 @@ describe("taskProgressFromSnapshot（036 胶囊进度提取）", () => {
   it("done 非数字 → 0", () => {
     expect(taskProgressFromSnapshot({ status: "running", progress: {}, logs: [], success_count: undefined }))
       .toEqual({ done: 0 });
+  });
+});
+
+describe("useDiscoveryTasks 050 放弃残留 Flow 与最新轮五类语义", () => {
+  beforeEach(() => {
+    apiRequestMock.mockReset();
+    sessionStorage.clear();
+  });
+
+  it("先取消活动任务，再放弃残留未完成 Flow；成功后清场", async () => {
+    const state = makeState({ activeStep: ref("results"), screenTaskId: ref("screen-1") });
+    const abandon = vi.fn(async () => {});
+    const deps = makeDeps({
+      abandonUnfinishedFlow: abandon,
+      getFlowTaskCancellationPlan: async () => ({ ownedIds: [], targetIds: ["screen-1"], stale: false }),
+      refreshFlowOwnership: vi.fn(async () => ({ id: "flow-failed", status: "failed" } as never)),
+    });
+    apiRequestMock.mockResolvedValueOnce({ status: "cancelled" });
+    const tasks = useDiscoveryTasks(state, deps);
+
+    expect(await tasks.resetWorkflow()).toBe(true);
+    const cancelIdx = apiRequestMock.mock.calls.findIndex(([url]) => String(url).includes("/api/task/cancel/screen-1"));
+    expect(cancelIdx).toBeGreaterThanOrEqual(0);
+    expect(apiRequestMock.mock.invocationCallOrder[cancelIdx]).toBeLessThan(abandon.mock.invocationCallOrder[0]);
+    expect(abandon).toHaveBeenCalledWith("flow-failed", "test");
+    expect(deps.clearLatestResult).toHaveBeenCalled();
+    expect(state.activeStep.value).toBe("upload");
+  });
+
+  it("放弃失败中止重置并保留现场", async () => {
+    const state = makeState({ activeStep: ref("results"), screenTaskId: ref("screen-1") });
+    const deps = makeDeps({
+      abandonUnfinishedFlow: vi.fn(async () => { throw new Error("仍有任务在跑"); }),
+      getFlowTaskCancellationPlan: async () => ({ ownedIds: [], targetIds: ["screen-1"], stale: false }),
+      refreshFlowOwnership: vi.fn(async () => ({ id: "flow-failed", status: "failed" } as never)),
+    });
+    apiRequestMock.mockResolvedValueOnce({ status: "cancelled" });
+    const tasks = useDiscoveryTasks(state, deps);
+
+    expect(await tasks.resetWorkflow()).toBe(false);
+    expect(deps.clearLatestResult).not.toHaveBeenCalled();
+    expect(state.activeStep.value).toBe("results");
+    expect(deps.notify).toHaveBeenCalledWith(expect.stringContaining("结束当前未完成轮失败"), "error");
+  });
+
+  it("已完成或已停止的旧轮不调用放弃接口", async () => {
+    for (const status of ["done", "stopped"]) {
+      const state = makeState({ activeStep: ref("results") });
+      const abandon = vi.fn(async () => {});
+      const deps = makeDeps({
+        abandonUnfinishedFlow: abandon,
+        refreshFlowOwnership: vi.fn(async () => ({ id: "flow-old", status } as never)),
+      });
+      apiRequestMock.mockResolvedValue({ has_task: false });
+      expect(await useDiscoveryTasks(state, deps).resetWorkflow()).toBe(true);
+      expect(abandon).not.toHaveBeenCalled();
+    }
+  });
+
+  it.each(["active", "failed", "stale"] as const)("maybeAutoStart 遇到 %s 不自动开新轮也不重置", async (kind) => {
+    const state = makeState({ resultsPageSeen: ref(true) });
+    const deps = makeDeps({
+      fetchMergedLatestResult: vi.fn(async () => ({ kind } as never)),
+    });
+    const tasks = useDiscoveryTasks(state, deps);
+
+    expect(await tasks.maybeAutoStartNewRound()).toBe(false);
+    expect(deps.clearLatestResult).not.toHaveBeenCalled();
+    expect(deps.loadLatestResult).not.toHaveBeenCalled();
+  });
+
+  it("maybeAutoStart 仅在 empty 且无活体任务时自动开始新一轮", async () => {
+    const state = makeState({ resultsPageSeen: ref(true) });
+    const deps = makeDeps({
+      fetchMergedLatestResult: vi.fn(async () => ({ kind: "empty" as const })),
+    });
+    apiRequestMock.mockResolvedValue({ has_task: false });
+    const tasks = useDiscoveryTasks(state, deps);
+
+    expect(await tasks.maybeAutoStartNewRound()).toBe(true);
+    expect(deps.clearLatestResult).toHaveBeenCalled();
   });
 });

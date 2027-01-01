@@ -8,6 +8,7 @@
 """
 
 import importlib.util
+import ntpath
 import pathlib
 import sys
 import tempfile
@@ -76,6 +77,7 @@ class BrowserDetectionTests(unittest.TestCase):
         stack = ExitStack()
         stack.enter_context(mock.patch.object(module.platform, "system", return_value="Windows"))
         stack.enter_context(mock.patch.dict(module.os.environ, self.ENV_BOTH, clear=False))
+        stack.enter_context(mock.patch.object(module.os.path, "join", new=ntpath.join))
         stack.enter_context(mock.patch.object(module.os.path, "exists", side_effect=exists))
         return stack
 
@@ -87,7 +89,6 @@ class BrowserDetectionTests(unittest.TestCase):
         with self._within_windows_env(module, exists_map):
             return module.get_default_chrome_path()
 
-    @unittest.skipUnless(sys.platform.startswith("win"), "Windows 路径探测语义")
     def test_detects_both_browsers(self):
         module = load_module()
         found = self._detect(module, {
@@ -95,13 +96,11 @@ class BrowserDetectionTests(unittest.TestCase):
         })
         self.assertEqual(found, {"chrome": self.CHROME_LOCAL, "edge": self.EDGE_PF})
 
-    @unittest.skipUnless(sys.platform.startswith("win"), "Windows 路径探测语义")
     def test_chrome_only(self):
         module = load_module()
         found = self._detect(module, {self.CHROME_PF: True})
         self.assertEqual(found, {"chrome": self.CHROME_PF, "edge": None})
 
-    @unittest.skipUnless(sys.platform.startswith("win"), "Windows 路径探测语义")
     def test_edge_only(self):
         module = load_module()
         found = self._detect(module, {self.EDGE_LOCAL: True})
@@ -121,7 +120,6 @@ class BrowserDetectionTests(unittest.TestCase):
             found = module.detect_chromium_browsers()
         self.assertEqual(found, {"chrome": chrome, "edge": edge})
 
-    @unittest.skipUnless(sys.platform.startswith("win"), "Windows 路径探测语义")
     def test_default_path_prefers_chrome_over_edge(self):
         module = load_module()
         path = self._default_path(module, {
@@ -136,7 +134,6 @@ class BrowserDetectionTests(unittest.TestCase):
                 r"C:\Users\demo\AppData\Local\Google\Chrome\User Data",
             )
 
-    @unittest.skipUnless(sys.platform.startswith("win"), "Windows 路径探测语义")
     def test_default_path_falls_back_to_edge(self):
         module = load_module()
         path = self._default_path(module, {self.EDGE_LOCAL: True})

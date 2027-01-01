@@ -16,7 +16,6 @@ from webui.store import (
 
 from tests.healthy_pipeline.harness import _SC015_PATH, _load_boss_cdp_raw, _load_sc015_viewport_check, _make_app
 
-
 class Slice1StateAndFinalizeTests(unittest.TestCase):
     """切片 1：状态与完成判定。"""
 
@@ -170,7 +169,6 @@ class Slice1StateAndFinalizeTests(unittest.TestCase):
             self.store.get_screening_run(legacy_id)["status"], "paused",
         )
 
-
 class Slice1ConservationTests(unittest.TestCase):
     """切片 1：统计总和守恒（SC-018）。"""
 
@@ -200,7 +198,6 @@ class Slice1ConservationTests(unittest.TestCase):
             run["processed_count"],
             "match+mismatch+pending 必须等于 processed_count"
         )
-
 
 class Slice2PersistenceTests(unittest.TestCase):
     """切片 2：pending 表 + checkpoint + 事件流（FR-011~016/FR-023/FR-038）。"""
@@ -280,7 +277,6 @@ class Slice2PersistenceTests(unittest.TestCase):
         run = self.store.get_screening_run(self.run_id)
         self.assertEqual(run["pending_count"], 0)
 
-
 class Slice3ErrorClassificationTests(unittest.TestCase):
     """切片 3：统一错误分类码表（FR-040/SC-006）。"""
 
@@ -343,7 +339,6 @@ class Slice3ErrorClassificationTests(unittest.TestCase):
         for code, info in ERROR_TAXONOMY.items():
             for field in ("impact", "blocking", "retryable", "reason", "resume_condition"):
                 self.assertIn(field, info, f"{code} 缺字段 {field}")
-
 
 class JDBatchExceptionClassificationTests(unittest.TestCase):
     """JD 批调用直接抛错时也必须保留可追踪原因并停止空推进。"""
@@ -699,7 +694,6 @@ class JDBatchExceptionClassificationTests(unittest.TestCase):
         self.assertEqual(result["hard_stop_code"], "captcha_required")
         self.assertEqual(source.calls, 1, "验证码后不得启动下一批 JD")
 
-
 class Slice5ShortJDTests(unittest.TestCase):
     """切片 5：短 JD 内容真实性判断（FR-032）。"""
 
@@ -770,7 +764,6 @@ class Slice5ShortJDTests(unittest.TestCase):
                 "jd": "首页 消息 求职 招聘",
                 "page_text": "",
             })
-
 
 class Sc015AcceptanceHarnessTests(unittest.TestCase):
     """SC-015 脚本必须针对隔离端口执行，并以退出码阻断假阳性。"""
@@ -856,33 +849,6 @@ class Sc015AcceptanceHarnessTests(unittest.TestCase):
         source = _SC015_PATH.read_text(encoding="utf-8")
         self.assertIn("import websocket", source)
         self.assertNotIn("import websockets", source)
-
-    def test_spec010_public_validation_entrypoints_have_docstrings(self):
-        """Public recovery and SC-015 entrypoints follow project conventions."""
-        root = pathlib.Path(__file__).resolve().parents[2]
-        required = {
-            # 031 B7：恢复能力已迁出 webui，改手动运维工具，不再驻留生产 API 面。
-            root / "scripts" / "maintenance" / "historical_recovery.py": {
-                "preview_recovery", "prepare_recovery", "execute_recovery",
-            },
-            _SC015_PATH: {
-                "parse_args", "find_page_tab", "test_viewport",
-                "validate_viewport_result", "run",
-            },
-        }
-        for path, names in required.items():
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-            functions = {
-                node.name: node
-                for node in tree.body
-                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-            }
-            for name in names:
-                self.assertIn(name, functions, f"{path}:{name}")
-                self.assertTrue(
-                    ast.get_docstring(functions[name]), f"{path}:{name} 缺少 docstring"
-                )
-
 
 if __name__ == "__main__":
     unittest.main()

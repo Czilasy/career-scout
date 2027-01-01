@@ -258,28 +258,59 @@ def _normalize_condition_snapshot(raw) -> dict:
     if set(unified.keys()) != fields:
         raise _invalid("统一条件字段不完整")
     normalized_unified = {key: _normalize_condition_list(unified.get(key)) for key in fields}
+    from webui.platform_specs import (
+        PLATFORM_SPECS,
+        REQUIRED_SNAPSHOT_KEYS,
+        platform_keys,
+    )
+
+    known_platforms = set(platform_keys())
+    unknown = set(platform) - known_platforms
+    if unknown:
+        raise _invalid("平台条件包含未知平台")
     normalized_platform = {}
-    for platform_name in ("boss", "zhilian"):
+    for platform_name in platform_keys():
         values = platform.get(platform_name)
+        if values is None:
+            if platform_name in REQUIRED_SNAPSHOT_KEYS:
+                raise _invalid("平台条件字段不完整")
+            continue
         if not isinstance(values, dict):
             raise _invalid("平台条件字段不完整")
         normalized_platform[platform_name] = {
             str(key): _normalize_condition_list(value) for key, value in values.items()
         }
+    unknown_overrides = set(overrides) - known_platforms
+    if unknown_overrides:
+        raise _invalid("覆盖条件包含未知平台")
     normalized_overrides = {}
-    for platform_name in ("boss", "zhilian"):
+    for platform_name in platform_keys():
         values = overrides.get(platform_name)
+        if values is None:
+            if platform_name in REQUIRED_SNAPSHOT_KEYS:
+                raise _invalid("覆盖条件字段不完整")
+            continue
         if not isinstance(values, dict):
             raise _invalid("覆盖条件字段不完整")
         normalized_overrides[platform_name] = {
             str(key): _normalize_condition_list(value) for key, value in values.items()
         }
+    unknown_exclusive = set(exclusive) - known_platforms
+    if unknown_exclusive:
+        raise _invalid("专属条件包含未知平台")
     normalized_exclusive = {}
-    for platform_name, key in (("boss", "stage"), ("zhilian", "company_nature")):
-        values = exclusive.get(platform_name)
-        if not isinstance(values, dict) or key not in values:
+    for spec in PLATFORM_SPECS:
+        values = exclusive.get(spec.key)
+        if values is None:
+            if spec.key in REQUIRED_SNAPSHOT_KEYS:
+                raise _invalid("专属条件字段不完整")
+            continue
+        keys = spec.exclusive_keys
+        if not isinstance(values, dict) or any(key not in values for key in keys):
             raise _invalid("专属条件字段不完整")
-        normalized_exclusive[platform_name] = {key: _normalize_condition_list(values[key])}
+        normalized_exclusive[spec.key] = {
+            key: _normalize_condition_list(values[key]) for key in keys
+        }
     return {
         "snapshotVersion": CONDITION_SNAPSHOT_VERSION,
         "mappingVersion": mapping_version,

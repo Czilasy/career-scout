@@ -1,3 +1,4 @@
+import { PLATFORMS } from "../platformRegistry";
 import { computed, ref, watch } from "vue";
 import type { Ref } from "vue";
 import { apiRequest, errorMessage } from "../api";
@@ -146,7 +147,7 @@ export interface InstanceActionTarget {
 export function useScreenRoundFlow(deps: ScreenRoundFlowDeps) {
   const roundContext = ref<RoundContext | null>(null);
   const roundContexts = ref<Partial<Record<Platform, RoundContext | null>>>({});
-  const continueGuide = ref<{ boss: boolean; zhilian: boolean } | null>(null);
+  const continueGuide = ref<Record<Platform, boolean> | null>(null);
   const busyAction = ref("");
   const suppressProfileWatch = ref(false);
   // 025 B076：批中二选一弹窗状态（批内信号 → 弹窗；任务状态变化自动关闭）。
@@ -538,10 +539,9 @@ export function useScreenRoundFlow(deps: ScreenRoundFlowDeps) {
       let targets = continueTargetList.value;
       if (targets.length === 0) targets = allContinueTargetList.value;
       if (targets.length > 1) {
-        continueGuide.value = {
-          boss: targets.includes("boss"),
-          zhilian: targets.includes("zhilian"),
-        };
+        continueGuide.value = Object.fromEntries(
+          PLATFORMS.map((platform) => [platform, targets.includes(platform)]),
+        ) as Record<Platform, boolean>;
         return;
       }
       platform = targets[0];

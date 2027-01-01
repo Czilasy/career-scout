@@ -2,6 +2,7 @@
 import { reactive, toValue, type MaybeRefOrGetter } from "vue";
 import type { LocationCondition, Platform } from "../types";
 import { normalizeLocationDraft } from "../location";
+import { PLATFORMS } from "../platformRegistry";
 
 type PlatformDrafts = Record<Platform, Record<string, LocationCondition[]>>;
 
@@ -10,7 +11,7 @@ const restoredProfiles = new Set<string>();
 const STORAGE_PREFIX = "career-scout-location-draft:";
 
 function emptyDrafts(): PlatformDrafts {
-  return { boss: {}, zhilian: {} };
+  return Object.fromEntries(PLATFORMS.map((platform) => [platform, {}])) as PlatformDrafts;
 }
 
 function sessionStore(): Storage | null {
@@ -27,7 +28,7 @@ function restoreProfile(key: string): PlatformDrafts {
   const drafts = emptyDrafts();
   try {
     const parsed = JSON.parse(sessionStore()?.getItem(`${STORAGE_PREFIX}${key}`) || "{}");
-    for (const platform of ["boss", "zhilian"] as const) {
+    for (const platform of PLATFORMS) {
       const cities = parsed?.[platform];
       if (!cities || typeof cities !== "object") continue;
       for (const [city, conditions] of Object.entries(cities)) {

@@ -7,9 +7,10 @@ from collections.abc import Mapping
 
 from webui.store_helpers import _decode_json, _now, _uuid
 from webui.store_constants import MAX_DETAIL_BUDGET
+from webui.platform_specs import platform_keys, PLATFORM_KEYS
 
 
-FLOW_PLATFORMS = ("boss", "zhilian")
+FLOW_PLATFORMS = platform_keys()
 _FLOW_PLATFORM_SET = frozenset(FLOW_PLATFORMS)
 _FLOW_SELECTIONS = frozenset(("all", *FLOW_PLATFORMS))
 _ACTIVE_TRACK_STATUSES = frozenset(("queued", "running", "paused", "interrupted"))
@@ -31,6 +32,36 @@ class FlowConflictError(ValueError):
     """A new Flow conflicts with an active Flow or an idempotency key."""
 
 
+def normalize_flow_platforms(selection, platforms):
+    """Normalize an optional platform subset for an ``all`` Flow.
+
+    ``None`` keeps the legacy "all enabled platforms" behavior.  A provided
+    list must be unique, known and contain at least two keys; a single-platform
+    selection may only repeat its own key.  The store and the service share this
+    single rule so the API, the gate and the persisted tracks cannot disagree.
+    """
+    if platforms is None:
+        return None
+    if isinstance(platforms, (str, bytes)) or not isinstance(platforms, (list, tuple)):
+        raise ValueError("platforms must be a list of platform keys")
+    keys = []
+    for item in platforms:
+        key = str(item or "").strip().lower()
+        if not key or key not in _FLOW_PLATFORM_SET:
+            raise ValueError("platforms contains an unsupported platform")
+        keys.append(key)
+    if len(set(keys)) != len(keys):
+        raise ValueError("platforms contains duplicate platforms")
+    if selection != "all":
+        if tuple(keys) != (selection,):
+            raise ValueError("platforms must match the single selected platform")
+        return None
+    if len(keys) < 2:
+        raise ValueError("all selection requires at least two platforms")
+    order = {key: index for index, key in enumerate(PLATFORM_KEYS)}
+    return tuple(sorted(keys, key=lambda key: order.get(key, len(order))))
+
+
 class FlowStoreSupportMixin:
     @staticmethod
     def _flow_from_id(conn, flow_id):
@@ -42,13 +73,15 @@ class FlowStoreSupportMixin:
 
     @staticmethod
     def _flow_from_row(conn, row) -> dict:
+            order = {key: index for index, key in enumerate(PLATFORM_KEYS)}
+            rows = conn.execute(
+                "SELECT * FROM flow_tracks WHERE flow_id = ?",
+                (row["id"],),
+            ).fetchall()
+            rows = sorted(rows, key=lambda item: order.get(item["platform"], len(order)))
             tracks = [
                 FlowStoreSupportMixin._track_from_row(track)
-                for track in conn.execute(
-                    "SELECT * FROM flow_tracks WHERE flow_id = ? "
-                    "ORDER BY CASE platform WHEN 'boss' THEN 0 ELSE 1 END",
-                    (row["id"],),
-                ).fetchall()
+                for track in rows
             ]
             return {
                 "id": row["id"],
@@ -164,14 +197,14 @@ class FlowStoreSupportMixin:
     def _flow_selection(value):
             value = str(value or "").strip().lower()
             if value not in _FLOW_SELECTIONS:
-                raise ValueError("selection must be all, boss, or zhilian")
+                raise ValueError(f"selection must be all or one of: {', '.join(FLOW_PLATFORMS)}")
             return value
 
     @staticmethod
     def _flow_platform(value):
             value = str(value or "").strip().lower()
             if value not in _FLOW_PLATFORM_SET:
-                raise ValueError("platform must be boss or zhilian")
+                raise ValueError(f"platform must be one of: {', '.join(FLOW_PLATFORMS)}")
             return value
 
     @staticmethod

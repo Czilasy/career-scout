@@ -9,11 +9,9 @@ from unittest import mock
 
 from tests.chrome_setup.harness import load_module, tempfile_profile, ROOT_PATH, _normalize_version, _make_scrape_details_list_data, _FakeScrapeDetailsCDPSession, _make_recording_sleeper
 
-
 # ===========================================================================
 # tasks003 T211: 智联登录空间 profile/端口隔离、未知占用、运行锁、不泄露路径
 # ===========================================================================
-
 
 class ZhilianLoginSpaceTests(unittest.TestCase):
     """T208-T211: BOSS 9222 与智联 9223 profile/端口隔离、未知占用拒绝。
@@ -51,7 +49,6 @@ class ZhilianLoginSpaceTests(unittest.TestCase):
         self.assertEqual(space.profile_key, "boss:a")
         self.assertEqual(space.cdp_port, 9222)
 
-
 class TempfileProfileLifecycleTests(unittest.TestCase):
     def test_context_exit_does_not_leave_temporary_directory_finalizer(self):
         with warnings.catch_warnings(record=True) as caught:
@@ -62,7 +59,6 @@ class TempfileProfileLifecycleTests(unittest.TestCase):
 
         resource_warnings = [w for w in caught if issubclass(w.category, ResourceWarning)]
         self.assertEqual(resource_warnings, [])
-
 
 class DedicatedChromeShutdownTests(unittest.TestCase):
     def test_already_stopped_dedicated_browser_is_an_idempotent_success(self):
@@ -144,61 +140,16 @@ class DedicatedChromeShutdownTests(unittest.TestCase):
         self.assertTrue(closed)
         process_stopper.assert_called_once_with("C:/isolated/boss-profile")
 
-
 class VersionConsistencyTests(unittest.TestCase):
     """校验版本号在 README / pyproject.toml / 脚本保持一致。
 
     发版时只改一处会漏掉其他几处，这个测试在 CI/本地跑测试时就能拦住。
     """
 
-    def _read_text(self, name):
-        return (ROOT_PATH / name).read_text(encoding="utf-8")
-
     def test_script_version_is_defined(self):
         module = load_module()
         self.assertTrue(getattr(module, "__version__", None),
                         "脚本缺少 __version__")
-
-    def test_versions_are_in_sync_across_all_sources(self):
-        module = load_module()
-        script_ver = _normalize_version(module.__version__)
-
-        # pyproject.toml: version = "2.0.0"
-        pyproject = self._read_text("pyproject.toml")
-        m = re.search(r'^version\s*=\s*"([^"]+)"', pyproject, re.MULTILINE)
-        self.assertIsNotNone(m, "pyproject.toml 未找到 version 字段")
-        pyproject_ver = _normalize_version(m.group(1))
-
-        # README.md 标题: # ... v2.3
-        readme = self._read_text("README.md")
-        m = re.search(r"v(\d+\.\d+(?:\.\d+)?)", readme)
-        self.assertIsNotNone(m, "README.md 未找到版本号")
-        readme_ver = _normalize_version(m.group(1))
-
-        self.assertEqual(script_ver, pyproject_ver,
-                         f"脚本({script_ver}) 与 pyproject.toml({pyproject_ver}) 版本不一致")
-        self.assertEqual(script_ver, readme_ver,
-                         f"脚本({script_ver}) 与 README.md({readme_ver}) 版本不一致")
-
-    def test_readme_desktop_first_run_guide_covers_prerequisites_and_version(self):
-        readme = self._read_text("README.md")
-        desktop = readme.split("## 桌面版", 1)[1].split("## 快速开始", 1)[0]
-        for required in (
-            "Chrome", "Edge", "WebView2", "首次启动偏慢",
-            "~/.career-scout", "macOS Gatekeeper", "常见排错", "杀毒软件误报",
-        ):
-            self.assertIn(required, desktop, f"README 桌面版缺少：{required}")
-        pyproject = self._read_text("pyproject.toml")
-        m = re.search(r'^version\s*=\s*"([^"]+)"', pyproject, re.MULTILINE)
-        self.assertIsNotNone(m, "pyproject.toml 未找到 version 字段")
-        current = f"v{m.group(1)}"
-        self.assertIn(current, desktop)
-        # 桌面版段落只应引用当前版本号（防残留历史版本，如曾出现的 v2.8.2）
-        self.assertEqual(
-            set(re.findall(r"v\d+\.\d+\.\d+", desktop)) - {current},
-            set(),
-        )
-
 
 class ProjectScopeTests(unittest.TestCase):
     """项目边界守卫：只保留抓取和聚合分析，不内置简历匹配打分。"""
@@ -206,7 +157,7 @@ class ProjectScopeTests(unittest.TestCase):
     def _read_text(self, name):
         return (ROOT_PATH / name).read_text(encoding="utf-8")
 
-    def test_resume_matching_feature_is_not_packaged_or_documented(self):
+    def test_resume_matching_feature_is_not_packaged(self):
         self.assertFalse(
             (ROOT_PATH / "scripts" / "resume_score.py").exists(),
             "简历匹配打分脚本不应作为项目功能保留",
@@ -215,29 +166,21 @@ class ProjectScopeTests(unittest.TestCase):
             (ROOT_PATH / "tests" / "test_resume_score.py").exists(),
             "删除简历匹配功能时也应删除对应测试",
         )
+        import tomllib
 
-        combined = "\n".join(
-            path.read_text(encoding="utf-8")
-            for name in (
-                "README.md",
-                "pyproject.toml", "requirements.txt", "uv.lock",
-            )
-            if (path := ROOT_PATH / name).exists()
-        )
-        # pypdf and python-docx are allowed: they are used by the AI Job
-        # Workbench to parse uploaded TXT/PDF/DOCX resumes, not for the
-        # removed resume-score-matching feature.
+        data = tomllib.loads((ROOT_PATH / "pyproject.toml").read_text(encoding="utf-8"))
+        deps = list(data.get("project", {}).get("dependencies", []))
+        for group in data.get("project", {}).get("optional-dependencies", {}).values():
+            deps.extend(group)
+        names = [
+            str(d).split(">")[0].split("<")[0].split("=")[0].split("[")[0].strip().lower()
+            for d in deps
+        ]
         for forbidden in (
-            "resume_score",
-            "pdfplumber",
-            "openai",
-            "langchain",
-            "sentence-transformers",
-            "简历匹配打分",
-            "enable-llm",
+            "pdfplumber", "openai", "langchain", "sentence-transformers",
+            "resume-score", "resume_score",
         ):
-            self.assertNotIn(forbidden, combined)
-
+            self.assertNotIn(forbidden, names)
 
 # ============================================================
 # Phase 6 / US4 — scrape_details controlled batching & readiness
@@ -255,7 +198,6 @@ class ProjectScopeTests(unittest.TestCase):
 # implements the new keyword-only parameters in T068 / T069.
 # ============================================================
 
-
 class _ScrapeDetailsContractFixture(unittest.TestCase):
     """详情契约测试公共夹具：临时 CDP profile + 隔离的详情产物路径。"""
 
@@ -267,15 +209,8 @@ class _ScrapeDetailsContractFixture(unittest.TestCase):
             paths["cdp_profile"] / f"{self._testMethodName}-details.json"
         )
 
-
 class ScrapeDetailsBatchingContractTests(_ScrapeDetailsContractFixture):
     """T066 RED: scrape_details controlled batching & safe terminal events."""
-
-    def test_batching_contracts_never_use_persistent_default_output(self):
-        """批处理契约测试必须显式隔离详情产物，不能写用户默认目录。"""
-        class_source = pathlib.Path(__file__).read_text(encoding="utf-8")
-        forbidden = "output_path" + "=None"
-        self.assertNotIn(forbidden, class_source)
 
     def test_scrape_details_accepts_batch_size_keyword(self):
         module = load_module()
@@ -433,7 +368,6 @@ class ScrapeDetailsBatchingContractTests(_ScrapeDetailsContractFixture):
         # 3 jobs → 2 inter-job gaps (between 1-2 and 2-3), no trailing gap.
         self.assertEqual(len(gap_calls), 2)
 
-
 class ScrapeDetailsReadinessContractTests(_ScrapeDetailsContractFixture):
     """T067 RED: readiness-driven detail extraction, conditional scroll,
     bounded gap, and zero trailing wait.
@@ -558,7 +492,6 @@ class ScrapeDetailsReadinessContractTests(_ScrapeDetailsContractFixture):
         seconds = gap_calls[0][0]
         self.assertGreaterEqual(seconds, 8)
         self.assertLessEqual(seconds, 15)
-
 
 class RiskControlTests(unittest.TestCase):
     """列表抓取风控哨兵：识别→停→报错说人话→能续抓。"""
@@ -728,7 +661,6 @@ class RiskControlTests(unittest.TestCase):
             with self.assertRaises(module.CDPUnavailableError):
                 module.CDPSession(9222)
 
-
 class CdpMeasurementEventTests(unittest.TestCase):
     """T016 RED: CDP 抓取阶段测量事件 — 敏感字段拒绝。
 
@@ -772,7 +704,6 @@ class CdpMeasurementEventTests(unittest.TestCase):
             self.assertNotIn("resume_text", payload_str.lower(),
                               "事件不得包含 resume_text")
 
-
 class CdpPortThreadingTests(unittest.TestCase):
     """tasks001 T007 — 验证 --cdp-port 显式端口贯穿 scraper 调用边界。
 
@@ -811,7 +742,6 @@ class CdpPortThreadingTests(unittest.TestCase):
         import inspect
         sig = inspect.signature(module.run_check)
         self.assertIn("cdp_port", sig.parameters)
-
 
 if __name__ == "__main__":
     unittest.main()

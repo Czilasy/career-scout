@@ -7,6 +7,7 @@ import BrowserKernelPicker from "./BrowserKernelPicker.vue";
 import { ApiError, apiRequest, browserRegistryApi, errorMessage } from "../api";
 import type { BrowserRegistryEntryState, BrowserSelection } from "../api";
 import { platformLabel } from "../discovery";
+import { PLATFORMS } from "../platformRegistry";
 import type { BrowserAccount, Notice, Platform } from "../types";
 
 // 登录态缓存 TTL 与后端 scripts/login_state_cache.py 保持一致（15 分钟）。
@@ -25,8 +26,8 @@ function platformsOf(account: BrowserAccount): Platform[] {
     const keys = Object.keys(account.platforms) as Platform[];
     if (keys.length) return keys;
   }
-  // 旧响应回退：未带 platforms 时按双平台渲染。
-  return ["boss", "zhilian"];
+  // 旧响应回退：未带 platforms 时按注册表全平台渲染。
+  return [...PLATFORMS];
 }
 
 interface LoginStateRecord {
@@ -433,7 +434,7 @@ async function confirmRemoveAccount() {
     id="browser-accounts"
     :open="open"
     title="账号"
-    description="每个账号使用独立的浏览器环境，BOSS 与智联窗口可分别打开；登录一次后长期有效，任务会使用「当前账号」的登录态抓取。多账号勾选进 R1/R2 共用账号池后，开抓会按勾选顺序轮询分摊（每轮每账号抓固定配额就换下一个，总量不够自动多轮覆盖），撞墙顺次切下一个预选账号继续。"
+    description="每个账号使用独立的浏览器环境，各平台登录窗口可分别打开；登录一次后长期有效，任务会使用「当前账号」的登录态抓取。多账号勾选进 R1/R2 共用账号池后，开抓会按勾选顺序轮询分摊（每轮每账号抓固定配额就换下一个，总量不够自动多轮覆盖），撞墙顺次切下一个预选账号继续。"
     size="account"
     @close="$emit('close')"
   >

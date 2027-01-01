@@ -282,6 +282,67 @@ Python 业务文件不超过 800 行，Vue 单文件组件不超过 1200 行。�
 - webui/result_export.py — 结果 CSV 导出分组与行序列化纯规则：按判定四段（含 mismatch 归一）或 010 两段输出标题、判定列与原因（049）
 - webui/flow_result_summary.py — 单流程整轮结果状态与完整性汇总规则：从各轨 result_status 派生整轮状态、按 conclusion 最坏优先级聚合完整性快照（049）
 - webui/result_feedback_backfill.py — 岗位反馈标记回填共享服务：按画像批量预取收藏/不感兴趣/已投递关系并幂等回填 _marked/_applied（先清旧残留）（049）
+- webui/latest_round.py — 050 最新一轮归属统一解析：最后完成轮/进行中新一轮占位/取消回退与历史轮次投影
+- webui/flow_abandon.py — 050 未完成 Flow 原子放弃与活动任务探针；由 flow_api 路由薄接线
+- webui/src/composables/useLatestRound.ts — 050 最新轮描述符读取、未完成 Flow 放弃调用与回到最新上下文应用
+- `webui/platforms_zhitong.py` — 051 智通平台注册：12 字段筛选 schema、城市目录、URL 归一、`.zhitong` profile 派生与登录空间解析；只调注册表公共件，不 import 平台门面
+- `webui/zhitong/__init__.py` — 051 智通私有树枝包说明，不导入子模块避免副作用
+- `webui/zhitong/filters.py` — 051 智通字典快照、远端参数映射、城市/区镇查询与字段标签
+- `webui/zhitong/input_adapter.py` — 051 智通计划项构造、输入哈希、简历字段套用与白名单校验
+- `webui/zhitong/list_parser.py` — 051 智通列表行映射、推广剔除、核心词根过滤与页内计数
+- `webui/zhitong/detail_parser.py` — 051 智通详情 `data-state` 状态机、字段提取与岗位合并
+- `webui/zhitong/ai_adapter.py` — 051 智通 AI 筛选字段/薪资/领域适配；独占键返回空集
+- `webui/zhitong/source.py` — 051 智通 CDP Source 主类与工厂，实现 JobSource 鸭子接口
+- `webui/zhitong/source_support.py` — 051 智通 Source 常量、信号映射、脱敏日志与默认依赖装配；由 source.py 单向调用
+- `scripts/zhitong/__init__.py` — 051 智通抓取脚本包说明
+- `scripts/zhitong/cdp.py` — 051 智通最小 CDP 客户端：页面会话、求值与后台标签管理
+- `scripts/zhitong/search.py` — 051 智通列表预检、页内同源请求、分页 runner 与信号分类
+- `scripts/zhitong/detail.py` — 051 智通详情后台标签读取与批量抓取
+- `webui/zhitong_migration.py` — 051 迁移 041：Flow/Track CHECK 放宽、存量预检、表重建与备份判定
+- `webui/store_migrations_v9.py` — 051 迁移 041 薄壳，委托 `webui/zhitong_migration.py`
+- `data/zhitong_city_codes.json` — 051 智通城市与区镇码快照
+- `data/zhitong_filter_options.json` — 051 智通筛选字典与 URL 档位快照
+- `tests/fixtures/zhitong/` — 051 脱敏列表/详情/DOM fixture 与推广标记核实记录
+- `tests/test_zhitong_platform.py` — 051 智通注册、schema、城市、URL、登录空间测试
+- `tests/test_zhitong_filters.py` — 051 智通远端参数映射与地点查询测试
+- `tests/test_zhitong_input_adapter.py` — 051 智通计划项与输入哈希测试
+- `tests/test_zhitong_list_parser.py` — 051 智通列表解析与推广过滤测试
+- `tests/test_zhitong_detail_parser.py` — 051 智通详情状态机测试
+- `tests/test_zhitong_ai_adapter.py` — 051 智通 AI 适配测试
+- `tests/test_zhitong_search_runner.py` — 051 智通列表 runner 测试
+- `tests/test_zhitong_detail_runner.py` — 051 智通详情 runner 测试
+- `tests/test_zhitong_source.py` — 051 智通 Source 契约测试
+- `tests/test_zhitong_app_wiring.py` — 051 智通注册表/路由/打包接线测试
+- `tests/test_zhitong_migration.py` — 051 迁移 041 聚焦测试
+- `tests/test_zhitong_dedupe.py` — 051 三平台单向去重矩阵测试
+- `tests/test_zhitong_integration.py` — 051 智通周边血管集成测试
+- `tests/test_zhitong_boundaries.py` — 051 树枝边界、只读扫描与 BOSS/智联黄金等价测试
+- `webui/src/__tests__/zhitongPlatform.spec.ts` — 051 前端三平台标签、映射、快照兼容与智通链接测试
+- `webui/platform_specs.py` — 052 平台装配唯一注册点：键、显示名、端口、profile 后缀、适配器/工厂加载路径、迁移、去重对手与快照键；不含私有码值
+- `webui/platform_migrations.py` — 052 平台迁移登记表：按版本懒加载迁移模块，树枝缺失时跳过并记录
+- `webui/migration_backup.py` — 052 迁移前一致性备份判定与备份目标版本（通用，无平台名）
+- `webui/source_factories.py` — 052 按平台注册项装配 CDP Source；未知平台显式报错，不落 BOSS 默认分支
+- `webui/platforms_qiancheng.py` — 052 前程无忧平台注册：7 字段筛选 schema、城市目录、URL 归一、`.qiancheng` profile 派生与登录空间解析
+- `webui/qiancheng/__init__.py` — 052 前程无忧私有树枝包说明，不导入子模块避免副作用
+- `webui/qiancheng/filters.py` — 052 前程无忧字典快照、远端参数映射、城市查询与字段标签
+- `webui/qiancheng/input_adapter.py` — 052 前程无忧计划项构造、输入哈希、简历字段套用与白名单校验
+- `webui/qiancheng/list_parser.py` — 052 前程无忧列表行映射、JD 直取、推广/过期剔除与页内计数
+- `webui/qiancheng/ai_adapter.py` — 052 前程无忧 AI 筛选字段/薪资/行业适配；无领域语义时返回空选择
+- `webui/qiancheng/source.py` — 052 前程无忧 CDP Source 主类与工厂；详情只回放列表 JD，不发网络请求
+- `webui/qiancheng/source_support.py` — 052 前程无忧 Source 常量、信号映射、脱敏日志与默认依赖装配
+- `scripts/qiancheng/__init__.py` — 052 前程无忧抓取脚本包说明
+- `scripts/qiancheng/cdp.py` — 052 前程无忧最小 CDP 客户端：页面会话、求值与后台标签管理
+- `scripts/qiancheng/search.py` — 052 前程无忧列表预检、页内同源请求、分页 runner、平台上限归因与信号分类
+- `scripts/qiancheng/urls.py` — 052 前程无忧官方域名 allowlist、详情 URL 归一与计划输入 hash
+- `webui/qiancheng_migration.py` — 052 迁移 042：Flow/Track CHECK 放宽、存量预检与表重建
+- `webui/store_migrations_v10.py` — 052 迁移 042 薄壳，委托平台迁移登记表
+- `data/qiancheng_city_codes.json` — 052 前程无忧城市码快照（只存城市，不存区县）
+- `data/qiancheng_filter_options.json` — 052 前程无忧筛选字典与行业叶子快照
+- `webui/src/qiancheng/filterMapping.ts` — 052 前程无忧统一条件映射、专属键与字段级不限制码
+- `tests/fixtures/qiancheng/` — 052 脱敏列表/空列表/平台上限/验证/推广过期 fixture
+- `tests/test_qiancheng_*.py` — 052 前程无忧注册、筛选、计划、解析、分页、Source、迁移、去重、接线、边界与集成测试
+- `tests/test_platform_registry.py` — 052 平台唯一注册点、懒加载、迁移登记与删树枝验收测试
+- `tests/test_migration_backup.py` — 052 迁移备份判定通用化测试
 
 ## 文件布局约束
 

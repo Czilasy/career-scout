@@ -152,9 +152,13 @@ class FlowPreflightRecoveryMixin:
             code = str(raw_code or "").strip().lower()
             if code in {
                 "login_required", "not_logged_in", "login_expired",
-                "source_login_expired", "boss_login_required",
-                "zhilian_login_required",
+                "source_login_expired",
+                # 平台登录码在下方由注册表派生。
             }:
+                return "source_login_required"
+            from webui.platform_specs import PLATFORM_KEYS
+
+            if code in {f"{key}_login_required" for key in PLATFORM_KEYS}:
                 return "source_login_required"
             if code in {
                 "cdp_unavailable", "cdp_unreachable", "browser_unavailable",

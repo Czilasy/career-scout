@@ -5,7 +5,7 @@ import unittest
 import json
 
 from webui.store import TaskStore
-from webui.store import DiscoveryStoreConflictError
+from webui.store import DiscoveryStoreConflictError, FlowConflictError
 
 
 class B096FlowStoreTests(unittest.TestCase):
@@ -47,6 +47,8 @@ class B096FlowStoreTests(unittest.TestCase):
             confirmed_filters={
                 "boss": {"keywords": ["python"]},
                 "zhilian": {"keywords": ["python", "sql"]},
+                "zhitong": {"keywords": ["python"]},
+                "qiancheng": {"keywords": ["python"]},
             },
         )
 
@@ -54,7 +56,7 @@ class B096FlowStoreTests(unittest.TestCase):
         self.assertEqual(flow["profile_id"], self.profile_one)
         self.assertEqual(
             {track["platform"] for track in flow["tracks"]},
-            {"boss", "zhilian"},
+            {"boss", "zhilian", "zhitong", "qiancheng"},
         )
         with self.store._connection() as conn:
             self.assertEqual(
@@ -65,7 +67,7 @@ class B096FlowStoreTests(unittest.TestCase):
                     "SELECT COUNT(*) FROM flow_tracks WHERE flow_id = ?",
                     (flow["id"],),
                 ).fetchone()[0],
-                2,
+                4,
             )
 
         self._finish_flow(flow)
@@ -79,6 +81,83 @@ class B096FlowStoreTests(unittest.TestCase):
             )
         after = self.store.list_flows(self.profile_one, include_legacy=False)
         self.assertEqual([item["id"] for item in before], [item["id"] for item in after])
+
+    def test_all_with_selected_platforms_creates_only_selected_tracks(self):
+        flow = self.store.create_flow(
+            profile_id=self.profile_one,
+            selection="all",
+            platforms=["qiancheng", "boss"],
+            start_key="subset-1",
+            confirmed_filters={"boss": {"keywords": ["python"]}, "qiancheng": {}},
+        )
+
+        self.assertEqual(flow["selection"], "all")
+        self.assertEqual(
+            [track["platform"] for track in flow["tracks"]],
+            ["boss", "qiancheng"],
+        )
+        with self.store._connection() as conn:
+            self.assertEqual(
+                conn.execute(
+                    "SELECT COUNT(*) FROM flow_tracks WHERE flow_id = ?",
+                    (flow["id"],),
+                ).fetchone()[0],
+                2,
+            )
+
+    def test_all_requires_at_least_two_selected_platforms(self):
+        for platforms in ([], ["boss"]):
+            with self.assertRaises(ValueError):
+                self.store.create_flow(
+                    profile_id=self.profile_one,
+                    selection="all",
+                    platforms=platforms,
+                    start_key=f"subset-too-small-{len(platforms)}",
+                )
+
+    def test_all_rejects_unknown_or_duplicate_selected_platforms(self):
+        for platforms in (["boss", "lagou"], ["boss", "boss"]):
+            with self.assertRaises(ValueError):
+                self.store.create_flow(
+                    profile_id=self.profile_one,
+                    selection="all",
+                    platforms=platforms,
+                    start_key="subset-invalid-" + "-".join(platforms),
+                )
+
+    def test_subset_start_key_idempotent_only_for_same_platform_set(self):
+        first = self.store.create_flow(
+            profile_id=self.profile_one,
+            selection="all",
+            platforms=["boss", "zhilian"],
+            start_key="subset-retry",
+        )
+        self._finish_flow(first)
+
+        same = self.store.create_flow(
+            profile_id=self.profile_one,
+            selection="all",
+            platforms=["zhilian", "boss"],
+            start_key="subset-retry",
+        )
+        self.assertEqual(same["id"], first["id"])
+
+        with self.assertRaises(FlowConflictError):
+            self.store.create_flow(
+                profile_id=self.profile_one,
+                selection="all",
+                platforms=["boss", "zhitong"],
+                start_key="subset-retry",
+            )
+
+    def test_single_selection_rejects_a_different_platform_list(self):
+        with self.assertRaises(ValueError):
+            self.store.create_flow(
+                profile_id=self.profile_one,
+                selection="boss",
+                platforms=["boss", "zhilian"],
+                start_key="single-with-platforms",
+            )
 
     def test_single_platform_creates_one_real_track_after_previous_flow_finishes(self):
         first = self.store.create_flow(
@@ -724,7 +803,7 @@ class B096FlowEnvelopeStatusTests(unittest.TestCase):
             profile_id=self.profile_id,
             selection="all",
             start_key=start_key,
-            confirmed_filters={"boss": {}, "zhilian": {}},
+            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}},
         )
 
     def _finish_track(self, flow, platform):
@@ -776,6 +855,8 @@ class B096FlowEnvelopeStatusTests(unittest.TestCase):
     def test_interrupted_track_without_a_pending_track_is_not_reported_as_queued(self):
         flow = self._flow("envelope-interrupted")
         self._finish_track(flow, "boss")
+        self._finish_track(flow, "zhitong")
+        self._finish_track(flow, "qiancheng")
         restarted = self._interrupt_track_through_restart(flow, "zhilian")
 
         current = restarted.get_current_flow(self.profile_id)
@@ -802,6 +883,8 @@ class B096FlowEnvelopeStatusTests(unittest.TestCase):
 
     def test_running_track_outranks_an_interrupted_sibling(self):
         flow = self._flow("envelope-running")
+        self._finish_track(flow, "zhitong")
+        self._finish_track(flow, "qiancheng")
         self.store.update_flow_track(
             flow["id"], "boss",
             profile_id=self.profile_id, status="running", stage="scrape",
@@ -811,7 +894,7 @@ class B096FlowEnvelopeStatusTests(unittest.TestCase):
         current = restarted.get_current_flow(self.profile_id)
         self.assertEqual(
             {track["status"] for track in current["tracks"]},
-            {"running", "interrupted"},
+            {"done", "running", "interrupted"},
         )
         self.assertEqual(current["status"], "running")
 

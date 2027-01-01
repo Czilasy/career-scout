@@ -23,6 +23,11 @@ _LATEST_RESULT_FILTER = (
     f"status IN {_LATEST_RESULT_VISIBLE_STATUSES} "
     "AND record_kind = 'result_snapshot' AND archived_at IS NULL"
 )
+# 已筛选四桶优先于更新的未筛快照；仅在无未归档已筛选轮时才回退到上面的白名单。
+_LATEST_SCREENED_FILTER = (
+    "status IN ('done', 'partial') "
+    "AND record_kind = 'result_snapshot' AND archived_at IS NULL"
+)
 
 
 class DiscoveryStoreConflictError(Exception):

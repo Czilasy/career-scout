@@ -121,6 +121,48 @@ from webui.platforms_zhilian import (
     _build_zhilian_filter_schema,
     _register_zhilian,
 )
+try:
+    from webui.platforms_zhitong import (
+        ZHITONG_AVAILABILITY_REASON,
+        ZHITONG_CITY_MAPPING_VERSION,
+        ZHITONG_DEFAULT_CDP_PORT,
+        ZHITONG_FILTER_SCHEMA_VERSION,
+        ZHITONG_NATIONWIDE_CODE,
+        ZHITONG_NATIONWIDE_NAME,
+        _register_zhitong,
+        build_zhitong_city_catalog,
+        build_zhitong_filter_schema,
+        build_zhitong_job_url,
+        derive_zhitong_profile_dir,
+        normalize_zhitong_job_url,
+        resolve_zhitong_login_space,
+    )
+except ImportError as exc:  # pragma: no cover - 删树枝验收路径
+    # 树干必须能在树枝被删除后继续启动；只有该树枝自身缺失才允许跳过，
+    # 其它 import 错误照常抛出，避免掩盖真实缺陷。
+    if not str(getattr(exc, "name", "")).startswith(
+        ("webui.zhitong", "webui.platforms_zhitong")
+    ):
+        raise
+
+try:
+    from webui.platforms_qiancheng import (
+        QIANCHENG_AVAILABILITY_REASON,
+        QIANCHENG_CITY_MAPPING_VERSION,
+        QIANCHENG_DEFAULT_CDP_PORT,
+        QIANCHENG_FILTER_SCHEMA_VERSION,
+        _register_qiancheng,
+        build_qiancheng_city_catalog,
+        build_qiancheng_filter_schema,
+        build_qiancheng_job_url,
+        derive_qiancheng_profile_dir,
+        resolve_qiancheng_login_space,
+    )
+except ImportError as exc:  # pragma: no cover - 删树枝验收路径
+    if not str(getattr(exc, "name", "")).startswith(
+        ("webui.qiancheng", "webui.platforms_qiancheng")
+    ):
+        raise
 
 
 __all__ = [
@@ -136,6 +178,19 @@ __all__ = [
     "ZHILIAN_FILTER_SCHEMA_VERSION",
     "ZHILIAN_NATIONWIDE_CODE",
     "ZHILIAN_NATIONWIDE_NAME",
+    "ZHITONG_AVAILABILITY_REASON",
+    "ZHITONG_CITY_MAPPING_VERSION",
+    "ZHITONG_DEFAULT_CDP_PORT",
+    "ZHITONG_FILTER_SCHEMA_VERSION",
+    "ZHITONG_NATIONWIDE_CODE",
+    "ZHITONG_NATIONWIDE_NAME",
+    "QIANCHENG_AVAILABILITY_REASON",
+    "QIANCHENG_CITY_MAPPING_VERSION",
+    "QIANCHENG_DEFAULT_CDP_PORT",
+    "QIANCHENG_FILTER_SCHEMA_VERSION",
+    "build_qiancheng_job_url",
+    "derive_qiancheng_profile_dir",
+    "resolve_qiancheng_login_space",
     "CityEntry",
     "FilterField",
     "FilterOption",
@@ -155,6 +210,10 @@ __all__ = [
     "check_login_space_conflict",
     "check_platform_fixture_integrity",
     "derive_zhilian_profile_dir",
+    "derive_zhitong_profile_dir",
+    "build_zhitong_job_url",
+    "normalize_zhitong_job_url",
+    "resolve_zhitong_login_space",
     "get_platform",
     "get_platform_or_none",
     "is_known_platform_key",

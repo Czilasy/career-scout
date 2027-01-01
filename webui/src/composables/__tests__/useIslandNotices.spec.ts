@@ -6,10 +6,10 @@ import type { CapsuleStatusPayload } from "../useDiscoveryState";
 
 function makeStatus(capsule: CapsuleStatusPayload["capsule"], overrides: Partial<CapsuleStatusPayload> = {}): CapsuleStatusPayload {
   return {
-    platform: capsule.platform,
+    platform: capsule.platform === "all" ? "boss" : capsule.platform,
     phase: "judged",
     judged: 0,
-    scope: capsule.platform,
+    scope: capsule.platform === "all" ? "all" : capsule.platform,
     capsule,
     ...overrides,
   };

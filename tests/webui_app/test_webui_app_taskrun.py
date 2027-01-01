@@ -11,7 +11,6 @@ import unittest
 from unittest import mock
 from webui.app import create_app
 
-
 class TaskFinishAndCountRegressionTests(unittest.TestCase):
     """结束并保存 + JD 阶段计数回归（用户反馈 606/24/37/930）。"""
 
@@ -1247,7 +1246,6 @@ class TaskFinishAndCountRegressionTests(unittest.TestCase):
             self.assertEqual(titles, ["title", "匹配：", "未筛岗", "不匹配："])
             self.assertIn("verdict", text.splitlines()[0])
 
-
 class ScreenContinueFlowTests(unittest.TestCase):
     """013：暂停路由、round_context 透传与续跑候选契约。"""
 
@@ -1933,7 +1931,6 @@ class ScreenContinueFlowTests(unittest.TestCase):
         self.assertFalse(
             any(event["type"] == "history_snapshot" for event in events))
 
-
 class ResultRoundRescueTests(unittest.TestCase):
     """020 US7：终态 succeeded 落库后写结果轮失败 → 重试 → 条件降级 →
     续跑直达收尾重建结果轮。"""
@@ -2142,7 +2139,6 @@ class ResultRoundRescueTests(unittest.TestCase):
         # 结果轮成功写入且一条流程一条轮
         self.assertEqual(len(self.store.list_history_rounds()), 1)
 
-
 class ResumeAccountGateIntegrationTests(unittest.TestCase):
     """030：统一继续接口双门槛自动换号集成回归。
 
@@ -2273,7 +2269,6 @@ class ResumeAccountGateIntegrationTests(unittest.TestCase):
         logs = " ".join(self.app.config["PIPELINE_TASKS"][switched]["logs"])
         self.assertIn("切换到账号", logs)
 
-
 class JobDetailConcurrencyGuardTests(unittest.TestCase):
     """030 US4：任务运行中单岗位 JD 抓取被拒 + JD 阶段浏览器身份重绑。"""
 
@@ -2368,7 +2363,6 @@ class JobDetailConcurrencyGuardTests(unittest.TestCase):
         self.assertEqual(calls, [("rebind", "gate-jd-run")])
         chrome.assert_called_once()
 
-
 class FinalizeWindowGuardTests(unittest.TestCase):
     """收尾族：worker 写终态期间的用户命令只回执/等待，不抢写状态。"""
 
@@ -2444,22 +2438,58 @@ class FinalizeWindowGuardTests(unittest.TestCase):
         run_id = "finalize-finish-late"
         task = self._seed_running_scrape(run_id)
         task["finalizing"] = True
+        proceed_settle = threading.Event()
+        observed_finalizing = threading.Event()
+        req_ident: list[int | None] = [None]
+        slept_in_finish_loop: list[float] = []
+
+        class _ObservedTask(dict):
+            def get(self, key, default=None):
+                if key == "finalizing":
+                    observed_finalizing.set()
+                return task.get(key, default)
+
+        ctx = self.app.config["PIPELINE_CONTEXT"]
+        ctx.tasks[run_id] = _ObservedTask(task)
 
         def _settle():
-            time.sleep(0.2)
+            proceed_settle.wait(timeout=5)
             task.pop("finalizing", None)
             self.store.update_screening_run(
                 run_id, status="succeeded", current_stage="scrape",
                 processed_count=1, source_count=1,
             )
 
-        worker = threading.Thread(target=_settle)
-        worker.start()
-        try:
-            resp = self.client.post(f"/api/task/finish/{run_id}")
-        finally:
-            worker.join(timeout=2)
+        def _fake_sleep(secs):
+            if threading.get_ident() == req_ident[0]:
+                slept_in_finish_loop.append(float(secs))
+                return
+            threading.Event().wait(secs)
 
+        responses = []
+
+        def _do_post():
+            req_ident[0] = threading.get_ident()
+            responses.append(self.client.post(f"/api/task/finish/{run_id}"))
+
+        worker = threading.Thread(target=_settle, daemon=True)
+        worker.start()
+        req_thread = threading.Thread(target=_do_post, daemon=True)
+        try:
+            with mock.patch("webui.task_continue_finish.time.sleep", side_effect=_fake_sleep):
+                req_thread.start()
+                self.assertTrue(observed_finalizing.wait(timeout=5), "finish endpoint must observe finalizing state")
+                proceed_settle.set()
+                req_thread.join(timeout=10)
+                self.assertFalse(req_thread.is_alive(), "finish request deadlocked")
+        finally:
+            proceed_settle.set()
+            worker.join(timeout=5)
+
+        self.assertTrue(slept_in_finish_loop, "finalizing wait loop must invoke its sleep interval")
+        self.assertTrue(all(arg == 0.05 for arg in slept_in_finish_loop))
+        self.assertEqual(len(responses), 1)
+        resp = responses[0]
         self.assertEqual(resp.status_code, 409, resp.get_json())
         self.assertEqual(resp.get_json()["error"], "already_terminal")
         run = self.store.get_screening_run(run_id)
@@ -2565,7 +2595,6 @@ class FinalizeWindowGuardTests(unittest.TestCase):
         self.assertEqual(run["status"], "succeeded")
         self.assertIsNone(run["error_code"])
         self.assertEqual(tasks[run_id]["status"], "done")
-
 
 if __name__ == "__main__":
     unittest.main()

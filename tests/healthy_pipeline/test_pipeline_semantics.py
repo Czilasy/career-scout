@@ -1729,6 +1729,7 @@ class FrozenConfigDigestTests(unittest.TestCase):
             return {"jobs": [], "details_path": None, "events_path": None}
 
         source = mock.MagicMock()
+        source.platform = "boss"
 
         with mock.patch.object(pipeline_exec, "load_advanced_settings") as mock_load, \
              mock.patch.object(pipeline_exec, "boss") as mock_boss:

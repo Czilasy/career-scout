@@ -462,7 +462,7 @@ def prepare_continue_identity(
     # advanced settings.  Apart from being the frozen-identity contract, this
     # prevents a missing Zhilian identity from accidentally selecting BOSS's
     # current account during resume.
-    if platform == "zhilian" and incomplete:
+    if platform != "boss" and incomplete:
         active = ""
     else:
         active = current_account() if callable(current_account) else current_account
@@ -523,7 +523,7 @@ def prepare_continue_identity(
             if identity.get(key) in (None, "")
         ]
         if not identity.get("platform") or (
-                identity["platform"] == "zhilian" and missing):
+                identity["platform"] != "boss" and missing):
             return {"status": "missing_frozen_identity", "http_status": 409,
                     "body": {
                         "ok": False, "error": "missing_frozen_identity",

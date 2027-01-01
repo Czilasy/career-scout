@@ -708,7 +708,40 @@ describe("App", () => {
     expect(wrapper.text()).toContain("已取消收藏");
   });
 
-  it("closes the drawer on profile switch and drops stale count responses from the old profile", async () => {    const pendingCounts: Array<{ url: string; resolve: (value: Response) => void }> = [];
+  it("opens a zhitong favorite with the cleaned job5156 url", async () => {
+    // 回归：收藏链接此前只区分智联/其余，智通岗位被按 BOSS 域名复验后成死链。
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/favorites")) {
+        return response({
+          items: [{
+            job_id: "z1",
+            profile_id: "p1",
+            platform: "zhitong",
+            title: "软件测试工程师",
+            company: "乙公司",
+            salary: "8-13K",
+            location: "东莞",
+            job_link: "https://www.job5156.com/dongguan/job_zzz789.html?from=list",
+          }],
+          count: 1,
+        });
+      }
+      if (url.endsWith("/api/profiles")) return response({ profiles: [{ id: "p1", name: "画像A" }] });
+      return baseAppResponse(url) ?? response({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const wrapper = mount(App);
+    await flushPromises();
+    await wrapper.get(".favorites-trigger").trigger("click");
+    await flushPromises();
+    expect(wrapper.get(".fav-card-main").attributes("href"))
+      .toBe("https://www.job5156.com/dongguan/job_zzz789.html");
+  });
+
+  it("closes the drawer on profile switch and drops stale count responses from the old profile", async () => {
+    const pendingCounts: Array<{ url: string; resolve: (value: Response) => void }> = [];
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes("/api/job-reminders/count")) {
@@ -855,6 +888,23 @@ describe("App", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("万花筒下普通点击主题按钮不退出万花筒，而是打开选择框供显式切回亮/暗", async () => {
+    toggleTheme("kaleido");
+    const wrapper = mount(App);
+    await flushPromises();
+
+    const toggle = wrapper.get('[data-testid="theme-toggle"]');
+    expect(toggle.attributes("aria-label")).toBe("选择主题");
+    await toggle.trigger("click");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("kaleido");
+    expect(wrapper.find('[data-testid="theme-picker"]').exists()).toBe(true);
+
+    const options = wrapper.get('[data-testid="theme-picker"]').findAll('[role="option"]');
+    await options[1]!.trigger("click");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+    toggleTheme("light");
   });
 
   // ---------- 更新提示：自动弹窗 / 忽略 / 项目名红点 ----------
@@ -1364,6 +1414,33 @@ describe("App", () => {
     } finally {
       vi.useRealTimers();
       vi.unstubAllGlobals();
+    }
+  });
+
+  it("A-b-072: App 各通知入口经统一工厂补齐 kind/target/round 字段", async () => {
+    vi.useFakeTimers();
+    try {
+      const wrapper = mount(App);
+      await flushPromises();
+      const view = wrapper.findComponent(DiscoveryView);
+      view.vm.$emit("island-notice", { id: "n072-a", title: "未收尾流程提醒", detail: "可继续", target: "results" });
+      view.vm.$emit("island-notice", { id: "n072-b", title: "纯提示不跳转", target: "none" } as never);
+      emitAttentionTransition(view);
+      view.vm.$emit("notify", { message: "窗口内提示", kind: "notice", tone: "info", target: "none" });
+      await vi.advanceTimersByTimeAsync(2300);
+      await flushPromises();
+
+      const notices = wrapper.findComponent(DynamicIsland).props("notices") as unknown as Array<Record<string, unknown>>;
+      expect(notices.length).toBeGreaterThanOrEqual(3);
+      for (const n of notices) {
+        expect(typeof n.kind).toBe("string");
+        expect(String(n.kind).length).toBeGreaterThan(0);
+        expect(["task", "results", "attention", "reminders", "none"]).toContain(n.target);
+        expect("round" in n && n.round !== undefined).toBe(true);
+      }
+      expect(wrapper.find('[data-testid="reminder-drawer"]').exists()).toBe(false);
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

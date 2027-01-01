@@ -294,3 +294,44 @@ class StoreFlowCancelMixin:
                 "SELECT * FROM search_runs WHERE id = ?", (task_run_id,)
             ).fetchone()
             return self._run_row(row)
+
+    def abandon_flow(self, flow_id, profile_id):
+        """把无活体任务的残留未完成 Flow 收口为 ``stopped``。
+
+        只更新非完成轨道为 ``cancelled`` + ``error_code=user_cancelled``，
+        保留 ``done`` 轨道与所有结果快照；``done/stopped`` 幂等返回。
+        """
+        flow_id = self._flow_required_id(flow_id, "flow_id")
+        profile_id = self._flow_required_id(profile_id, "profile_id")
+        timestamp = _now()
+        with self._connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            self._assert_recovery_writes_allowed(conn)
+            row = conn.execute(
+                "SELECT * FROM flows WHERE id = ?", (flow_id,)
+            ).fetchone()
+            if row is None or str(row["profile_id"]) != profile_id:
+                raise KeyError(flow_id)
+            flow = self._flow_from_row(conn, row)
+            if str(flow.get("status") or "") in {"done", "stopped"}:
+                return flow
+            changed = False
+            tracks = conn.execute(
+                "SELECT * FROM flow_tracks WHERE flow_id = ?", (flow_id,)
+            ).fetchall()
+            for track in tracks:
+                if str(track["status"] or "") in {"done", "succeeded"}:
+                    continue
+                conn.execute(
+                    "UPDATE flow_tracks SET status = 'cancelled', "
+                    "error_code = 'user_cancelled', reason = ?, updated_at = ? "
+                    "WHERE flow_id = ? AND id = ?",
+                    ("用户已取消", timestamp, flow_id, str(track["id"])),
+                )
+                changed = True
+            if changed:
+                conn.execute(
+                    "UPDATE flows SET updated_at = ? WHERE id = ?",
+                    (timestamp, flow_id),
+                )
+            return self._flow_from_id(conn, flow_id)

@@ -25,7 +25,9 @@ from pathlib import Path
 from typing import Any
 
 from webui.constants import CLEANUP_EXPIRED_DAYS
+# 迁移备份判定属于平台迁移树枝，使用时延迟导入，避免树干顶层依赖树枝。
 from webui.store_helpers import (
+    open_write_ready_connection,
     latest_screening_run_for_source,
     _CST,
     _build_pipeline_result_rows,
@@ -194,18 +196,22 @@ class TaskStore(
             return  # 新库，无需备份
 
         source_version = self._read_schema_version_readonly()
+        from webui.migration_backup import (
+            migration_backup_target_version,
+            should_backup_before_migration,
+        )
         # source_version == 0 表示空库（_configure_database 刚创建文件但无表），
         # 或无法读取；此时无数据需要保护，跳过备份。
         if source_version < 1:
             return  # 新库或空库，无需备份
-        if source_version >= self._MIGRATION_BACKUP_TARGET_VERSION:
-            return  # 已迁移或更高，无需备份
+        if not should_backup_before_migration(source_version):
+            return  # 新库/空库或已到当前版本，无需备份
 
         backup_dir = self._migration_backup_dir()
         backup_dir.mkdir(parents=True, exist_ok=True)
 
         timestamp = time.strftime("%Y%m%d-%H%M%S")
-        backup_name = f"webui-v{source_version}-to-v{self._MIGRATION_BACKUP_TARGET_VERSION}-{timestamp}.sqlite"
+        backup_name = f"webui-v{source_version}-to-v{migration_backup_target_version(source_version)}-{timestamp}.sqlite"
         backup_path = backup_dir / backup_name
 
         # 用 SQLite backup API 生成一致性快照
@@ -326,7 +332,7 @@ class TaskStore(
 
     @contextmanager
     def _connection(self):
-        connection = self._connect()
+        connection = open_write_ready_connection(self._connect)
         try:
             with connection:
                 yield connection

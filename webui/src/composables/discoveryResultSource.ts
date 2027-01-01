@@ -1,15 +1,15 @@
 import type { JobItem, Platform } from "../types";
+import { PLATFORMS } from "../platformRegistry";
 
 export type ResultRunSlots = Record<Platform, string>;
 
 export function emptyResultRunSlots(): ResultRunSlots {
-  return { boss: "", zhilian: "" };
+  return Object.fromEntries(PLATFORMS.map((platform) => [platform, ""])) as ResultRunSlots;
 }
 
-/** Reset both result-source slots; the only allowed full reset. */
+/** Reset all result-source slots; the only allowed full reset. */
 export function resetResultRunIds(target: ResultRunSlots): void {
-  target.boss = "";
-  target.zhilian = "";
+  for (const platform of PLATFORMS) target[platform] = "";
 }
 
 /**

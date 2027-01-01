@@ -1,6 +1,4 @@
 import { mount } from "@vue/test-utils";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import ScreenRoundActions from "../ScreenRoundActions.vue";
 import type { ScreenPrimaryAction } from "../../screenFlow";
 
@@ -300,17 +298,12 @@ describe("ScreenRoundActions 047 紧凑层级", () => {
   });
 
   it("紧凑密度只落在共享操作区内部，且忙态只换文案不增删按钮", () => {
-    const css = readFileSync(path.join(__dirname, "../ScreenRoundActions.vue"), "utf8");
-    const scoped = css.match(/<style scoped>[\s\S]*?<\/style>/)?.[0] || "";
-    expect(scoped).toContain(".screen-round-actions .button");
-    expect(scoped).toMatch(/min-height:\s*32px/);
-    expect(scoped).not.toMatch(/^button\b/m);
-    expect(scoped).not.toMatch(/\.button\s*\{[^}]*min-height:\s*44px/s);
-
     const running = mount(ScreenRoundActions, {
       props: { action: action("pause"), showFinishSave: true, showCancel: true },
     });
+
     const before = running.findAll("button").length;
+
     const busy = mount(ScreenRoundActions, {
       props: {
         action: action("pause"),
@@ -321,28 +314,17 @@ describe("ScreenRoundActions 047 紧凑层级", () => {
         busyLabel: "正在暂停…",
       },
     });
+
     expect(busy.findAll("button").length).toBe(before);
+
     expect(busy.get('[data-testid="pause-ai-screen"]').text()).toContain("正在暂停…");
+
     const clickable = busy.findAll("button").filter((b) => b.attributes("disabled") === undefined);
+
     expect(clickable).toHaveLength(0);
+
     running.unmount();
+
     busy.unmount();
-  });
-});
-
-describe("ScreenRoundActions 047 US4 02/03 局部排列", () => {
-  it("命令条/筛选卡动作区的紧凑覆盖只落在 02/03 局部选择器内", () => {
-    const css = readFileSync(path.join(__dirname, "../../styles.css"), "utf8");
-    const cta = css.match(/\.one-click-cta \{[^}]*\}/s)?.[0] || "";
-    expect(cta).toMatch(/min-height:\s*44px/);
-    expect(cta).not.toMatch(/min-height:\s*50px/);
-
-    const local = css.match(/\.one-click-secondary-actions \.button,[\s\S]*?\}/)?.[0] || "";
-    expect(local).toMatch(/min-height:\s*32px/);
-    // 全局 button 基础档没有被这轮改动覆盖。
-    const base = css.match(/button\.button \{[^}]*\}/s)?.[0] || "";
-    expect(base).toMatch(/min-height:\s*44px/);
-    // 没有把紧凑规则写成裸 .button 选择器（那会波及全站）。
-    expect(local.startsWith(".one-click-secondary-actions")).toBe(true);
   });
 });

@@ -3,7 +3,11 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { Check, LoaderCircle, ScrollText, Trash2, X } from "@lucide/vue";
 import { formatHistoryTime, type FlowHistoryItem, type FlowHistoryTrack, type HistoryRoundItem } from "../composables/resultHistory";
 import type { HistoryRoundDetail } from "../composables/resultHistory";
+import type { Platform } from "../types";
 import { flowCardResultStatus, historyStatusLabel, platformLabel } from "../discovery";
+import { PLATFORMS } from "../platformRegistry";
+
+const HISTORY_PLATFORM_TABS = ["aggregate", ...PLATFORMS] as const;
 
 const props = defineProps<{
   open: boolean;
@@ -20,6 +24,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: [];
   "open-round": [runId: string];
+  "open-flow": [flowId: string];
   "confirm-delete": [item: HistoryRoundItem];
   "cancel-delete": [];
   "delete-round": [item: HistoryRoundItem];
@@ -57,7 +62,7 @@ function observeHeader() {
   window.addEventListener("resize", measureHeader);
 }
 
-const activePlatform = ref<"aggregate" | "boss" | "zhilian">("aggregate");
+const activePlatform = ref<"aggregate" | Platform>("aggregate");
 // Flow 卡片视图只承载有 durable flow 身份的真实流程；后端会把每一条旧结果轮
 // 合成为 legacy Flow（flowItems 因此恒非空），legacy 轮必须继续走平铺轮次列表，
 // 否则 043 的「删除轮次」「查看运行日志」与计数明细会在界面上整块消失。
@@ -74,14 +79,21 @@ const flowOwnedRunIds = computed(() => new Set(
     .filter(Boolean),
 ));
 const roundItems = computed(() => (props.items || []).filter((item) => !flowOwnedRunIds.value.has(item.run_id)));
-const bossItems = computed(() => roundItems.value.filter((item) => item.platform === "boss"));
-const zhilianItems = computed(() => roundItems.value.filter((item) => item.platform === "zhilian"));
+const roundItemsById = computed(() => new Map(props.items.map((item) => [item.run_id, item])));
+const platformRoundItems = computed(() => Object.fromEntries(
+  PLATFORMS.map((platform) => [
+    platform,
+    roundItems.value.filter((item) => item.platform === platform),
+  ]),
+) as Record<Platform, HistoryRoundItem[]>);
 const platformCounts = computed(() => ({
   aggregate: aggregateFlowItems.value.length,
-  boss: bossItems.value.length + singlePlatformFlowItems.value.filter((flow) => flow.selection === "boss").length,
-  zhilian: zhilianItems.value.length + singlePlatformFlowItems.value.filter((flow) => flow.selection === "zhilian").length,
-}));
-const roundItemsById = computed(() => new Map(props.items.map((item) => [item.run_id, item])));
+  ...Object.fromEntries(PLATFORMS.map((platform) => [
+    platform,
+    platformRoundItems.value[platform].length
+      + singlePlatformFlowItems.value.filter((flow) => flow.selection === platform).length,
+  ])),
+}) as Record<"aggregate" | Platform, number>);
 
 /** 聚合流程级删除资格：任一轨道被服务端权威拦住或仍活动，整条流程都不可删。 */
 function flowDeleteAllowed(flow: FlowHistoryItem): boolean {
@@ -130,7 +142,8 @@ function flowDeleteConfirming(flow: FlowHistoryItem): boolean {
  * 面板高度不随确认变化。
  */
 function trackDeleteConfirming(track: FlowHistoryTrack): boolean {
-  return Boolean(props.deleteTarget && props.deleteTarget.run_id === flowTrackDeleteId(track));
+  return activePlatform.value !== "aggregate"
+    && Boolean(props.deleteTarget && props.deleteTarget.run_id === flowTrackDeleteId(track));
 }
 
 function historyDeleteBlocked(status: unknown): boolean {
@@ -176,6 +189,7 @@ function roundDeleteTitle(item: HistoryRoundItem): string {
 }
 
 function flowTrackJobCount(track: FlowHistoryTrack): number {
+  if (typeof track.job_count === "number") return track.job_count;
   const jobs = Array.isArray(track.jobs) ? track.jobs.length : 0;
   const dropped = Array.isArray(track.dropped) ? track.dropped.length : 0;
   return jobs + dropped;
@@ -324,6 +338,22 @@ function onRoundRowKeydown(event: KeyboardEvent, item: HistoryRoundItem): void {
   event.preventDefault();
   emit("open-round", item.run_id);
 }
+
+// 聚合页整张流程卡是一个大按钮（外层 article role=button，不嵌套原生 button）；
+// 卡片内部按钮靠 @click.stop 阻断冒泡，其余任意位置点击统一冒泡到这里打开整条流程。
+function openAggregateFlow(flow: FlowHistoryItem): void {
+  if (activePlatform.value !== "aggregate") return;
+  if (flowDeleteConfirming(flow)) return;
+  emit("open-flow", flow.flow_id);
+}
+
+function onAggregateCardKeydown(event: KeyboardEvent, flow: FlowHistoryItem): void {
+  if (activePlatform.value !== "aggregate") return;
+  if (event.target !== event.currentTarget) return;
+  if (event.key !== "Enter" && event.key !== " ") return;
+  event.preventDefault();
+  openAggregateFlow(flow);
+}
 </script>
 
 <template>
@@ -364,7 +394,7 @@ function onRoundRowKeydown(event: KeyboardEvent, item: HistoryRoundItem): void {
         <div class="history-drawer-navigation">
           <div class="history-platform-tabs" role="tablist" aria-label="按流程与平台查看历史轮次">
             <button
-              v-for="platform in (['aggregate', 'boss', 'zhilian'] as const)"
+              v-for="platform in HISTORY_PLATFORM_TABS"
               :key="platform"
               type="button"
               role="tab"
@@ -397,6 +427,10 @@ function onRoundRowKeydown(event: KeyboardEvent, item: HistoryRoundItem): void {
                 :class="{ 'history-flow-card': activePlatform === 'aggregate' }"
                 :data-testid="activePlatform === 'aggregate' ? 'history-flow-card' : undefined"
                 :data-flow-id="flow.flow_id"
+                :role="activePlatform === 'aggregate' ? 'button' : undefined"
+                :tabindex="activePlatform === 'aggregate' ? 0 : undefined"
+                @click="openAggregateFlow(flow)"
+                @keydown="onAggregateCardKeydown($event, flow)"
               >
                 <header v-if="activePlatform === 'aggregate'" class="history-flow-head">
                   <strong>流程 · {{ flow.selection === 'all' ? '全部' : platformLabel(flow.selection) }}</strong>
@@ -457,10 +491,10 @@ function onRoundRowKeydown(event: KeyboardEvent, item: HistoryRoundItem): void {
                     :class="['history-round-row', { 'history-flow-track-line': activePlatform === 'aggregate', 'history-flow-track-line--static': !flowTrackRunId(track), 'history-round-row--confirming': trackDeleteConfirming(track) }]"
                     :data-testid="activePlatform !== 'aggregate' ? 'history-round-row' : undefined"
                     :data-run-id="flowTrackRunId(track) || undefined"
-                    :role="flowTrackRunId(track) && !trackDeleteConfirming(track) && !flowDeleteConfirming(flow) ? 'button' : undefined"
-                    :tabindex="flowTrackRunId(track) && !trackDeleteConfirming(track) && !flowDeleteConfirming(flow) ? 0 : undefined"
-                    @click="flowTrackRunId(track) && !trackDeleteConfirming(track) && !flowDeleteConfirming(flow) && emit('open-round', flowTrackRunId(track))"
-                    @keydown="flowTrackRunId(track) && !trackDeleteConfirming(track) && !flowDeleteConfirming(flow) && onRoundRowKeydown($event, flowRoundItem(track))"
+                    :role="activePlatform !== 'aggregate' && flowTrackRunId(track) && !trackDeleteConfirming(track) && !flowDeleteConfirming(flow) ? 'button' : undefined"
+                    :tabindex="activePlatform !== 'aggregate' && flowTrackRunId(track) && !trackDeleteConfirming(track) && !flowDeleteConfirming(flow) ? 0 : undefined"
+                    @click="activePlatform !== 'aggregate' && flowTrackRunId(track) && !trackDeleteConfirming(track) && !flowDeleteConfirming(flow) && emit('open-round', flowTrackRunId(track))"
+                    @keydown="activePlatform !== 'aggregate' && flowTrackRunId(track) && !trackDeleteConfirming(track) && !flowDeleteConfirming(flow) && onRoundRowKeydown($event, flowRoundItem(track))"
                   >
                     <span v-if="activePlatform === 'aggregate'" class="history-round-head history-flow-platform">{{ platformLabel(track.platform) }}</span>
                     <span v-else class="history-round-head">
@@ -483,7 +517,7 @@ function onRoundRowKeydown(event: KeyboardEvent, item: HistoryRoundItem): void {
                     <span v-if="track.message" class="history-flow-track-message">{{ track.message }}</span>
                     <!-- 详情认结果轮，日志认抓取任务，删除认持久轮次或轨道身份。 -->
                     <span
-                      v-if="(track.scrape_run_id || flowTrackDeleteId(track)) && !trackDeleteConfirming(track) && !flowDeleteConfirming(flow)"
+                      v-if="(activePlatform === 'aggregate' ? Boolean(track.scrape_run_id) : Boolean(track.scrape_run_id || flowTrackDeleteId(track))) && !trackDeleteConfirming(track) && !flowDeleteConfirming(flow)"
                       :class="['history-row-actions', { 'history-flow-track-actions': activePlatform === 'aggregate' }]"
                       @click.stop
                     >
@@ -493,12 +527,12 @@ function onRoundRowKeydown(event: KeyboardEvent, item: HistoryRoundItem): void {
                         type="button"
                         :aria-label="`查看 ${platformLabel(track.platform)} 该轮运行日志`"
                         data-testid="history-log-trigger"
-                        @click="emit('view-log', flowRoundItem(track))"
+                        @click.stop="emit('view-log', flowRoundItem(track))"
                       >
                         <ScrollText :size="16" aria-hidden="true" />
                       </button>
                       <button
-                        v-if="flowTrackDeleteId(track)"
+                        v-if="activePlatform !== 'aggregate' && flowTrackDeleteId(track)"
                         class="icon-button history-delete"
                         type="button"
                         :disabled="deleting || !flowTrackDeleteAllowed(track)"
@@ -549,7 +583,7 @@ function onRoundRowKeydown(event: KeyboardEvent, item: HistoryRoundItem): void {
 
             <template v-if="activePlatform !== 'aggregate' && roundItems.length">
               <section
-                v-for="platform in (['boss', 'zhilian'] as const)"
+                v-for="platform in PLATFORMS"
                 :key="platform"
                 v-show="activePlatform === platform"
                 class="history-platform-group"
@@ -557,7 +591,7 @@ function onRoundRowKeydown(event: KeyboardEvent, item: HistoryRoundItem): void {
                 :aria-hidden="activePlatform !== platform"
               >
                 <div
-                  v-for="item in platform === 'boss' ? bossItems : zhilianItems"
+                  v-for="item in platformRoundItems[platform]"
                   :key="item.run_id"
                   :class="['history-round-row', { 'history-round-row--confirming': deleteTarget?.run_id === item.run_id }]"
                   data-testid="history-round-row"
@@ -822,6 +856,13 @@ function onRoundRowKeydown(event: KeyboardEvent, item: HistoryRoundItem): void {
   border-radius: 8px;
   background: var(--panel);
 }
+.history-flow-card[role="button"] {
+  cursor: pointer;
+}
+.history-flow-card[role="button"]:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
 
 .history-flow-head {
   display: grid;
@@ -905,7 +946,8 @@ function onRoundRowKeydown(event: KeyboardEvent, item: HistoryRoundItem): void {
   overflow-wrap: anywhere;
 }
 
-.history-round-row:hover {
+.history-round-row:hover,
+.history-flow-card:hover {
   border-color: var(--brand-edge);
 }
 

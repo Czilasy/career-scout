@@ -1688,14 +1688,9 @@ button:disabled {
   line-height: 1.6;
   letter-spacing: .03em;
   white-space: nowrap;
-}
-.job-row-platform[data-platform="boss"] {
+  /* 兜底色 = BOSS；具体平台色由注册表经内联样式注入。 */
   color: #14532d;
   background: #b9ecc7;
-}
-.job-row-platform[data-platform="zhilian"] {
-  color: #e6efff;
-  background: #1e40af;
 }
 .job-row-applied {
   display: inline-flex;
@@ -2166,17 +2161,11 @@ button:disabled {
   position: relative;
   display: inline-flex;
 }
-.ai-insight[data-platform="boss"] {
+.ai-insight {
   --insight-ink: var(--boss-accent-ink);
   --insight-edge: var(--boss-accent-edge);
   --insight-wash: var(--boss-accent-wash);
   --insight-marker: var(--boss-accent);
-}
-.ai-insight[data-platform="zhilian"] {
-  --insight-ink: var(--zhilian-accent-ink);
-  --insight-edge: var(--zhilian-accent-edge);
-  --insight-wash: var(--zhilian-accent-wash);
-  --insight-marker: var(--zhilian-accent);
 }
 .company-insight-button {
   border: 1px solid transparent;
@@ -2314,9 +2303,6 @@ button:disabled {
   padding: 22px 28px 0;
   border-bottom: 1px solid var(--hair-2);
   --divider-accent: var(--boss-accent);
-}
-.jd-content[data-platform="zhilian"] {
-  --divider-accent: var(--zhilian-accent);
 }
 .jd-content::before {
   content: "";
@@ -2860,6 +2846,14 @@ body,
 }
 
 /* T503：平台分段控件。切换只作用于新任务草稿（platform-schema.md L147）。 */
+.platform-segment-row {
+  grid-column: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
 .platform-segment {
   grid-column: 1;
   display: inline-flex;
@@ -2889,6 +2883,12 @@ body,
 .platform-segment-btn.active {
   background: var(--brand-wash);
   color: var(--brand-ink);
+}
+.platform-picker-hint {
+  margin: 0 0 10px;
+  color: var(--ink-3);
+  font-size: 13px;
+  line-height: 1.5;
 }
 .platform-segment-btn:focus-visible {
   outline: 2px solid var(--brand);
@@ -2930,9 +2930,17 @@ body,
   white-space: nowrap;
 }
 .job-extra-fact-value {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
   color: var(--text);
   font-weight: 600;
   word-break: break-word;
+}
+.job-extra-fact-token {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--panel-2);
 }
 
 /* T513：平台禁用新建任务提示。 */

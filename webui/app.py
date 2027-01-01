@@ -264,29 +264,20 @@ def create_app(config=None):
         """
         artifact = artifact_root or app.config["RESULT_DIR"]
         try:
-            if platform == "zhilian":
-                from webui.source import ZhilianCdpSource
-                if not browser_account or not cdp_port:
-                    return None
-                return ZhilianCdpSource(
-                    browser_account=browser_account,
-                    cdp_port=int(cdp_port),
-                    profile_key=profile_key,
-                    run_id=run_id,
-                )
-            # BOSS — 显式传入冻结 cdp_port
-            # EXE 模式传 in_process=True（合同 inprocess-runner §4.3）；
-            # 源码模式保持 in_process=False（子进程路径零改动）。
-            # 031 B9：数据源类经 ctx 注入（闭包延迟解析，ctx 在下方构造），
-            # 测试替换 ctx.source_class 即可，不再隔空改主文件。
-            return ctx.source_class(
-                python_executable=app.config["PYTHON_EXECUTABLE"],
+            from webui.source_factories import build_cdp_source
+
+            return build_cdp_source(
+                platform,
+                store=store,
+                source_class=ctx.source_class,
                 artifact_root=artifact,
-                cdp_port=int(cdp_port) if cdp_port else boss.DEFAULT_CDP_PORT,
-                browser_account=str(browser_account or "").strip() or None,
-                profile_key=str(profile_key or "").strip() or None,
-                in_process=(_runtime_mode == "exe"),
+                python_executable=app.config["PYTHON_EXECUTABLE"],
+                cdp_port=cdp_port,
+                browser_account=browser_account,
+                profile_key=profile_key,
                 run_id=run_id,
+                in_process=(_runtime_mode == "exe"),
+                default_port=boss.DEFAULT_CDP_PORT,
             )
         except Exception:
             return None

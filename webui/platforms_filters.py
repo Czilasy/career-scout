@@ -28,6 +28,7 @@ def project_filter_schema(platform: str) -> dict[str, Any]:
                 "key": f.key,
                 "label": f.label,
                 "multiple": f.multiple,
+                "hidden": bool(f.hidden),
                 "options": [{"value": o.value, "label": o.label} for o in f.options],
             }
             for f in schema.fields

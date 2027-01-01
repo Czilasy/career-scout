@@ -4,9 +4,13 @@
 
 import type { ErrorCode } from "./errorCodes";
 import type { FilterState, SortKey } from "./listFilter";
+import { PLATFORMS as REGISTERED_PLATFORMS } from "./platformRegistry";
+import type { Platform } from "./platformRegistry";
 
-/** 平台稳定键。注册表权威来源是后端 `webui/platforms.py`。 */
-export type Platform = "boss" | "zhilian";
+/** 平台稳定键。注册表权威来源是 `webui/src/platformRegistry.ts`。 */
+export type { Platform };
+/** 前端平台顺序唯一真源；新增平台改注册表，再补各 Record 的键。 */
+export const PLATFORMS = REGISTERED_PLATFORMS;
 
 /** Spec041：页面现场归属的三段身份。任一段变化都代表另一份现场。 */
 export interface SceneIdentity {
@@ -65,25 +69,25 @@ export type CapsuleTarget = IslandNavTarget;
 
 /** 灵动岛展示状态；analyzing 是简历分析尚未结束的真实状态。 */
 export type DynamicIslandState =
-  | { state: "idle"; platform: Platform }
+  | { state: "idle"; platform: Platform | "all" }
   | {
       state: "analyzing";
-      platform: Platform;
+      platform: Platform | "all";
       progress?: { done: number; total?: number };
     }
   | {
       state: "running";
-      platform: Platform;
+      platform: Platform | "all";
       progress: { phase: "scraping" | "jd" | "screening"; done: number; total?: number };
     }
   | {
       state: "completed";
-      platform: Platform;
+      platform: Platform | "all";
       results: { matched: number; pending: number };
     }
   | {
       state: "attention";
-      platform: Platform;
+      platform: Platform | "all";
       attention: {
         kind: "paused" | "error" | "pending";
         message: string;
@@ -204,6 +208,7 @@ export interface FilterField {
   key: string;
   label: string;
   multiple: boolean;
+  hidden?: boolean;
   options: FilterOption[];
 }
 
@@ -478,10 +483,7 @@ export interface ConditionSnapshotV2 {
   unifiedValues: UnifiedFilterValues;
   platformValues: Partial<Record<Platform, PlatformFilterValues>>;
   overrides: Partial<Record<Platform, PlatformFilterValues>>;
-  exclusiveValues: {
-    boss?: { stage?: string[] };
-    zhilian?: { company_nature?: string[] };
-  };
+  exclusiveValues: Partial<Record<Platform, PlatformFilterValues>>;
 }
 
 /** V2 配置包快照；V1 仍没有该字段且读取时视为空白。 */

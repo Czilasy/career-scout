@@ -1,0 +1,277 @@
+{
+ "platform": "zhitong",
+ "fixture_version": 1,
+ "generated_at": "2026-12-30",
+ "note": "官方字典脱敏抽样，仅用于解析与映射单测；完整码表见 data/zhitong_*.json。",
+ "dictionaries": {
+  "degree2": [
+   {
+    "value": "1",
+    "label": "初中及以下"
+   },
+   {
+    "value": "2",
+    "label": "高中"
+   },
+   {
+    "value": "3",
+    "label": "中专"
+   }
+  ],
+  "comType": [
+   {
+    "value": "1",
+    "label": "外资企业"
+   },
+   {
+    "value": "2",
+    "label": "中外合营"
+   },
+   {
+    "value": "3",
+    "label": "台资"
+   }
+  ],
+  "comScale": [
+   {
+    "value": "1",
+    "label": "1-100"
+   },
+   {
+    "value": "2",
+    "label": "100-200"
+   },
+   {
+    "value": "3",
+    "label": "200-500"
+   }
+  ],
+  "tagJobs": [
+   {
+    "value": "出差餐补",
+    "label": "出差餐补"
+   },
+   {
+    "value": "包食宿",
+    "label": "包食宿"
+   },
+   {
+    "value": "住房补贴",
+    "label": "住房补贴"
+   }
+  ],
+  "industryV2": [
+   {
+    "id": 0,
+    "name": "制造业",
+    "children": [
+     {
+      "id": 85,
+      "name": "电气机械/器材"
+     },
+     {
+      "id": 18,
+      "name": "仪器仪表"
+     },
+     {
+      "id": 86,
+      "name": "工业自动化设备"
+     }
+    ]
+   },
+   {
+    "id": 3,
+    "name": "互联网/IT/电子/通信",
+    "children": [
+     {
+      "id": 1,
+      "name": "电子商务"
+     },
+     {
+      "id": 104,
+      "name": "消费电子产品"
+     },
+     {
+      "id": 4,
+      "name": "电子/半导体/集成电路"
+     }
+    ]
+   }
+  ],
+  "jobNew": [
+   {
+    "value": "10020008",
+    "label": "生产制造-普工-普工"
+   },
+   {
+    "value": "10020010",
+    "label": "生产制造-普工-包装工"
+   },
+   {
+    "value": "10010036",
+    "label": "生产制造-普工-打样员"
+   }
+  ]
+ },
+ "cities": [
+  {
+   "code": "14010000",
+   "name": "东莞",
+   "label": "东莞",
+   "url_city_en": "dongguan",
+   "districts": [
+    {
+     "code": "14010100",
+     "name": "莞城区",
+     "kind": "town"
+    },
+    {
+     "code": "14010200",
+     "name": "东城区",
+     "kind": "town"
+    },
+    {
+     "code": "14010300",
+     "name": "南城区",
+     "kind": "town"
+    }
+   ]
+  },
+  {
+   "code": "14030000",
+   "name": "广州",
+   "label": "广州",
+   "url_city_en": "guangzhou",
+   "districts": [
+    {
+     "code": "14030100",
+     "name": "荔湾区",
+     "kind": "district"
+    },
+    {
+     "code": "14030200",
+     "name": "越秀区",
+     "kind": "district"
+    },
+    {
+     "code": "14030300",
+     "name": "海珠区",
+     "kind": "district"
+    }
+   ]
+  }
+ ],
+ "url_bands": {
+  "salary": [
+   {
+    "value": "s_0_5000",
+    "label": "5K以下",
+    "lo": null,
+    "hi": 5000
+   },
+   {
+    "value": "s_5000_10000",
+    "label": "5K-10K",
+    "lo": 5000,
+    "hi": 10000
+   },
+   {
+    "value": "s_10000_20000",
+    "label": "10K-20K",
+    "lo": 10000,
+    "hi": 20000
+   },
+   {
+    "value": "s_20000_50000",
+    "label": "20K-50K",
+    "lo": 20000,
+    "hi": 50000
+   },
+   {
+    "value": "s_50000_inf",
+    "label": "50K以上",
+    "lo": 50000,
+    "hi": null
+   }
+  ],
+  "experience": [
+   {
+    "value": "exp_any",
+    "label": "不限",
+    "tokens": []
+   },
+   {
+    "value": "exp_lt1",
+    "label": "1年以内",
+    "tokens": [
+     "1_1"
+    ]
+   },
+   {
+    "value": "exp_1_3",
+    "label": "1-3年",
+    "tokens": [
+     "1_3"
+    ]
+   },
+   {
+    "value": "exp_3_5",
+    "label": "3-5年",
+    "tokens": [
+     "3_5"
+    ]
+   },
+   {
+    "value": "exp_5_10",
+    "label": "5-10年",
+    "tokens": [
+     "5_10"
+    ]
+   },
+   {
+    "value": "exp_10_plus",
+    "label": "10年以上",
+    "tokens": [
+     "10_*"
+    ]
+   }
+  ],
+  "update_in": [
+   {
+    "value": "7",
+    "label": "近1周"
+   },
+   {
+    "value": "14",
+    "label": "近2周"
+   },
+   {
+    "value": "30",
+    "label": "近1个月"
+   },
+   {
+    "value": "60",
+    "label": "近2个月"
+   },
+   {
+    "value": "90",
+    "label": "近3个月"
+   }
+  ],
+  "sort_by": [
+   {
+    "value": "0",
+    "label": "智能匹配"
+   },
+   {
+    "value": "8",
+    "label": "最新"
+   },
+   {
+    "value": "6",
+    "label": "高薪"
+   }
+  ]
+ },
+ "list_separator": ","
+}

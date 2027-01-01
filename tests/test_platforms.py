@@ -55,10 +55,10 @@ from webui.platforms import (
 # 已知平台键与默认平台
 # ===========================================================================
 class KnownPlatformKeysTests(unittest.TestCase):
-    """KNOWN_PLATFORM_KEYS 固定为 (boss, zhilian)；默认平台为 boss。"""
+    """KNOWN_PLATFORM_KEYS 固定为 (boss, zhilian, zhitong, qiancheng)；默认平台为 boss。"""
 
     def test_known_keys_exact(self):
-        self.assertEqual(KNOWN_PLATFORM_KEYS, ("boss", "zhilian"))
+        self.assertEqual(KNOWN_PLATFORM_KEYS, ("boss", "zhilian", "zhitong", "qiancheng"))
 
     def test_default_platform_is_boss(self):
         self.assertEqual(DEFAULT_PLATFORM, "boss")
@@ -998,6 +998,23 @@ class LoginSpaceIsolationTests(unittest.TestCase):
             port_profiles_zhilian=[zhilian_dir],
         )
         self.assertFalse(ok2)
+
+    def test_delete_blocked_by_qiancheng_port_use(self):
+        """前程 profile 被 9225 占用 → 阻断删除。"""
+        from webui.platform_specs import derive_profile_dir
+
+        qiancheng_dir = derive_profile_dir("qiancheng", "/tmp/profile-a")
+        ok, reason = check_browser_account_delete(
+            "a",
+            boss_profile_dir="/tmp/profile-a",
+            running_locks=[],
+            port_profiles_boss=[],
+            port_profiles_zhilian=[],
+            port_profiles_by_platform={"qiancheng": [qiancheng_dir]},
+        )
+        self.assertFalse(ok)
+        self.assertIn("browser_in_use", reason)
+        self.assertIn("qiancheng", reason)
 
     def test_delete_does_not_leak_profile_paths_in_reason(self):
         """delete reason 不含 profile 路径。"""

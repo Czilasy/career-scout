@@ -18,6 +18,7 @@ from webui.store_helpers import (
 )
 from webui.store_constants import (
     _LATEST_RESULT_FILTER,
+    _LATEST_SCREENED_FILTER,
 )
 
 
@@ -220,14 +221,18 @@ class StorePipelineResultsMixin:
                     params += (str(profile_id),)
                 run = conn.execute(query + " LIMIT 1", params).fetchone()
             else:
-                query = "SELECT * FROM screening_runs WHERE " + _LATEST_RESULT_FILTER
-                params = ()
-                if profile_id:
-                    query += " AND (profile_id = ? OR profile_id IS NULL OR profile_id = '')"
-                    params = (str(profile_id),)
-                run = conn.execute(
-                    query + " ORDER BY created_at DESC, rowid DESC LIMIT 1", params,
-                ).fetchone()
+                run = None
+                for row_filter in (_LATEST_SCREENED_FILTER, _LATEST_RESULT_FILTER):
+                    query = "SELECT * FROM screening_runs WHERE " + row_filter
+                    params = ()
+                    if profile_id:
+                        query += " AND (profile_id = ? OR profile_id IS NULL OR profile_id = '')"
+                        params = (str(profile_id),)
+                    run = conn.execute(
+                        query + " ORDER BY created_at DESC, rowid DESC LIMIT 1", params,
+                    ).fetchone()
+                    if run is not None:
+                        break
             if run is None:
                 return None
             run = dict(run)
@@ -342,17 +347,20 @@ class StorePipelineResultsMixin:
         保证 verdict/caveats/tags/extra 等字段一致（刷新后结果不落"待确认"）。
         """
         with self._connection() as conn:
-            query = (
-                "SELECT * FROM screening_runs WHERE platform=? AND "
-                + _LATEST_RESULT_FILTER
-            )
-            params: tuple = (str(platform),)
-            if profile_id:
-                query += " AND (profile_id = ? OR profile_id IS NULL OR profile_id = '')"
-                params += (str(profile_id),)
-            run = conn.execute(
-                query + " ORDER BY created_at DESC, rowid DESC LIMIT 1", params,
-            ).fetchone()
+            run = None
+            for row_filter in (_LATEST_SCREENED_FILTER, _LATEST_RESULT_FILTER):
+                query = (
+                    "SELECT * FROM screening_runs WHERE platform=? AND " + row_filter
+                )
+                params: tuple = (str(platform),)
+                if profile_id:
+                    query += " AND (profile_id = ? OR profile_id IS NULL OR profile_id = '')"
+                    params += (str(profile_id),)
+                run = conn.execute(
+                    query + " ORDER BY created_at DESC, rowid DESC LIMIT 1", params,
+                ).fetchone()
+                if run is not None:
+                    break
             if run is None:
                 return None
             run = dict(run)

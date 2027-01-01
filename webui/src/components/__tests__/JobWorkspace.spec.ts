@@ -27,6 +27,97 @@ describe("JobWorkspace job count", () => {
     expect(wrapper.text()).toContain("1 个岗位");
   });
 
+  it("orders result platform filters as all, BOSS, zhilian, zhitong and defaults to all", () => {
+    const wrapper = mount(JobWorkspace, {
+      props: {
+        jobs: [
+          job({ platform: "boss" }),
+          job({ job_id: "j2", platform: "zhilian" }),
+          job({ job_id: "j3", platform: "zhitong" }),
+        ],
+        emptyMessage: "暂无岗位",
+        platformFilter: "all",
+      },
+    });
+    const buttons = wrapper.findAll('[data-testid="result-platform-filter"] [role="tab"]');
+    expect(buttons.map((button) => button.attributes("data-testid"))).toEqual([
+      "result-platform-filter-all",
+      "result-platform-filter-boss",
+      "result-platform-filter-zhilian",
+      "result-platform-filter-zhitong",
+      "result-platform-filter-qiancheng",
+    ]);
+    expect(buttons.map((button) => button.text())).toEqual(["全部", "BOSS", "智联", "智通", "前程"]);
+    expect(buttons[0].attributes("aria-selected")).toBe("true");
+  });
+
+  it("opens a zhitong job with the cleaned job5156 detail url", () => {
+    const wrapper = mount(JobWorkspace, {
+      props: {
+        jobs: [job({
+          platform: "zhitong",
+          canonical_url: "https://www.job5156.com/dongguan/job_abc123.html?from=list#top",
+        })],
+        emptyMessage: "暂无岗位",
+      },
+    });
+    const link = wrapper.get('[data-testid="job-detail"] a[target="_blank"]');
+    expect(link.attributes("href")).toBe("https://www.job5156.com/dongguan/job_abc123.html");
+  });
+
+  it("opens a qiancheng job with the cleaned 51job detail url", () => {
+    const wrapper = mount(JobWorkspace, {
+      props: {
+        jobs: [job({
+          platform: "qiancheng",
+          canonical_url: "https://jobs.51job.com/shanghai/123456.html?from=list#top",
+        })],
+        emptyMessage: "暂无岗位",
+      },
+    });
+    const link = wrapper.get('[data-testid="job-detail"] a[target="_blank"]');
+    expect(link.attributes("href")).toBe("https://jobs.51job.com/shanghai/123456.html");
+  });
+
+  it("does not open a qiancheng job link from a non-official host", () => {
+    const wrapper = mount(JobWorkspace, {
+      props: {
+        jobs: [job({
+          platform: "qiancheng",
+          canonical_url: "https://evil.example.com/shanghai/123456.html",
+        })],
+        emptyMessage: "暂无岗位",
+      },
+    });
+    expect(wrapper.find('[data-testid="job-detail"] a[target="_blank"]').exists()).toBe(false);
+  });
+
+  it("renders array extras as tokens with Chinese labels", () => {
+    const wrapper = mount(JobWorkspace, {
+      props: {
+        jobs: [job({
+          platform: "zhitong",
+          extra: {
+            welfare_list: ["五险一金", "双休"],
+            company_property: "民营",
+            numeric_id: "12345",
+            city_code: "14010000",
+          },
+        })],
+        emptyMessage: "暂无岗位",
+      },
+    });
+    const facts = wrapper.get('[data-testid="job-extra-facts"]');
+    expect(facts.text()).toContain("福利");
+    expect(facts.text()).toContain("五险一金");
+    expect(facts.text()).toContain("双休");
+    expect(facts.text()).toContain("企业性质");
+    expect(facts.text()).toContain("岗位编号");
+    expect(facts.text()).not.toContain("company_property");
+    expect(facts.text()).not.toContain("numeric_id");
+    expect(facts.text()).not.toContain("city_code");
+  });
+
   it("removes empty location dots from job cards and detail", () => {
     const wrapper = mount(JobWorkspace, {
       props: {
@@ -385,5 +476,80 @@ describe("JobWorkspace scene handoff", () => {
     });
 
     expect(wrapper.emitted("selection-fallback")).toHaveLength(1);
+  });
+
+  it("区分待确认岗位的三类原因：未抓到 JD、AI 筛选失败、AI 拿不准需核实", async () => {
+    const wrapper = mount(JobWorkspace, {
+      props: {
+        jobs: [
+          job({
+            job_id: "jd-missing", platform_job_id: "jd-missing", platform: "boss",
+            title: "未抓到JD岗", verdict: "uncertain", jd: "",
+            verdict_reason: "未抓到 JD（岗位详情请求超时），无法精筛",
+          }),
+          job({
+            job_id: "ai-failed", platform_job_id: "ai-failed", platform: "boss",
+            title: "AI失败岗", verdict: "uncertain", jd: "负责后端开发",
+            verdict_reason: "AI 响应超时，请稍后重试，待人工确认",
+          }),
+          job({
+            job_id: "ai-unsure", platform_job_id: "ai-unsure", platform: "boss",
+            title: "AI拿不准岗", verdict: "uncertain", jd: "负责后端开发",
+            verdict_reason: "信息不足，仍需人工确认",
+          }),
+        ],
+        emptyMessage: "暂无岗位",
+        sceneIdentity: { profileId: "profile-uncertain-kind", runEpoch: "run-uncertain-kind", platform: "boss" },
+      },
+    });
+    await wrapper.vm.$nextTick();
+
+    const badges = wrapper.findAll('[data-testid="job-row-uncertain-kind"]');
+    expect(badges).toHaveLength(3);
+    expect(badges.map((b) => [b.attributes("data-kind"), b.text()])).toEqual([
+      ["jd_missing", "未抓到 JD"],
+      ["ai_failed", "AI 筛选失败"],
+      ["ai_unsure", "AI 拿不准需核实"],
+    ]);
+
+    await wrapper.findAll('[data-testid="job-row"]')[1]!.trigger("click");
+    await wrapper.vm.$nextTick();
+    const detailTag = wrapper.get('[data-testid="detail-uncertain-kind"]');
+    expect(detailTag.attributes("data-kind")).toBe("ai_failed");
+    expect(detailTag.text()).toBe("AI 筛选失败");
+
+    await wrapper.findAll('[data-testid="job-row"]')[2]!.trigger("click");
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get('[data-testid="detail-uncertain-kind"]').attributes("data-kind")).toBe("ai_unsure");
+    await wrapper.unmount();
+  });
+});
+
+describe("JobWorkspace safe external link and JD plain-text rendering (Spec 053)", () => {
+  it("renders safe external job links with noopener and noreferrer", () => {
+    const wrapper = mount(JobWorkspace, {
+      props: {
+        jobs: [job({ platform: "qiancheng", canonical_url: "https://jobs.51job.com/shanghai/123456.html" })],
+        emptyMessage: "暂无岗位",
+      },
+    });
+    const link = wrapper.get('[data-testid="job-detail"] a[target="_blank"]');
+    const relTokens = (link.attributes("rel") || "").split(/\s+/);
+    expect(relTokens).toContain("noopener");
+    expect(relTokens).toContain("noreferrer");
+  });
+
+  it("renders untrusted JD markup as plain text without creating HTML nodes", () => {
+    const rawJd = '<img src="https://evil.example/pixel.png" onerror="alert(1)"><b>加粗</b>';
+    const wrapper = mount(JobWorkspace, {
+      props: {
+        jobs: [job({ platform: "boss", canonical_url: "https://www.zhipin.com/job_detail/jd1.html", jd: rawJd })],
+        emptyMessage: "暂无岗位",
+      },
+    });
+    const jd = wrapper.get('[data-testid="job-detail-jd-scroll"] p');
+    expect(jd.text()).toContain(rawJd);
+    expect(jd.find("img").exists()).toBe(false);
+    expect(jd.find("b").exists()).toBe(false);
   });
 });

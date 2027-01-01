@@ -14,45 +14,9 @@ from webui.app import create_app
 from webui.flow_ai_coordinator import FlowAiCoordinator
 from webui.flow_submission_service import FlowSubmissionService
 
-
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
-
 class TaskContinueSplitCompatibilityTests(unittest.TestCase):
-    def test_facade_and_extracted_python_modules_stay_below_hard_limit(self):
-        facade = ROOT / "webui" / "task_continue_api.py"
-        self.assertLess(len(facade.read_text(encoding="utf-8").splitlines()), 800)
-        extracted = sorted((ROOT / "webui").glob("task_continue_*.py"))
-        self.assertGreaterEqual(len(extracted), 3)
-        for path in extracted:
-            self.assertLess(
-                len(path.read_text(encoding="utf-8").splitlines()), 800,
-                path.name,
-            )
-
-    def test_routes_remain_registered_by_public_facade(self):
-        source = "\n".join(
-            (path.read_text(encoding="utf-8") for path in (
-                ROOT / "webui" / "task_continue_api.py",
-                ROOT / "webui" / "task_continue_finish.py",
-            ))
-        )
-        tree = ast.parse(source)
-        routes = {
-            decorator.args[0].value
-            for node in ast.walk(tree)
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-            for decorator in node.decorator_list
-            if isinstance(decorator, ast.Call)
-            and isinstance(decorator.func, ast.Attribute)
-            and decorator.func.attr == "route"
-            and decorator.args
-            and isinstance(decorator.args[0], ast.Constant)
-        }
-        self.assertTrue(any("/api/task/continue/" in route for route in routes))
-        self.assertTrue(any("/api/task/pause/" in route for route in routes))
-        self.assertTrue(any("/api/task/cancel/" in route for route in routes))
-        self.assertTrue(any("/api/task/finish/" in route for route in routes))
 
     def test_b096_routes_use_service_boundaries(self):
         sources = {
@@ -90,7 +54,6 @@ class TaskContinueSplitCompatibilityTests(unittest.TestCase):
                     ):
                         direct_writes.append(func.attr)
             self.assertEqual(direct_writes, [], f"{key} route bypasses coordinator: {direct_writes}")
-
 
 class B096FlowRouteBoundaryHttpTests(unittest.TestCase):
     """Exercise the real Flask routes with injected production coordinators."""

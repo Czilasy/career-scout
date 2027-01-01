@@ -57,7 +57,7 @@ class NormalizeLocationTests(unittest.TestCase):
         }
         with self.assertRaises(ValueError) as ctx:
             normalize_locations("zhilian", [location])
-        self.assertIn("智联不支持商圈/镇", str(ctx.exception))
+        self.assertIn("智联招聘不支持商圈/镇", str(ctx.exception))
 
     def test_duplicate_district_deduplicated(self):
         result = normalize_locations("boss", [_boss_location(), _boss_location()])

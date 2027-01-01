@@ -36,11 +36,11 @@ npm run build
 
 ## 测试要求
 
-- 后端测试：`python -m unittest discover -s tests`，全部使用 mock，不得依赖真实 Chrome、真实账号或网络。
+- 后端测试：`python -m unittest discover -s tests -t .`（`-t .` 不可省，保证测试以 `tests.*` 包内身份导入），全部使用 mock，不得依赖真实 Chrome、真实账号或网络。
 - 前端测试：`cd webui && npm test`。
 - PR 必须附带覆盖改动的测试；修复 bug 的 PR 必须先添加能复现该 bug 的失败测试。
-- CI 门禁：push 到任意远程分支或发起 PR 时，`.github/workflows/ci.yml` 自动运行后端与前端测试，任一失败即标记未通过并阻断合并。
-- 本地后端测试建议使用 `uv run python -m unittest discover -s tests`，与 CI 保持一致。
+- CI 门禁：push 到远程分支时，`.github/workflows/ci.yml` 运行快检查（卫生、前端测试与构建、后端快层）与 Windows 平台差异子集；PR 到 `main`、夜间定时与 `v*` tag 触发后端全量。新增或删除测试文件须同步登记 `tests/tiers.py` 的分层归属。
+- 本地后端测试建议使用 `uv run python -m unittest discover -s tests -t .`，与 CI 保持一致；日常也可按层运行 `uv run python -m tests.run_tier fast`。
 
 ## PR 流程
 

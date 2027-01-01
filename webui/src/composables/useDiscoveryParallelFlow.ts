@@ -1,5 +1,6 @@
 import { computed, getCurrentInstance, onBeforeUnmount, onMounted, reactive, ref, type Ref } from "vue";
 import type { ConditionSnapshotV2, FrozenSearchScope, IntegritySnapshot, LocationCondition, Platform, PlatformFilterSchema, PlatformFilterValues, UnifiedFilterValues } from "../types";
+import { PLATFORMS } from "../platformRegistry";
 import { apiRequest, errorMessage } from "../api";
 import {
   crossPlatformDedupeEnabled,
@@ -20,6 +21,10 @@ import {
 } from "../parallelFilterMapping";
 import type { FlowResultProjectionTrack } from "./useDiscoveryFlowPresentation";
 import { useFlowOperationEpoch } from "./useFlowOperationEpoch";
+
+function platformRecord<T>(factory: () => T): Record<Platform, T> {
+  return Object.fromEntries(PLATFORMS.map((platform) => [platform, factory()])) as Record<Platform, T>;
+}
 
 export type ParallelSelection = "all" | Platform;
 
@@ -216,7 +221,21 @@ interface ParallelSearchContext {
   profileSummary?: string;
   profileFacts?: Record<string, unknown>;
   selection?: ParallelSelection;
+  /** 聚合模式本轮要跑的平台子集；缺省为全部平台（旧行为）。 */
+  platforms?: Platform[];
   resumeSemantic?: Record<string, unknown> | null;
+}
+
+/**
+ * 本轮真正要跑的平台集合：来源只有上下文这一份，preflight、范围预览与提交
+ * 三处都读它，不各自再数一遍平台。
+ */
+function contextPlatforms(context: ParallelSearchContext | null | undefined): Platform[] {
+  if (context?.selection && context.selection !== "all") return [context.selection];
+  const requested = Array.isArray(context?.platforms) ? context.platforms : [];
+  if (!requested.length) return [...PLATFORMS];
+  const selected = new Set(requested);
+  return PLATFORMS.filter((platform) => selected.has(platform));
 }
 
 interface FrozenParallelScope {
@@ -273,23 +292,17 @@ export function useDiscoveryParallelFlow(options: ParallelFlowOptions) {
   // no longer safe to mutate.  Consumers use this bit to keep the old view
   // read-only until an authoritative refresh succeeds.
   const stale = ref(false);
-  const platformValues = reactive<Record<Platform, PlatformFilterValues>>({
-    boss: {},
-    zhilian: {},
-  });
+  const platformValues = reactive(platformRecord(() => ({}))) as Record<Platform, PlatformFilterValues>;
   const unifiedValues = reactive<UnifiedFilterValues>({
     salary: [], experience: [], degree: [], industry: [], scale: [], recruiter_activity: [],
   });
   const polling = ref(false);
   const available = ref(false);
-  const platformGroups = reactive<Partial<Record<Platform, OneClickFilterGroup[]>>>({
-    boss: [],
-    zhilian: [],
-  });
-  const platformSchemas = reactive<Partial<Record<Platform, PlatformFilterSchema>>>({
-    boss: undefined,
-    zhilian: undefined,
-  });
+  const platformGroups = reactive(platformRecord(() => [] as OneClickFilterGroup[])) as Record<Platform, OneClickFilterGroup[]>;
+  const platformSchemas = reactive(platformRecord(() => undefined as PlatformFilterSchema | undefined)) as Record<Platform, PlatformFilterSchema | undefined>;
+  //: 记住本次会话里筛选选项拉取失败过的平台；只有失败过才阻止开轮，
+  //: 从未拉过（例如测试直接构造上下文）不误伤旧调用路径。
+  const schemaLoadFailures = reactive<Partial<Record<Platform, boolean>>>({});
   const searchContext = ref<ParallelSearchContext | null>(null);
   // Resume semantic projection is a one-time initializer. Once a V2 snapshot
   // or a user edit has supplied condition state, reopening the dialog must not
@@ -336,10 +349,12 @@ export function useDiscoveryParallelFlow(options: ParallelFlowOptions) {
     restore(null);
   }
 
-  const tracks = computed(() => ({
-    boss: flow.value?.tracks.find((track) => track.platform === "boss") || null,
-    zhilian: flow.value?.tracks.find((track) => track.platform === "zhilian") || null,
-  }));
+  const tracks = computed(() => Object.fromEntries(
+    PLATFORMS.map((platform) => [
+      platform,
+      flow.value?.tracks.find((track) => track.platform === platform) || null,
+    ]),
+  ) as Record<Platform, ParallelTrackState | null>);
   const trackList = computed(() => Object.values(tracks.value).filter(Boolean) as ParallelTrackState[]);
 
   function isFlowOwnedScrapeTask(taskId: string): boolean {
@@ -423,8 +438,10 @@ export function useDiscoveryParallelFlow(options: ParallelFlowOptions) {
     if (!UNIFIED_FILTER_FIELDS.includes(field)) return;
     const next = applyUnifiedFieldToPlatforms(field, values, platformValues, platformSchemas);
     unifiedValues[field] = normalizeUnifiedValues({ [field]: values })[field];
-    platformValues.boss = next.boss;
-    platformValues.zhilian = next.zhilian;
+    for (const platform of PLATFORMS) {
+      // schema 未加载时映射结果没有该平台层；保留原草稿，不能写成 undefined。
+      if (next[platform]) platformValues[platform] = next[platform];
+    }
     conditionSource.value = "edited";
   }
 
@@ -437,7 +454,7 @@ export function useDiscoveryParallelFlow(options: ParallelFlowOptions) {
   function restoreConditionSnapshot(snapshot: ConditionSnapshotV2): void {
     const validated = validateConditionSnapshot(snapshot);
     Object.assign(unifiedValues, validated.unifiedValues);
-    for (const platform of ["boss", "zhilian"] as const) {
+    for (const platform of PLATFORMS) {
       platformValues[platform] = {
         ...(validated.platformValues[platform] || {}),
       };
@@ -449,8 +466,7 @@ export function useDiscoveryParallelFlow(options: ParallelFlowOptions) {
     prepareGeneration += 1;
     clearPreviewedScopes();
     for (const field of UNIFIED_FILTER_FIELDS) unifiedValues[field] = [];
-    platformValues.boss = {};
-    platformValues.zhilian = {};
+    for (const platform of PLATFORMS) platformValues[platform] = {};
     searchContext.value = null;
     conditionSource.value = "uninitialized";
   }
@@ -471,8 +487,10 @@ export function useDiscoveryParallelFlow(options: ParallelFlowOptions) {
         key: string;
         label: string;
         multiple?: boolean;
+        hidden?: boolean;
         options?: unknown[];
       } => Boolean(field && typeof field === "object" && typeof (field as { key?: unknown }).key === "string"))
+      .filter((field) => field.hidden !== true)
       .map((field) => {
         const options = Array.isArray(field.options) ? field.options : [];
         const sentinel = options.find((item) => {
@@ -497,22 +515,21 @@ export function useDiscoveryParallelFlow(options: ParallelFlowOptions) {
   }
 
   async function loadPlatformGroups() {
-    await Promise.all(([
-      "boss",
-      "zhilian",
-    ] as Platform[]).map(async (platform) => {
+    await Promise.all(PLATFORMS.map(async (platform) => {
       try {
         const response = await request<unknown>(
           `/api/filter-labels?platform=${encodeURIComponent(platform)}`,
         );
         if (response && typeof response === "object" && Array.isArray((response as { fields?: unknown }).fields)) {
           platformSchemas[platform] = response as PlatformFilterSchema;
+          schemaLoadFailures[platform] = false;
         } else {
           delete platformSchemas[platform];
         }
         platformGroups[platform] = groupsFromSchema(response);
       } catch {
         delete platformSchemas[platform];
+        schemaLoadFailures[platform] = true;
         platformGroups[platform] = [];
       }
     }));
@@ -520,7 +537,7 @@ export function useDiscoveryParallelFlow(options: ParallelFlowOptions) {
   }
 
   function syncDrafts(values: Partial<Record<Platform, Record<string, string[]>>>) {
-    for (const platform of ["boss", "zhilian"] as Platform[]) {
+    for (const platform of PLATFORMS) {
       if (values[platform]) setPlatformFilters(platform, values[platform] || {});
     }
   }
@@ -604,8 +621,10 @@ export function useDiscoveryParallelFlow(options: ParallelFlowOptions) {
       if (conditionSource.value === "uninitialized" && context.resumeSemantic) {
         const projected = projectResumeSemantic(context.resumeSemantic, platformSchemas);
         Object.assign(unifiedValues, projected.unifiedValues);
-        platformValues.boss = projected.platformValues.boss;
-        platformValues.zhilian = projected.platformValues.zhilian;
+        for (const platform of PLATFORMS) {
+          const projectedValues = projected.platformValues[platform];
+          if (projectedValues) platformValues[platform] = projectedValues;
+        }
         conditionSource.value = "resume";
       }
     } else {
@@ -615,9 +634,10 @@ export function useDiscoveryParallelFlow(options: ParallelFlowOptions) {
       // 预览失败不在这里报错：交给 start() 同一条链去报真实原因。
       // 只有影响范围的输入变了才重预览，画像文本等无关输入不重复请求。
       const previewKey = scopePreviewKey(context);
+      const previewPlatforms = contextPlatforms(context);
       const alreadyPreviewed = previewedScopeKey === previewKey
-        && (["boss", "zhilian"] as Platform[]).every((platform) => previewedScopes.has(platform));
-      if (!alreadyPreviewed) await previewScopes(context, ["boss", "zhilian"]);
+        && previewPlatforms.every((platform) => previewedScopes.has(platform));
+      if (!alreadyPreviewed) await previewScopes(context, previewPlatforms);
     }
     return platformGroups;
   }
@@ -733,7 +753,6 @@ export function useDiscoveryParallelFlow(options: ParallelFlowOptions) {
   ) {
     if (loading.value) throw new Error("流程启动中");
     const profile = profileSnapshot();
-    const platforms: Platform[] = selection === "all" ? ["boss", "zhilian"] : [selection];
     const profileId = profile.id;
     if (!profileId) throw new Error("当前画像不可用");
     if (!canStartNewRound.value) {
@@ -743,6 +762,16 @@ export function useDiscoveryParallelFlow(options: ParallelFlowOptions) {
     error.value = "";
     try {
       const context = searchContext.value;
+      // 本轮平台集合只从上下文取：子集轮建 Flow 时就只建这批轨道。
+      const platforms = contextPlatforms(context);
+      // 筛选选项是平台条件与快照的权威；本次会话明确拉取失败过的平台
+      // 宁可不开轮，也不带着空条件或残缺快照跑一轮。
+      const missingSchemas = platforms.filter((platform) => schemaLoadFailures[platform] === true);
+      if (missingSchemas.length) {
+        throw new Error(
+          `${missingSchemas.map((platform) => platformLabel(platform)).join("、")}筛选选项加载失败，请重试`,
+        );
+      }
       if (context) {
         const preflight = await preflightSearchSubmission({
           platforms,
@@ -784,6 +813,9 @@ export function useDiscoveryParallelFlow(options: ParallelFlowOptions) {
           profile_id: profileId,
           selection,
           start_key: startKey,
+          // 聚合轮把本轮平台集合交给后端冻结：只建这批轨道，未选平台不参赛。
+          // 全选保持旧载荷（后端按启用平台建轨道），不为默认路径引入新契约。
+          ...(selection === "all" && platforms.length !== PLATFORMS.length ? { platforms } : {}),
           confirmed_filters: Object.fromEntries(
             platforms.map((platform) => [platform, selection === "all"
               ? frozenSnapshot
@@ -1007,7 +1039,7 @@ export function useDiscoveryParallelFlow(options: ParallelFlowOptions) {
       flow.value = next;
       if (next?.selection === "all") {
         let restoredSnapshot = false;
-        for (const platform of ["boss", "zhilian"] as Platform[]) {
+        for (const platform of PLATFORMS) {
           const track = next.tracks.find((item) => item.platform === platform);
           const snapshot = track?.confirmed_filters_snapshot;
           if (!restoredSnapshot && snapshot && typeof snapshot === "object"
@@ -1054,6 +1086,7 @@ export function useDiscoveryParallelFlow(options: ParallelFlowOptions) {
     available,
     platformGroups,
     platformSchemas,
+    schemaLoadFailures,
     platformValues,
     unifiedValues,
     hasUnfinishedRound,

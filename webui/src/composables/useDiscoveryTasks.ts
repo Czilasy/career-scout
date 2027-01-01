@@ -46,6 +46,7 @@ import type { TaskSnapshot } from "./useDiscoveryState";
 import { setThemePlatform } from "./useTheme";
 import { useDiscoverySceneState } from "./useDiscoverySceneState";
 import type { SceneIdentity } from "../types";
+import { PLATFORMS } from "../platformRegistry";
 
 type CleanupActionResponse = {
   error?: string;
@@ -142,8 +143,13 @@ async function pollTask(taskId: string, kind: "scrape" | "screen") {
         ? { ...incoming, progress: { ...next, ...patch } }
         : incoming;
     };
-    if (kind === "scrape") scrapeSnapshot.value = applyProgressFloor(data, scrapeSnapshot.value);
-    else screenSnapshot.value = applyProgressFloor(data, screenSnapshot.value);
+    if (kind === "scrape") {
+      const next = applyProgressFloor(data, scrapeSnapshot.value);
+      if (!sameTaskProgress(next, scrapeSnapshot.value)) scrapeSnapshot.value = next;
+    } else {
+      const next = applyProgressFloor(data, screenSnapshot.value);
+      if (!sameTaskProgress(next, screenSnapshot.value)) screenSnapshot.value = next;
+    }
 
     const integrityConclusion = data.integrity?.conclusion || "";
     // The public status keeps completed_with_pending for compatibility, but
@@ -234,6 +240,7 @@ async function pollTask(taskId: string, kind: "scrape" | "screen") {
         // 实时路径与刷新路径统一：任务完成后拉当前画像的全局最新轮。
         const outcome = await deps.fetchMergedLatestResult(), fetched = outcome.kind === "ok" ? outcome.value : null;
         if (roundEpoch !== workflowEpoch.value) return;
+        if (outcome.kind === "active") return;
         if (fetched) {
           deps.setPipelineResult(fetched.merged);
           currentRoundStatus.value = fetched.newer.data.result_status === "scraped_only" ? "scraped_only" : "screened";
@@ -268,7 +275,7 @@ async function pollTask(taskId: string, kind: "scrape" | "screen") {
             });
             currentRoundStatus.value = "screened";
           }
-          retryMergeUpgrade(taskId, 0);
+          if (outcome.kind !== "failed") retryMergeUpgrade(taskId, 0);
         }
         if (historyMode.value) {
           // 035：后台任务跑完时用户在看历史——不切走历史视图，顶部冒泡提示本轮完成。
@@ -413,6 +420,7 @@ function retryMergeUpgrade(taskId: string, attempt: number, roundEpoch = workflo
     void deps.fetchMergedLatestResult().then((outcome) => {
       const fetched = outcome.kind === "ok" ? outcome.value : null;
       if (roundEpoch !== workflowEpoch.value) return;
+      if (outcome.kind === "stale" || outcome.kind === "active") return;
       if (!fetched) {
         retryMergeUpgrade(taskId, attempt + 1, roundEpoch);
         return;
@@ -615,6 +623,24 @@ async function cancelActiveTasksForNewRound(
     }
   }
   if (!isCurrent()) return false;
+  // Spec050：活动任务取消后，残留的非 done/stopped Flow 仍需显式放弃；
+  // 放弃失败中止重置并保留现场，已完成/已停止的旧轮不调用。
+  try {
+    const residual = await deps.refreshFlowOwnership?.() as unknown as {
+      id?: string; status?: string; legacy?: boolean;
+    } | null;
+    const residualId = String(residual?.id || "").trim();
+    const residualStatus = String(residual?.status || "").trim();
+    if (residualId && !residual?.legacy && !["done", "stopped"].includes(residualStatus)
+      && typeof deps.abandonUnfinishedFlow === "function") {
+      await deps.abandonUnfinishedFlow(residualId, String(profileId.value || ""));
+    }
+  } catch (error) {
+    if (!isCurrent()) return false;
+    deps.notify(errorMessage(error, "结束当前未完成轮失败，已停止开始新一轮"), "error");
+    return false;
+  }
+  if (!isCurrent()) return false;
   // 取消接口确认后，先把本地任务槽收口为非活动终态，再清理最新结果。
   // 否则 clearLatestResult 会继续看到旧的 paused/running 快照，拒绝归档，
   // “放弃本轮”就会出现按钮点了但现场仍留在原步骤的假成功。
@@ -759,18 +785,19 @@ async function enrichPausedSnapshot(
 
 // 待确认项「全部重抓」：缺 JD 的补 CDP 抓取，有 JD 的用画像重跑 AI 精筛。
 // 复用现有轮询机制显示进度（已完成 X / 共 N），结果原地合并进当前结果，保留当前 tab。
-async function recrawlUncertain(platformOverride?: "boss" | "zhilian") {
+async function recrawlUncertain(platformOverride?: Platform) {
   let filter = platformOverride || resultPlatformFilter.value;
-  // “全部”视图不发起混合重抓：仅当两个平台都有待确认岗位时才引导选择；
+  // “全部”视图不发起混合重抓：仅当多个平台都有待确认岗位时才引导选择；
   // 只有一个平台有待确认岗位时直接用该平台，无需用户再选一次。
   if (filter === "all") {
-    const bossCount = Number(uncertainByPlatform.value.boss || 0);
-    const zhilianCount = Number(uncertainByPlatform.value.zhilian || 0);
-    if (bossCount > 0 && zhilianCount > 0) {
-      recrawlPlatformGuide.value = { ...uncertainByPlatform.value };
+    const counts = uncertainByPlatform.value;
+    const pending = PLATFORMS
+      .filter((platform) => Number(counts[platform] || 0) > 0);
+    if (pending.length > 1) {
+      recrawlPlatformGuide.value = { ...counts };
       return;
     }
-    filter = bossCount > 0 ? "boss" : "zhilian";
+    filter = pending[0] || PLATFORMS[0];
   }
   // B096 V3 SC-007: only jobs owned by a real result round can be re-crawled.
   // A legacy failed Track without a result snapshot stays read-only.
@@ -830,7 +857,7 @@ async function recrawlUncertain(platformOverride?: "boss" | "zhilian") {
 }
 
 
-function chooseRecrawlPlatform(platform: "boss" | "zhilian") {
+function chooseRecrawlPlatform(platform: Platform) {
   recrawlPlatformGuide.value = null;
   resultPlatformFilter.value = platform;
   void deps.roundFlow.startRecrawl(platform);
@@ -1060,14 +1087,12 @@ async function maybeAutoStartNewRound(): Promise<boolean> {
     const outcome = await deps.fetchMergedLatestResult(), fetched = outcome.kind === "ok" ? outcome.value : null;
     if (!isCurrentRecovery()) return false;
     if (fetched) {
-      await deps.loadLatestResult();
+      await deps.loadLatestResult({ preservePresentation: true });
       if (!isCurrentRecovery()) return false;
-      if (resultLoaded.value && pipelineResult.value) {
-        resultsBootstrapPending.value = false;
-        navigateStep("results", { source: "system" });
-        return false;
-      }
+      if (resultLoaded.value && pipelineResult.value) navigateStep("results", { source: "system" });
+      resultsBootstrapPending.value = false; return false;
     }
+    if (outcome.kind !== "empty") { resultsBootstrapPending.value = false; return false; }
     resultsBootstrapPending.value = false;
     if (!isCurrentRecovery()) return false;
     return resetWorkflowInternal(false, recoveryEpoch);
@@ -1084,6 +1109,7 @@ async function maybeAutoStartNewRound(): Promise<boolean> {
   try {
     const outcome = await deps.fetchMergedLatestResult(), fetched = outcome.kind === "ok" ? outcome.value : null;
     if (!isCurrentRecovery()) return false;
+    if (outcome.kind === "failed" || outcome.kind === "stale" || outcome.kind === "active") return false;
     if (!fetched) return false;  // 无历史轮（全新用户）→ 保持干净 01 页
     // 025 B078：任一平台最新轮为未完成态（暂停/中断/已抓未筛选/未知）→
     // 属"有未完成流程"→ 恢复现场（B068 不变）；全部完成态才自动新一轮。
@@ -1130,9 +1156,7 @@ async function maybeAutoStartNewRound(): Promise<boolean> {
     if (!isCurrentRecovery()) return false;
     return false;
   } catch {
-    // 历史轮查询失败：回退原恢复行为，不误重置
-    if (!isCurrentRecovery()) return false;
-    await deps.loadLatestResult();
+    // 历史轮查询失败：报错不重置
     if (!isCurrentRecovery()) return false;
     return false;
   }
@@ -1212,7 +1236,7 @@ async function resetWorkflowInternal(
   // 第 2 页输入（关键词/城市/画像/区县）开新一轮不清：用户拍板"回到第 2 页、切平台
   // 再点执行就是复用这些内容"，只有用户手动改才变。
   // T506：第 3 页筛选草稿仍按平台、随新一轮重置。
-  filterValues.value = { boss: {}, zhilian: {} };
+  filterValues.value = Object.fromEntries(PLATFORMS.map((platform) => [platform, {}])) as typeof filterValues.value;
   resumeAnalysis.value = null;
   resumeAnalysisReset.value?.();
   resumeAnalysisPhase.value = "idle";
@@ -1281,6 +1305,19 @@ return {
 
 // ---------------------------------------------------------------------------
 // 036 B088：顶栏胶囊进度数字提取由 useDiscoveryState 数据层提供（实现在
+/** 轮询响应的关键进度字段是否未变：未变则不替换快照引用，避免触发页面级联动。 */
+export function sameTaskProgress(current: TaskSnapshot | null | undefined, previous: TaskSnapshot | null | undefined): boolean {
+  if (!current || !previous) return false;
+  const progressKeys = ["overall_percent", "current", "total", "message"];
+  const a = (current.progress || {}) as Record<string, unknown>;
+  const b = (previous.progress || {}) as Record<string, unknown>;
+  if (progressKeys.some((key) => String(a[key] ?? "") !== String(b[key] ?? ""))) return false;
+  const keys = ["status", "stage", "total", "success_count", "fail_count", "pending_count", "unstarted_count", "scraped_count"];
+  const currentFields = current as unknown as Record<string, unknown>;
+  const previousFields = previous as unknown as Record<string, unknown>;
+  return keys.every((key) => String(currentFields[key] ?? "") === String(previousFields[key] ?? ""));
+}
+
 // 数据层，避免 tasks→state 反向运行时依赖）。本域 re-export 标记「进度
 // 数据源自任务快照」，消费方（roundStatusPayload 派生）统一经此处取用。
 // ---------------------------------------------------------------------------

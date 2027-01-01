@@ -125,6 +125,12 @@ a = Analysis(
         (str(PROJECT_ROOT / "webui" / "dist"), "webui/dist"),
         (str(PROJECT_ROOT / "data" / "city_codes.json"), "data"),
         (str(PROJECT_ROOT / "data" / "zhilian_city_codes.json"), "data"),
+        (str(PROJECT_ROOT / "data" / "zhitong_city_codes.json"), "data"),
+        (str(PROJECT_ROOT / "data" / "zhitong_filter_options.json"), "data"),
+        (str(PROJECT_ROOT / "data" / "qiancheng_city_codes.json"), "data"),
+        (str(PROJECT_ROOT / "data" / "qiancheng_filter_options.json"), "data"),
+        (str(PROJECT_ROOT / "data" / "zhilian_districts.json"), "data"),
+        (str(PROJECT_ROOT / "data" / "boss_business_districts.json"), "data"),
         # pyproject.toml 收集到 _MEIPASS 根，desktop.py.read_version 靠
         # _PROJECT_ROOT/pyproject.toml 定位（_PROJECT_ROOT=_MEIPASS）→ 窗口标题版本正确（FR-013）
         (str(PROJECT_ROOT / "pyproject.toml"), "."),
@@ -145,6 +151,15 @@ a = Analysis(
         "webview.platforms.winforms",
         "webui.app",
         "webui.desktop_runtime",
+        # 平台适配器经注册表字符串路径懒加载，PyInstaller 静态分析看不到。
+        "webui.zhitong.ai_adapter",
+        "webui.zhitong.input_adapter",
+        "webui.zhitong.source",
+        "webui.zhitong_migration",
+        "webui.qiancheng.ai_adapter",
+        "webui.qiancheng.input_adapter",
+        "webui.qiancheng.source",
+        "webui.qiancheng_migration",
         "scripts.boss_cdp_raw",
         "scripts.job_summary",
     ],

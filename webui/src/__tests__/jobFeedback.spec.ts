@@ -471,6 +471,11 @@ describe("T034 岗位身份与平台安全 URL", () => {
       .toThrow(JobIdentityIncompleteError);
     // 有内部 ID 即可；服务端按内部 ID 解析并校验附带三元组一致性。
     expect(buildJobIdentity({ job_id: "j1", platform: "boss" })).toEqual({ job_id: "j1" });
+    expect(buildJobIdentity({
+      platform: "zhitong",
+      platform_job_id: "job_abc",
+      canonical_url: "https://www.job5156.com/dongguan/job_abc",
+    })).toMatchObject({ platform: "zhitong", platform_job_id: "job_abc" });
   });
 
   it("state 查询支持权威三元组解析已存在岗位", async () => {
@@ -510,6 +515,15 @@ describe("T034 岗位身份与平台安全 URL", () => {
       .toBe("https://www.zhaopin.com/jobdetail/abc.htm");
     expect(safeCanonicalUrl("zhilian", "https://www.zhipin.com/job_detail/abc.html")).toBeNull();
     expect(safeCanonicalUrl("zhilian", "https://www.zhaopin.com/sou/abc.htm")).toBeNull();
+
+    // 智通：job5156.com 子域 + /<城市>/job_<编号>；query/fragment 被剥离。
+    expect(safeCanonicalUrl("zhitong", "https://www.job5156.com/dongguan/job_abc?from=search#x"))
+      .toBe("https://www.job5156.com/dongguan/job_abc");
+    expect(safeCanonicalUrl("zhitong", "https://m.job5156.com/dongguan/job_abc"))
+      .toBe("https://m.job5156.com/dongguan/job_abc");
+    expect(safeCanonicalUrl("zhitong", "https://www.zhipin.com/job_detail/abc.html")).toBeNull();
+    expect(safeCanonicalUrl("zhitong", "https://eviljob5156.com/dongguan/job_abc")).toBeNull();
+    expect(safeCanonicalUrl("zhitong", "https://www.job5156.com/s/result")).toBeNull();
 
     // 空值与非法 URL 安全返回 null，不抛异常。
     expect(safeCanonicalUrl("boss", "")).toBeNull();

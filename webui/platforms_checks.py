@@ -141,12 +141,11 @@ def check_login_space_conflict(
     from scripts.boss.browser_registry import selection_data_dir_key
 
     data_dir_key = selection_data_dir_key()
-    if platform == "boss":
-        expected = effective_data_dir(str(boss_profile_dir), data_dir_key)
-    else:  # zhilian
-        expected = effective_data_dir(
-            derive_zhilian_profile_dir(boss_profile_dir), data_dir_key
-        )
+    from webui.platform_specs import derive_profile_dir
+
+    expected = effective_data_dir(
+        derive_profile_dir(platform, boss_profile_dir), data_dir_key
+    )
 
     if not port_profile_paths:
         return True, ""
@@ -174,6 +173,7 @@ def check_browser_account_delete(
     running_locks: list[dict],
     port_profiles_boss: list[str],
     port_profiles_zhilian: list[str],
+    port_profiles_by_platform: dict[str, list[str]] | None = None,
 ) -> tuple[bool, str]:
     """检查账号删除是否允许（T210）。
 
@@ -202,16 +202,18 @@ def check_browser_account_delete(
     from scripts.boss.browser_registry import selection_data_dir_key
 
     data_dir_key = selection_data_dir_key()
-    if boss_profile_dir:
-        boss_dir = effective_data_dir(str(boss_profile_dir), data_dir_key)
-        if boss_dir in port_profiles_boss:
-            return False, "browser_in_use: boss profile"
+    from webui.platform_specs import PLATFORM_SPECS, derive_profile_dir
 
-        zhilian_dir = effective_data_dir(
-            derive_zhilian_profile_dir(boss_profile_dir), data_dir_key
-        )
-        if zhilian_dir in port_profiles_zhilian:
-            return False, "browser_in_use: zhilian profile"
+    port_profiles = dict(port_profiles_by_platform or {})
+    port_profiles.setdefault("boss", port_profiles_boss)
+    port_profiles.setdefault("zhilian", port_profiles_zhilian)
+    if boss_profile_dir:
+        for spec in PLATFORM_SPECS:
+            platform_dir = effective_data_dir(
+                derive_profile_dir(spec.key, boss_profile_dir), data_dir_key
+            )
+            if platform_dir in (port_profiles.get(spec.key) or []):
+                return False, f"browser_in_use: {spec.key} profile"
 
     return True, ""
 

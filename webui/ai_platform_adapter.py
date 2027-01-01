@@ -12,7 +12,9 @@ import re
 
 from scripts import boss_cdp_raw as boss
 from webui.core import salary_monthly_bounds
+from webui.platform_specs import PLATFORM_SPECS, load_factory
 from webui.platforms import get_platform
+from webui.platforms_schema import UnknownPlatformError
 
 
 _COMBINED_EXPERIENCE_CODES = {"在校/应届": ("108", "102")}
@@ -418,9 +420,31 @@ _ADAPTERS: dict[str, PlatformAiAdapter] = {
     "zhilian": ZhilianAiAdapter(),
 }
 
+def _lazy_ai_adapter_path(key: str) -> str:
+    """平台 AI 适配器加载路径；无专属实现返回空串（走基础适配器）。"""
+    for spec in PLATFORM_SPECS:
+        if spec.key == key:
+            return spec.ai_adapter_factory
+    return ""
 
+
+# 与 platform_input_adapter 同一范式：树叶实现由注册表路径按需装配，
+# 树干不反向 import 任何平台私有模块。
 def resolve_platform_ai_adapter(platform: object = None, job: dict | None = None) -> PlatformAiAdapter:
     candidate = platform
     if not candidate and isinstance(job, dict):
         candidate = job.get("platform")
-    return _ADAPTERS.get(str(candidate or "boss").strip().lower(), _ADAPTERS["boss"])
+    key = str(candidate or "boss").strip().lower()
+    adapter = _ADAPTERS.get(key)
+    if adapter is None:
+        path = _lazy_ai_adapter_path(key)
+        if path:
+            factory = load_factory(path)
+            if factory is not None:
+                adapter = factory()
+                _ADAPTERS[key] = adapter
+    if adapter is None:
+        if str(candidate or "").strip():
+            raise UnknownPlatformError(f"平台 {key} 缺少 AI 适配器")
+        return _ADAPTERS["boss"]
+    return adapter

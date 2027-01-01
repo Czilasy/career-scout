@@ -105,7 +105,7 @@ class InterruptedFlowNewRoundReleaseTests(unittest.TestCase):
             profile_id=self.profile_id,
             selection="all",
             start_key="release-dead-ended",
-            confirmed_filters={"boss": {}, "zhilian": {}},
+            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}, "qiancheng": {}},
         )
         tracks = {track["platform"]: track for track in flow["tracks"]}
 
@@ -160,6 +160,14 @@ class InterruptedFlowNewRoundReleaseTests(unittest.TestCase):
             status="running", stage="ai",
             scrape_run_id=stalled_scrape, screen_run_id=stalled_screen,
         )
+        self.store.update_flow_track(
+            flow["id"], "zhitong", profile_id=self.profile_id,
+            status="cancelled", stage="scrape", error_code="user_cancelled",
+        )
+        self.store.update_flow_track(
+            flow["id"], "qiancheng", profile_id=self.profile_id,
+            status="cancelled", stage="scrape", error_code="user_cancelled",
+        )
 
         # 新建 TaskStore = 进程重启：run 投影归一成 interrupted，轨道对齐同一事实。
         TaskStore(self.db_path)
@@ -201,7 +209,12 @@ class InterruptedFlowNewRoundReleaseTests(unittest.TestCase):
                     f"{run_id} 返回了前端会中止重置的错误：{body}",
                 )
 
-        released = self._current_flow()
+        detail = self.client.get(
+            f"/api/flows/{flow['id']}?profile_id={self.profile_id}"
+        )
+        self.assertEqual(detail.status_code, 200)
+        released = detail.get_json()["flow"]
+        self.assertIsNone(self._current_flow())
         self.assertNotIn(
             released["status"], ACTIVE_FLOW_STATUSES,
             "取消契约走完后的外壳仍被当成有活人在跑",

@@ -5,7 +5,7 @@
 ## 前置
 
 ```bash
-cd D:/项目/career-scout-preview
+cd <项目根目录>
 ```
 
 ## 0. 基线（仅开工前一次）

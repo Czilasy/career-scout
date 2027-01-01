@@ -70,22 +70,64 @@ class B096FlowServiceTests(unittest.TestCase):
             profile_id=self.profile_id,
             selection="all",
             start_key="service-all-1",
-            confirmed_filters={"boss": {}, "zhilian": {}},
+            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}, "qiancheng": {}},
         )
-        self.assertEqual(calls, ["boss", "zhilian"])
+        self.assertEqual(calls, ["boss", "zhilian", "zhitong", "qiancheng"])
         boss = next(track for track in flow["tracks"] if track["platform"] == "boss")
         zhilian = next(track for track in flow["tracks"] if track["platform"] == "zhilian")
+        zhitong = next(track for track in flow["tracks"] if track["platform"] == "zhitong")
         self.assertEqual(boss["status"], "running")
         self.assertEqual(boss["stage"], "scrape")
         self.assertEqual(zhilian["status"], "failed")
         self.assertEqual(zhilian["error_code"], "track_submit_failed")
         self.assertEqual(zhilian["reason"], "平台任务提交失败")
+        self.assertEqual(zhitong["status"], "running")
         with self.store._connection() as conn:
             event = conn.execute(
                 "SELECT line FROM task_logs WHERE task_id = ? ORDER BY seq DESC LIMIT 1",
                 (boss["screen_run_id"],),
             ).fetchone()
         self.assertIsNotNone(event)
+
+    def test_all_subset_only_submits_selected_platforms(self):
+        calls = []
+
+        def submit(platform, flow, track):
+            calls.append(platform)
+            return {}
+
+        service = FlowService(
+            self.store,
+            submit_track=submit,
+            platform_enabled=lambda platform: platform != "qiancheng",
+        )
+        flow = service.start_flow(
+            profile_id=self.profile_id,
+            selection="all",
+            platforms=["boss", "zhilian"],
+            start_key="service-subset-1",
+            confirmed_filters={"boss": {}, "zhilian": {}},
+        )
+
+        self.assertEqual(calls, ["boss", "zhilian"])
+        self.assertEqual(
+            [track["platform"] for track in flow["tracks"]],
+            ["boss", "zhilian"],
+        )
+
+    def test_all_subset_still_blocks_when_a_selected_platform_is_disabled(self):
+        service = FlowService(
+            self.store,
+            submit_track=lambda platform, flow, track: None,
+            platform_enabled=lambda platform: platform != "zhilian",
+        )
+        with self.assertRaises(PlatformUnavailableError):
+            service.start_flow(
+                profile_id=self.profile_id,
+                selection="all",
+                platforms=["boss", "zhilian"],
+                start_key="service-subset-disabled",
+            )
 
     def test_disabled_platform_blocks_all_before_persisting_a_flow(self):
         service = FlowService(
@@ -261,7 +303,7 @@ class B096FlowServiceTests(unittest.TestCase):
 
     def test_all_flow_submits_platform_callbacks_concurrently(self):
         self.capacity = PlatformExecutionCapacity()
-        barrier = threading.Barrier(2)
+        barrier = threading.Barrier(4)
         entered = []
 
         def submit(platform, flow, track):
@@ -279,10 +321,10 @@ class B096FlowServiceTests(unittest.TestCase):
             profile_id=self.profile_id,
             selection="all",
             start_key="service-concurrent",
-            confirmed_filters={"boss": {}, "zhilian": {}},
+            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}},
         )
 
-        self.assertEqual(set(entered), {"boss", "zhilian"})
+        self.assertEqual(set(entered), {"boss", "zhilian", "zhitong", "qiancheng"})
         self.assertEqual(
             {track["status"] for track in flow["tracks"]}, {"running"},
         )

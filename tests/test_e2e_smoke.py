@@ -21,9 +21,8 @@ from webui.app import create_app
 _TERMINAL_STATUSES = (
     "completed", "completed_with_pending", "failed", "cancelled", "interrupted",
 )
-_POLL_INTERVAL = 0.05
+_POLL_INTERVAL = 0.01
 _POLL_TIMEOUT = 30.0
-
 
 class _E2EBase(unittest.TestCase):
 
@@ -248,10 +247,9 @@ class _E2EBase(unittest.TestCase):
             last = resp.get_json()
             if last["status"] in _TERMINAL_STATUSES:
                 return last
-            time.sleep(_POLL_INTERVAL)
+            threading.Event().wait(_POLL_INTERVAL)
         self.fail(f"轮询超时未到终态：{task_id} 最后状态 "
                   f"{(last or {}).get('status')}")
-
 
 class E2EMainChainSmokeTests(_E2EBase):
     """主链：POST 筛选 → 轮询终态 → 最新结果/历史轮三处对账。"""
@@ -320,7 +318,6 @@ class E2EMainChainSmokeTests(_E2EBase):
 
         # mock 边界确实被走到（而非绕过）
         self.assertGreaterEqual(self._trackers["fetch_calls"], 1)
-
 
 class E2ERescueChainSmokeTests(_E2EBase):
     """救援链（020 US7 用户视角）：锁错 → 降级 failed → 续跑重建结果轮。"""

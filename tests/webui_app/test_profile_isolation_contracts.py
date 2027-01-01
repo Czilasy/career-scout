@@ -24,7 +24,6 @@ from unittest import mock
 
 from webui.app import create_app
 
-
 def _result_payload(platform: str, job_id: str) -> dict:
     return {
         "ok": True,
@@ -42,7 +41,6 @@ def _result_payload(platform: str, job_id: str) -> dict:
         "total_dropped": 0,
         "profile_summary": f"{platform} 画像",
     }
-
 
 class ProfileIsolationContractTests(unittest.TestCase):
     def setUp(self):
@@ -279,13 +277,13 @@ class ProfileIsolationContractTests(unittest.TestCase):
             self.assertFalse(live_other.get("has_task"))
 
             release.set()
-            deadline = time.time() + 2
+            deadline = time.monotonic() + 2
             state = {}
-            while time.time() < deadline:
+            while time.monotonic() < deadline:
                 state = self.client.get(f"/api/task-state/{task_id}").get_json()
                 if state.get("status") == "done":
                     break
-                time.sleep(0.01)
+                threading.Event().wait(0.01)
             self.assertEqual(state.get("status"), "done")
 
             live_other_after = self.client.get(
@@ -392,7 +390,6 @@ class ProfileIsolationContractTests(unittest.TestCase):
             f"/api/result-history/{run_a}?profile_id=profile-b")
         self.assertEqual(delete_cross.status_code, 404)
         self.assertIsNotNone(self.store.get_screening_run(run_a))
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -6,6 +6,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from webui.platform_specs import platform_keys
+
 
 
 
@@ -13,8 +15,9 @@ from typing import Any
 # 常量
 # ---------------------------------------------------------------------------
 
-#: 当前已知（规格允许）的平台键。注册表可能只包含其中已启用项。
-KNOWN_PLATFORM_KEYS: tuple[str, ...] = ("boss", "zhilian")
+#: 当前已知（规格允许）的平台键。派生自唯一注册点 ``platform_specs``。
+#: 注册表可能只包含其中已启用项。
+KNOWN_PLATFORM_KEYS: tuple[str, ...] = platform_keys()
 
 
 
@@ -27,6 +30,9 @@ BOSS_DEFAULT_CDP_PORT = 9222
 
 
 ZHILIAN_DEFAULT_CDP_PORT = 9223
+
+
+#: 各平台默认 CDP 端口由 platform_specs 与各树枝注册项提供。
 
 
 
@@ -137,11 +143,13 @@ class FilterOption:
 
 @dataclass(frozen=True)
 class FilterField:
-    """AI 筛选字段：key + label + multiple + options。"""
+    """AI 筛选字段：key + label + multiple + options + hidden。"""
     key: str
     label: str
     multiple: bool
     options: tuple[FilterOption, ...] = ()
+    #: 平台能力不提供但统一映射仍需要占位的字段：隐藏，不展示给用户。
+    hidden: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.key, str) or not self.key:
@@ -317,6 +325,14 @@ class PlatformRegistry:
     normalize_job_url_fn: Callable[[str], str]
     resolve_login_space_fn: Callable[..., LoginSpace]
     source_factory: Callable[..., Any] | None = None
+    #: 区县目录钩子：由树枝注入（如读本地快照），为空时树干沿用在线码表。
+    districts_provider: Callable[[str], list[dict]] | None = None
+    #: 区县查找钩子：与 districts_provider 配套，供地点规范化校验归属。
+    district_finder: Callable[[str, str], dict | None] | None = None
+    #: 招聘者活跃事实归一钩子；未登记的平台按未知处理。
+    activity_normalizer: Callable[[dict], dict | None] | None = None
+    #: 是否支持商圈/镇（由树枝登记，树干据此统一拒绝，不按平台名分支）。
+    supports_business_area: bool = True
 
     def normalize_job_url(self, raw: str) -> str:
         return self.normalize_job_url_fn(raw)

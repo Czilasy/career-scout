@@ -12,6 +12,7 @@
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 # 确保项目根在 sys.path 前面，避免 site-packages 的 packaging 包遮蔽
@@ -128,6 +129,33 @@ class _RecordingLogger:
 
     def __call__(self, message):
         self.calls.append(message)
+
+
+def _stub_opener_response(*_args, **_kwargs):
+    resp = mock.MagicMock()
+    resp.status = 200
+    resp.read.return_value = b"{}"
+    resp.__enter__.return_value = resp
+    resp.__exit__.return_value = False
+    return resp
+
+
+_opener_patcher = None
+
+
+def setUpModule():
+    global _opener_patcher
+    _opener_patcher = mock.patch(
+        "urllib.request.OpenerDirector.open", side_effect=_stub_opener_response
+    )
+    _opener_patcher.start()
+
+
+def tearDownModule():
+    global _opener_patcher
+    if _opener_patcher is not None:
+        _opener_patcher.stop()
+        _opener_patcher = None
 
 
 def _make_deps(**overrides):
@@ -267,7 +295,18 @@ class ErrorPathTests(unittest.TestCase):
             logger=logger,
             ready_timeout=0.3,
         )
-        code = desktop.run_desktop_shell(deps)
+        clock = [0.0]
+        sleeps = []
+
+        def fake_sleep(secs):
+            sleeps.append(secs)
+            clock[0] += secs
+
+        with mock.patch("time.sleep", side_effect=fake_sleep), \
+                mock.patch("time.monotonic", side_effect=lambda: clock[0]):
+            code = desktop.run_desktop_shell(deps)
+        self.assertTrue(sleeps, "超时路径必须经过轮询间隔等待")
+        self.assertTrue(all(s == sleeps[0] and s > 0 for s in sleeps))
         self.assertNotEqual(code, 0)
         self.assertEqual(len(messagebox.calls), 1)
         self.assertTrue(
@@ -295,9 +334,8 @@ class ErrorPathTests(unittest.TestCase):
             )
         )
 
-    @unittest.skipUnless(sys.platform.startswith("win"), "WebView2 文案为 Windows 专属")
     def test_webview_init_failure_messagebox_includes_download_url(self):
-        """合同 §7：WebView2 缺失提示必须给出微软下载指引。"""
+        """合同 §7：按平台分支断言窗口初始化失败指引（Windows 给 WebView2 下载地址）。"""
         messagebox = _RecordingMessageBox()
         webview_mod = _FakeWebview(start_raises=RuntimeError("init failed"))
         deps = _make_deps(
@@ -307,8 +345,13 @@ class ErrorPathTests(unittest.TestCase):
         desktop.run_desktop_shell(deps)
         self.assertEqual(len(messagebox.calls), 1)
         _, text = messagebox.calls[0]
-        self.assertIn("WebView2", text)
-        self.assertIn("https://developer.microsoft.com/microsoft-edge/webview2/", text)
+        if sys.platform == "win32":
+            self.assertIn("WebView2", text)
+            self.assertIn("https://developer.microsoft.com/microsoft-edge/webview2/", text)
+        else:
+            self.assertIn("窗口初始化异常", text)
+            self.assertIn("macOS 下 pywebview 使用系统 WebKit", text)
+            self.assertNotIn("https://developer.microsoft.com", text)
 
     def test_create_app_failure_returns_nonzero(self):
         """Flask 创建失败 → MessageBox + 非零退出 + log。"""
@@ -364,9 +407,19 @@ class WaitForBackendReadyTests(unittest.TestCase):
         self.assertTrue(result)
 
     def test_returns_false_on_timeout(self):
-        result = desktop.wait_for_backend_ready(
-            50000, timeout=0.2, http_get=lambda url: None, poll_interval=0.05
-        )
+        clock = [0.0]
+        sleeps = []
+
+        def fake_sleep(secs):
+            sleeps.append(secs)
+            clock[0] += secs
+
+        with mock.patch("time.sleep", side_effect=fake_sleep), \
+                mock.patch("time.monotonic", side_effect=lambda: clock[0]):
+            result = desktop.wait_for_backend_ready(
+                50000, timeout=0.2, http_get=lambda url: None, poll_interval=0.05
+            )
+        self.assertEqual(sleeps, [0.05, 0.05, 0.05, 0.05])
         self.assertFalse(result)
 
     def test_returns_true_after_retries(self):
@@ -552,7 +605,7 @@ class ReadVersionTests(unittest.TestCase):
 
     def test_reads_version_from_pyproject(self):
         version = desktop.read_version()
-        self.assertEqual(version, "1.10.4")
+        self.assertEqual(version, "1.11.1")
 
     def test_read_version_returns_string(self):
         self.assertIsInstance(desktop.read_version(), str)

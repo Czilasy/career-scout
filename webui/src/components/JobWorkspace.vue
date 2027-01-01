@@ -10,18 +10,20 @@ import {
 import JobListToolbar from "./JobListToolbar.vue";
 import { countActiveFilters, emptyFilterState, filterJobs, sortJobs } from "../listFilter";
 import type { FilterState, SortKey } from "../listFilter";
-import type { JobItem, PageScene, SceneIdentity } from "../types";
+import type { JobItem, PageScene, Platform, SceneIdentity } from "../types";
 import { cleanJobLocation } from "../location";
 import { normalizeResultVerdict, platformLabel as platformDisplayName } from "../discovery";
-import { useDiscoverySceneState } from "../composables/useDiscoverySceneState";
+import { PLATFORMS, PLATFORM_BADGE_STYLES, isKnownPlatform } from "../platformRegistry";
+import { safeCanonicalUrl } from "../jobFeedback";
+import { createThrottle, useDiscoverySceneState } from "../composables/useDiscoverySceneState";
 
 const props = withDefaults(defineProps<{
   jobs: JobItem[];
   batchSize?: number;
   emptyMessage: string;
   deferMobileDetail?: boolean;
-  /** 结果页平台筛选档位；非空时列表头部渲染全部/智联/BOSS 滑块（纯展示层过滤由父组件做）。 */
-  platformFilter?: "" | "all" | "boss" | "zhilian";
+  /** 结果页平台筛选档位；非空时列表头部渲染全部/各平台滑块（纯展示层过滤由父组件做）。 */
+  platformFilter?: "" | "all" | Platform;
   /**
    * 结果加载代次（contracts/filter-sort.md §6 resultEpoch 信号）：
    * 父组件在 pipelineResult 被新 run 结果替换时递增；本组件 watch 它重置筛选/排序/分片。
@@ -43,15 +45,17 @@ const props = withDefaults(defineProps<{
 });
 
 const emit = defineEmits<{
-  (e: "update:platformFilter", value: "all" | "boss" | "zhilian"): void;
+  (e: "update:platformFilter", value: "all" | Platform): void;
   (e: "selection-fallback"): void;
 }>();
 
 // 筛选档位枚举保持本组件自有；档位显示名一律取平台显示名权威。
 const PLATFORM_FILTER_OPTIONS = [
   { id: "all" as const, label: "全部" },
-  { id: "zhilian" as const, label: platformDisplayName("zhilian") },
-  { id: "boss" as const, label: platformDisplayName("boss") },
+  ...PLATFORMS.map((platform) => ({
+    id: platform,
+    label: platformDisplayName(platform),
+  })),
 ];
 
 function platformLabel(job: JobItem): string {
@@ -131,6 +135,8 @@ function saveScene(patch: Partial<PageScene> = {}): void {
     sceneStore.saveCurrent(identity, next);
   }
 }
+
+const throttledSaveScene = createThrottle(() => saveScene(), 150);
 
 function restoreScene(): void {
   restoringScene = true;
@@ -396,12 +402,12 @@ function selectJob(job: JobItem) {
   });
 }
 
-function persistListScroll(event: Event): void {
-  saveScene({ listScrollTop: (event.currentTarget as HTMLElement).scrollTop });
+function persistListScroll(_event: Event): void {
+  throttledSaveScene();
 }
 
-function persistJdScroll(event: Event): void {
-  saveScene({ jdScrollTop: (event.currentTarget as HTMLElement).scrollTop });
+function persistJdScroll(_event: Event): void {
+  throttledSaveScene();
 }
 
 onBeforeUnmount(() => saveScene());
@@ -410,35 +416,27 @@ function company(job: JobItem): string {
   return String(job.company || job.boss_name || "公司待确认");
 }
 
-// T511：按 job.platform 选 host 白名单（platform-schema.md L196-216）。
-// 不按 URL 猜平台 — job.platform 是后端权威来源；缺失时退化为 BOSS 兼容旧结果。
+function badgeStyle(platform?: string) {
+  const key = isKnownPlatform(platform)
+    ? String(platform).trim().toLowerCase() as Platform
+    : "boss";
+  const badge = PLATFORM_BADGE_STYLES[key];
+  return {
+    color: badge.ink,
+    background: badge.background,
+    boxShadow: `inset 2px 0 0 ${badge.bar}`,
+  };
+}
+
+// 链接白名单唯一权威在 jobFeedback.safeCanonicalUrl；本组件只负责按
+// job.platform 查表，缺失/未知平台退化为 BOSS 兼容旧结果，不再复制规则。
 function jobUrl(job: JobItem): string {
   const raw = String(job.canonical_url || job.job_link || job.source_url || "").trim();
   if (!raw) return "";
-  try {
-    const parsed = new URL(raw);
-    const host = parsed.hostname.toLowerCase();
-    if (parsed.username || parsed.password) return "";
-    const port = parsed.port;
-    if (port && port !== "443") return "";
-    if (job.platform === "zhilian") {
-      // 智联：host 恰为 zhaopin.com 或 www.zhaopin.com；
-      // path 符合 jobdetail/<id>.htm；http 升级为 https；移除 query 和 fragment。
-      const isZhilianHost = host === "zhaopin.com" || host === "www.zhaopin.com";
-      if (!isZhilianHost) return "";
-      if (!/^\/jobdetail\/[^/]+\.htm$/.test(parsed.pathname)) return "";
-      const clean = new URL(parsed.toString());
-      clean.protocol = "https:";
-      clean.search = "";
-      clean.hash = "";
-      return clean.toString();
-    }
-    // 默认分支（boss 或缺失 platform）：保持现有 BOSS HTTPS-only 规则
-    const isBossHost = host === "zhipin.com" || host.endsWith(".zhipin.com");
-    return parsed.protocol === "https:" && isBossHost ? parsed.toString() : "";
-  } catch {
-    return "";
-  }
+  const platform = isKnownPlatform(job.platform)
+    ? String(job.platform).trim().toLowerCase() as Platform
+    : "boss";
+  return safeCanonicalUrl(platform, raw) || "";
 }
 
 // T511：智联结果常带的 extra 标签（如 company_nature_label）。
@@ -447,6 +445,9 @@ function jobUrl(job: JobItem): string {
 const EXTRA_LABEL_MAP: Record<string, string> = {
   company_nature_label: "公司性质",
   company_nature: "公司性质",
+  company_type: "公司性质",
+  company_type_label: "企业性质",
+  company_property: "企业性质",
   company_size: "公司规模",
   scale_label: "公司规模",
   scale: "公司规模",
@@ -457,17 +458,37 @@ const EXTRA_LABEL_MAP: Record<string, string> = {
   stage_label: "融资阶段",
   stage: "融资阶段",
   company_stage: "融资阶段",
+  company_short_name: "公司简称",
+  numeric_id: "岗位编号",
+  refresh_time_text: "刷新时间",
+  city_name: "城市",
+  town_name: "镇区",
+  job_category_path: "职位类别",
+  welfare_list: "福利",
+  keyword_tags: "标签",
+  hr_name: "招聘人",
+  hr_position: "招聘人职位",
+  issue_date: "发布时间",
 };
+// 技术/内部字段不展示给用户；其余字符串与数组字段一律展示。
+const EXTRA_HIDDEN_KEYS = new Set([
+  "url_city_en", "city_code", "jd_length", "is_promotion", "is_expire",
+  "salary_min", "salary_max", "recruiter_activity",
+]);
 const extraLabels = computed(() => {
   const extra = selectedJob.value?.extra;
   if (!extra) return [];
   return Object.entries(extra)
-    .filter(([, v]) => typeof v === "string" && v)
-    .map(([k, v]) => ({
-      key: k,
-      label: EXTRA_LABEL_MAP[k] || k.replace(/_label$/, "").replace(/_/g, " "),
-      value: v as string,
-    }));
+    .filter(([key, value]) => !EXTRA_HIDDEN_KEYS.has(key)
+      && (typeof value === "string" || Array.isArray(value)))
+    .map(([key, value]) => ({
+      key,
+      label: EXTRA_LABEL_MAP[key] || key.replace(/_label$/, "").replace(/_/g, " "),
+      values: (Array.isArray(value) ? value : [value])
+        .map((item) => String(item ?? "").trim())
+        .filter(Boolean),
+    }))
+    .filter((item) => item.values.length);
 });
 
 // B033：岗位靠谱判定 flags（高危红 / 中危黄）。高危强制 not_match 已由后端保证，
@@ -512,19 +533,42 @@ function verdictLabel(job: JobItem): string {
   return "";
 }
 
+// 与后端 ai_screen_fine.is_failure_uncertain_job 同一文本口径：区分未抓到 JD / AI 失败 / AI 正常拿不准。
+const AI_FAILED_UNCERTAIN_MARKERS = [
+  "AI 精筛失败", "AI 未返回该岗位判定", "AI 判定与已选条件矛盾",
+  "AI 响应超时", "API 密钥无效", "无法连接 AI 服务", "AI 返回了无法解析",
+  "AI 返回内容被截断", "AI 服务限流", "AI 额度已", "AI 服务暂时不可用",
+  "AI 服务调用失败", "AI 未配置", "AI 密钥失效", "AI 网络或服务故障",
+  "AI 漏回", "AI 失败",
+];
+
+function uncertainReasonKind(job: JobItem): "jd_missing" | "ai_failed" | "ai_unsure" {
+  const reason = String(job.verdict_reason || job.reason || "");
+  if (reason.includes("未抓到 JD")) return "jd_missing";
+  if (AI_FAILED_UNCERTAIN_MARKERS.some((marker) => reason.includes(marker))) return "ai_failed";
+  return "ai_unsure";
+}
+
+function uncertainReasonLabel(job: JobItem): string {
+  const kind = uncertainReasonKind(job);
+  if (kind === "jd_missing") return "未抓到 JD";
+  if (kind === "ai_failed") return "AI 筛选失败";
+  return "AI 拿不准需核实";
+}
+
 // 平台筛选到无数据的平台时给出专属空态；「全部」档位沿用分类空态文案。
 // 应用了筛选条件后列表为空 → 专属“无符合条件岗位”空态（含清除筛选按钮）。
 const emptyTitle = computed(() => {
   if (filterCount.value) return "没有符合条件的岗位";
-  if (props.platformFilter === "boss" || props.platformFilter === "zhilian") {
+  if (props.platformFilter && props.platformFilter !== "all") {
     return "该平台暂无数据";
   }
   return props.emptyMessage;
 });
 const emptyHint = computed(() => {
   if (filterCount.value) return "试试调整筛选条件。";
-  if (props.platformFilter === "boss" || props.platformFilter === "zhilian") {
-    return "切回「全部」可查看另一平台的岗位。";
+  if (props.platformFilter && props.platformFilter !== "all") {
+    return "切回「全部」可查看其它平台的岗位。";
   }
   return "完成当前步骤后，岗位会集中显示在这里。";
 });
@@ -618,14 +662,22 @@ function saveFilterDraft(state: FilterState): void {
                 v-if="platformLabel(job)"
                 class="job-row-platform"
                 :data-platform="job.platform"
+                :style="badgeStyle(job.platform)"
                 data-testid="job-row-platform-badge"
               >{{ platformLabel(job) }}</span>
               <span
                 v-if="job._also_on_copies?.length"
                 class="job-row-dual"
                 data-testid="job-row-dual-platform-badge"
-              >双平台在招</span>
+              >多平台在招</span>
               <span v-if="job._applied" class="job-row-applied" data-testid="job-row-applied-badge">已投</span>
+              <span
+                v-if="normalizeResultVerdict(job.verdict) === 'uncertain'"
+                class="job-row-uncertain-kind"
+                :class="`kind-${uncertainReasonKind(job)}`"
+                :data-kind="uncertainReasonKind(job)"
+                data-testid="job-row-uncertain-kind"
+              >{{ uncertainReasonLabel(job) }}</span>
             </span>
             <span class="job-row-company">{{ company(job) }}</span>
           </span>
@@ -671,6 +723,13 @@ function saveFilterDraft(state: FilterState): void {
               {{ verdictLabel(selectedJob) }}
             </span>
             <span v-if="verdictLabel(selectedJob)" class="verdict-by">AI 判定</span>
+            <span
+              v-if="normalizeResultVerdict(selectedJob.verdict) === 'uncertain'"
+              class="uncertain-kind-pill"
+              :class="`kind-${uncertainReasonKind(selectedJob)}`"
+              :data-kind="uncertainReasonKind(selectedJob)"
+              data-testid="detail-uncertain-kind"
+            >{{ uncertainReasonLabel(selectedJob) }}</span>
             <span
               v-if="selectedJob.platform"
               class="status-pill platform-pill"
@@ -731,7 +790,11 @@ function saveFilterDraft(state: FilterState): void {
           :key="item.key"
           class="job-extra-fact"
           :data-extra-key="item.key"
-        ><span class="job-extra-fact-label">{{ item.label + ": " }}</span><span class="job-extra-fact-value">{{ item.value }}</span></span>
+        ><span class="job-extra-fact-label">{{ item.label + ": " }}</span><span class="job-extra-fact-value"><span
+          v-for="(value, index) in item.values"
+          :key="`${item.key}-${index}`"
+          class="job-extra-fact-token"
+        >{{ value }}</span></span></span>
       </div>
 
       <!-- 019：跨平台重复簇成组区——对端平台副本并排（平台/薪资/链接），如实展示不合并。 -->
@@ -739,16 +802,16 @@ function saveFilterDraft(state: FilterState): void {
         v-if="selectedJob._also_on_copies?.length"
         class="job-also-on"
         data-testid="job-also-on"
-        aria-label="双平台在招"
+        aria-label="多平台在招"
       >
-        <h3><span class="sec-mk" aria-hidden="true"></span>双平台在招</h3>
+        <h3><span class="sec-mk" aria-hidden="true"></span>多平台在招</h3>
         <div
           v-for="(copy, i) in selectedJob._also_on_copies"
           :key="`${copy.platform}:${copy.platform_job_id}:${i}`"
           class="job-also-on-copy"
           :data-platform="copy.platform"
         >
-          <span class="job-also-on-platform">{{ copyPlatformLabel(copy.platform) }}</span>
+          <span class="job-also-on-platform" :style="badgeStyle(copy.platform)">{{ copyPlatformLabel(copy.platform) }}</span>
           <span class="job-also-on-salary">{{ copy.salary || "薪资面议" }}</span>
           <a
             v-if="copy.source_url"
@@ -794,7 +857,7 @@ function saveFilterDraft(state: FilterState): void {
 </template>
 
 <style scoped>
-/* 019：双平台在招徽标 + 详情成组区（复用全局徽标视觉语言）。 */
+/* 019：多平台在招徽标 + 详情成组区（复用全局徽标视觉语言）。 */
 .job-row-dual {
   display: inline-flex;
   align-items: center;
@@ -836,9 +899,8 @@ function saveFilterDraft(state: FilterState): void {
   color: #14532d;
   background: #b9ecc7;
 }
-.job-also-on-copy[data-platform="zhilian"] .job-also-on-platform {
-  color: #e6efff;
-  background: #1e40af;
+.job-also-on-copy .job-also-on-platform {
+  font-weight: 700;
 }
 .job-also-on-salary {
   font-weight: 600;
@@ -852,5 +914,25 @@ function saveFilterDraft(state: FilterState): void {
 }
 .job-also-on-link:hover {
   text-decoration: underline;
+}
+.job-row-uncertain-kind,
+.uncertain-kind-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.6;
+  white-space: nowrap;
+  color: var(--unsure-deep);
+  background: color-mix(in srgb, var(--unsure-wash) 82%, var(--panel));
+  border: 1px solid var(--unsure-edge);
+}
+.job-row-uncertain-kind.kind-jd_missing,
+.job-row-uncertain-kind.kind-ai_failed,
+.uncertain-kind-pill.kind-jd_missing,
+.uncertain-kind-pill.kind-ai_failed {
+  background: var(--unsure-wash);
 }
 </style>

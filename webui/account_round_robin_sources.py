@@ -26,9 +26,9 @@ def switch_browser_account(
     profile = resolve_browser_account(account_id) or ""
     if not profile:
         return False
-    if str(platform or "boss") == "zhilian":
-        from webui.platforms import derive_zhilian_profile_dir
-        profile = derive_zhilian_profile_dir(profile)
+    from webui.platform_specs import derive_profile_dir
+
+    profile = derive_profile_dir(str(platform or "boss"), profile)
     set_active_cdp_data_dir(profile)
     port = int(cdp_port) if cdp_port else None
     ok, _err = _facade.ensure_chrome_ready(port, minimize_after_launch=True)
@@ -62,8 +62,10 @@ def clone_source(source: Any, account_id: str, *, run_id: str = "") -> Any:
             cancel_event=cancel_event,
         )
     cls = type(source)
+    platform_key = str(platform or "")
     kwargs: dict[str, Any] = {
         "browser_account": str(account_id),
+        "profile_key": f"{platform_key}:{account_id}" if platform_key else None,
         "run_id": str(run_id or getattr(source, "run_id", "") or ""),
         "cancel_event": cancel_event,
     }
@@ -77,9 +79,16 @@ def clone_source(source: Any, account_id: str, *, run_id: str = "") -> Any:
     aliases = {
         "executor": "_executor",
         "runner": "_runner",
+        "preflight_runner": "_preflight_runner",
+        "list_runner": "_list_runner",
+        "detail_runner": "_detail_runner",
+        "batch_detail_runner": "_batch_detail_runner",
+        "coarse_filter_provider": "_coarse_filter_provider",
+        "on_detail_extra": "_on_detail_extra",
+        "sleeper": "_sleeper",
     }
     for name, parameter in parameters.items():
-        if name in {"self", "browser_account", "run_id", "cancel_event", "cdp_port"}:
+        if name in {"self", "browser_account", "profile_key", "run_id", "cancel_event", "cdp_port"}:
             continue
         if parameter.kind not in (parameter.POSITIONAL_OR_KEYWORD, parameter.KEYWORD_ONLY):
             continue

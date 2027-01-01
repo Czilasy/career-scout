@@ -1,7 +1,7 @@
 [project]
 name = "career-scout"
-version = "1.10.4"
-description = "Career Scout — BOSS直聘 & 智联招聘职位助手（Chrome CDP + 简历驱动筛选 + 投递过期提醒）"
+version = "1.11.1"
+description = "Career Scout — BOSS直聘 & 智联招聘 & 智通直聘职位助手（Chrome CDP + 简历驱动筛选 + 投递过期提醒）"
 readme = "README.md"
 license = { text = "AGPL-3.0" }
 requires-python = ">=3.10"
@@ -43,5 +43,5 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["scripts"]
-# 城市码表 data/city_codes.json 打进 wheel，pip install 后也能读到
-force-include = { "data/city_codes.json" = "data/city_codes.json" }
+# 城市码表与平台字典打进 wheel，pip install 后也能读到
+force-include = { "data/city_codes.json" = "data/city_codes.json", "data/zhitong_city_codes.json" = "data/zhitong_city_codes.json", "data/zhitong_filter_options.json" = "data/zhitong_filter_options.json", "data/qiancheng_city_codes.json" = "data/qiancheng_city_codes.json", "data/qiancheng_filter_options.json" = "data/qiancheng_filter_options.json" }

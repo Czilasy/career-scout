@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from flask import jsonify, request
 
-from webui.location_catalog import LocationCatalogUnavailable, get_districts
-from webui.location_scope import location_summary, normalize_locations
+from webui.location_catalog import LocationCatalogUnavailable
+from webui.location_scope import location_summary, normalize_locations, platform_districts
 
 
 def register_location_routes(app, ctx):
@@ -34,7 +34,7 @@ def register_location_routes(app, ctx):
             }), 422
         try:
             entry = resolve_platform_city(platform, city_name)
-            districts = get_districts(platform, city_name)
+            districts = platform_districts(platform, city_name)
         except ValueError:
             return jsonify({
                 "ok": False,

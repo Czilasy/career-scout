@@ -43,6 +43,14 @@
   --zhilian-accent: #0f4ca3;
   --zhilian-accent-wash: #e9eff8;
   --zhilian-accent-edge: #c4d4ec;
+  --zhitong-accent-ink: #00246e;
+  --zhitong-accent: #0052ff;
+  --zhitong-accent-wash: #e9f0ff;
+  --zhitong-accent-edge: #bcd2ff;
+  --qiancheng-accent-ink: #7a2f00;
+  --qiancheng-accent: #fe6903;
+  --qiancheng-accent-wash: #fff1e6;
+  --qiancheng-accent-edge: #ffd0ad;
 
   --match: #12905f;
   --match-deep: #0c6b46;
@@ -173,6 +181,56 @@
 }
 
 /* ===========================================================================
+ * 智通浅色（官网取样：#0052ff 主色，选中态/链接/描边）
+ * ========================================================================= */
+:root[data-theme="light"][data-platform="zhitong"] {
+  --brand: #0052ff;
+  --brand-strong: #0041cc;
+  --brand-ink: #00246e;
+  --brand-wash: #e9f0ff;
+
+  --logo-north: #0052ff;
+
+  --brand-edge: #bcd2ff;
+  --zhitong-accent: #0052ff;
+  --zhitong-accent-ink: #00246e;
+  --zhitong-accent-wash: #e9f0ff;
+  --zhitong-accent-edge: #bcd2ff;
+  --canvas-tint: #e9edf1;
+  --dot-rgba: rgba(28, 45, 62, 0.045);
+
+  --ai-wash: #e9f0ff;
+  --ai-wash-deep: #0041cc;
+
+  color-scheme: light;
+}
+
+/* ===========================================================================
+ * 前程无忧浅色（2026-12-31 取样官网图标底色 rgb(254,105,3) → #fe6903）
+ * ========================================================================= */
+:root[data-theme="light"][data-platform="qiancheng"] {
+  --brand: #fe6903;
+  --brand-strong: #d95800;
+  --brand-ink: #7a2f00;
+  --brand-wash: #fff1e6;
+
+  --logo-north: #fe6903;
+
+  --brand-edge: #ffd0ad;
+  --qiancheng-accent: #fe6903;
+  --qiancheng-accent-ink: #7a2f00;
+  --qiancheng-accent-wash: #fff1e6;
+  --qiancheng-accent-edge: #ffd0ad;
+  --canvas-tint: #f1ece8;
+  --dot-rgba: rgba(40, 30, 22, 0.045);
+
+  --ai-wash: #fff1e6;
+  --ai-wash-deep: #d95800;
+
+  color-scheme: light;
+}
+
+/* ===========================================================================
  * 暗色共用中性基座：平台只负责品牌强调色，不再给整页套绿/蓝底。
  * =========================================================================== */
 :root[data-theme="dark"] {
@@ -278,6 +336,14 @@
   --zhilian-accent: #d1d5db;
   --zhilian-accent-ink: #f9fafb;
   --zhilian-accent-wash: rgba(209, 213, 219, 0.14);
+  --zhitong-accent: #4d86ff;
+  --zhitong-accent-ink: #cfe0ff;
+  --zhitong-accent-wash: rgba(77, 134, 255, 0.14);
+  --zhitong-accent-edge: rgba(77, 134, 255, 0.35);
+  --qiancheng-accent: #ff8a3c;
+  --qiancheng-accent-ink: #ffe2cc;
+  --qiancheng-accent-wash: rgba(255, 138, 60, 0.14);
+  --qiancheng-accent-edge: rgba(255, 138, 60, 0.35);
   --ai-wash: rgba(209, 213, 219, 0.14);
   --ai-wash-deep: #f9fafb;
   color-scheme: dark;
@@ -329,6 +395,88 @@
 }
 
 /* ===========================================================================
+ * 智通暗色
+ * ========================================================================= */
+:root[data-theme="dark"][data-platform="zhitong"] {
+  --brand: #4d86ff;
+  --brand-strong: #3f78f0;
+  --brand-ink: #cfe0ff;
+  --brand-wash: rgba(77, 134, 255, 0.14);
+  --zhitong-accent: #4d86ff;
+  --zhitong-accent-ink: #cfe0ff;
+  --zhitong-accent-wash: rgba(77, 134, 255, 0.14);
+  --zhitong-accent-edge: rgba(77, 134, 255, 0.35);
+
+  --canvas: #14181d;
+  --panel: #1d232a;
+  --panel-2: #262e37;
+  --panel-3: #181e25;
+  --hover-row: #2d3742;
+  --ink-1: #f3f6f8;
+  --ink-2: #b1bcc7;
+  --ink-3: #8b98a5;
+  --hair: #3b4652;
+  --hair-2: #2e3741;
+
+  --brand-edge: rgba(77, 134, 255, 0.35);
+
+  --canvas-tint: #171c22;
+  --dot-rgba: rgba(255, 255, 255, 0.045);
+
+  --on-bright-bg: #06183d;
+
+  --logo-a: #e4ebf7;
+  --logo-b: #5a6b8c;
+  --logo-north: #4d86ff;
+
+  --ai-wash: rgba(77, 134, 255, 0.14);
+  --ai-wash-deep: #cfe0ff;
+
+  color-scheme: dark;
+}
+
+/* ===========================================================================
+ * 前程无忧暗色（品牌橙提亮，避免整页偏暖）
+ * ========================================================================= */
+:root[data-theme="dark"][data-platform="qiancheng"] {
+  --brand: #ff8a3c;
+  --brand-strong: #f97a28;
+  --brand-ink: #ffe2cc;
+  --brand-wash: rgba(255, 138, 60, 0.14);
+  --qiancheng-accent: #ff8a3c;
+  --qiancheng-accent-ink: #ffe2cc;
+  --qiancheng-accent-wash: rgba(255, 138, 60, 0.14);
+  --qiancheng-accent-edge: rgba(255, 138, 60, 0.35);
+
+  --canvas: #171515;
+  --panel: #211d1b;
+  --panel-2: #2b2623;
+  --panel-3: #1c1816;
+  --hover-row: #332c28;
+  --ink-1: #f6f1ec;
+  --ink-2: #c4b6aa;
+  --ink-3: #9a8b7f;
+  --hair: #463c35;
+  --hair-2: #352d28;
+
+  --brand-edge: rgba(255, 138, 60, 0.35);
+
+  --canvas-tint: #1f1b19;
+  --dot-rgba: rgba(255, 255, 255, 0.045);
+
+  --on-bright-bg: #3a1400;
+
+  --logo-a: #f7e9dd;
+  --logo-b: #8c6f5c;
+  --logo-north: #ff8a3c;
+
+  --ai-wash: rgba(255, 138, 60, 0.14);
+  --ai-wash-deep: #ffe2cc;
+
+  color-scheme: dark;
+}
+
+/* ===========================================================================
  * 暗色反转：主按钮与数字徽标改「亮品牌底 + 深墨字」（brand-spec 规则 2）
  * ========================================================================= */
 :root[data-theme="dark"] {
@@ -362,4 +510,36 @@ body.dialog-open {
  * ========================================================================= */
 .font-display {
   font-family: var(--font-display);
+}
+
+/* ===========================================================================
+ * 平台组件强调色：徽标以外的详情/AI 说明沿用各平台 accent 变量。
+ * 组件只带 data-platform，具体取值集中在本主题文件。
+ * ========================================================================= */
+.ai-insight[data-platform="zhilian"] {
+  --insight-ink: var(--zhilian-accent-ink);
+  --insight-edge: var(--zhilian-accent-edge);
+  --insight-wash: var(--zhilian-accent-wash);
+  --insight-marker: var(--zhilian-accent);
+}
+.ai-insight[data-platform="zhitong"] {
+  --insight-ink: var(--zhitong-accent-ink);
+  --insight-edge: var(--zhitong-accent-edge);
+  --insight-wash: var(--zhitong-accent-wash);
+  --insight-marker: var(--zhitong-accent);
+}
+.ai-insight[data-platform="qiancheng"] {
+  --insight-ink: var(--qiancheng-accent-ink);
+  --insight-edge: var(--qiancheng-accent-edge);
+  --insight-wash: var(--qiancheng-accent-wash);
+  --insight-marker: var(--qiancheng-accent);
+}
+.jd-content[data-platform="zhilian"] {
+  --divider-accent: var(--zhilian-accent);
+}
+.jd-content[data-platform="zhitong"] {
+  --divider-accent: var(--zhitong-accent);
+}
+.jd-content[data-platform="qiancheng"] {
+  --divider-accent: var(--qiancheng-accent);
 }

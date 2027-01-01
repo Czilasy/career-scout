@@ -127,7 +127,9 @@ class TuningRoundRunner:
             runtime[key] = artifact_value if artifact_value is not None else fixed_value
 
         platform = str(runtime.get("platform") or "").strip()
-        if platform not in {"boss", "zhilian"}:
+        from webui.platforms_schema import KNOWN_PLATFORM_KEYS
+
+        if platform not in KNOWN_PLATFORM_KEYS:
             raise ValueError("冻结 runtime 缺少有效 platform")
         account = str(runtime.get("browser_account") or "").strip()
         if not account:

@@ -21,6 +21,7 @@ from webui.pipeline_context import PipelineContext
 from webui.store import SYSTEMIC_BLOCK_CODES, DiscoveryStoreConflictError
 from webui.task_runner_support import _theme_path
 from webui.logging_setup import get_logger
+from webui.platform_specs import platform_keys
 _logger = get_logger(__name__)
 
 
@@ -32,17 +33,17 @@ class PlatformExecutionCapacity:
     Zhilian can overlap while same-platform jobs remain serialized.
     """
 
-    _PLATFORMS = frozenset(("boss", "zhilian"))
+    _PLATFORMS = frozenset(platform_keys())
 
     def __init__(
         self,
-        platforms: tuple[str, ...] = ("boss", "zhilian"),
+        platforms: tuple[str, ...] = platform_keys(),
         *,
         thread_name_prefix: str = "platform-pipeline",
     ):
         normalized = tuple(str(platform).strip().lower() for platform in platforms)
         if not normalized or not set(normalized) <= self._PLATFORMS:
-            raise ValueError("platform capacity only supports boss and zhilian")
+            raise ValueError(f"platform capacity only supports {', '.join(platform_keys())}")
         self._executors = {
             platform: ThreadPoolExecutor(
                 max_workers=1,
@@ -58,7 +59,7 @@ class PlatformExecutionCapacity:
         try:
             executor = self._executors[platform]
         except KeyError as exc:
-            raise ValueError("platform capacity only supports boss and zhilian") from exc
+            raise ValueError(f"platform capacity only supports {', '.join(platform_keys())}") from exc
         # A scrape worker can finish its browser phase by handing off AI and
         # then waiting for that child.  Running a same-lane re-entrant handoff
         # inline keeps the resource lock serial while avoiding a worker waiting
@@ -425,7 +426,7 @@ def build_app_support(app, store, runner, workbench_runner, job_feedback_service
                 )
                 _source_resume_check = (
                     _source_resume_stage
-                    and str(_resume_platform).strip().lower() in {'boss', 'zhilian'}
+                    and str(_resume_platform).strip().lower() in set(platform_keys())
                 )
                 if (
                     (code in SYSTEMIC_BLOCK_CODES or _source_resume_check)

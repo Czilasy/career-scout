@@ -34,8 +34,9 @@ class WriteJsonAtomicRetryTests(unittest.TestCase):
 
             with mock.patch(
                 "scripts.boss.output.os.replace", side_effect=flaky_replace,
-            ):
+            ), mock.patch("time.sleep") as sleep_mock:
                 write_json_atomic(path, {"jobs": [{"job_id": "a"}]})
+            self.assertEqual([c.args[0] for c in sleep_mock.call_args_list], [0.05])
 
             self.assertGreaterEqual(calls["n"], 2)
             with open(path, encoding="utf-8") as f:
@@ -49,9 +50,10 @@ class WriteJsonAtomicRetryTests(unittest.TestCase):
             with mock.patch(
                 "scripts.boss.output.os.replace",
                 side_effect=OSError("持续占用"),
-            ):
+            ), mock.patch("time.sleep") as sleep_mock:
                 with self.assertRaises(ResultFileWriteError):
                     write_json_atomic(path, {"jobs": []})
+            self.assertEqual([round(c.args[0], 4) for c in sleep_mock.call_args_list], [0.05, 0.1, 0.15])
             self.assertEqual(list(Path(tmp).glob("*.tmp-*")), [])
 
     def test_flush_jobs_merge_unchanged_after_retry(self):
@@ -70,8 +72,9 @@ class WriteJsonAtomicRetryTests(unittest.TestCase):
 
             with mock.patch(
                 "scripts.boss.output.os.replace", side_effect=flaky_replace,
-            ):
+            ), mock.patch("time.sleep") as sleep_mock:
                 flush_jobs(path, meta, [{"job_id": "a"}, {"job_id": "b"}])
+            self.assertEqual([c.args[0] for c in sleep_mock.call_args_list], [0.05])
             with mock.patch(
                 "scripts.boss.output.os.replace", side_effect=real_replace,
             ):

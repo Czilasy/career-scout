@@ -10,14 +10,12 @@ from unittest import mock
 
 from webui import candidate
 
-
 RESUME = (
     "张三 高级后端开发工程师\n"
     "5年 Python 后端经验，熟悉 Django/Flask，主导风控系统设计与上线。\n"
     "熟练使用 MySQL/Redis/Kafka，负责团队 6 人技术管理。\n"
     "本科计算机科学与技术专业毕业。\n"
 )
-
 
 def _valid_response():
     return {
@@ -66,7 +64,6 @@ def _valid_response():
             },
         ],
     }
-
 
 class CandidateAnalysisContractTests(unittest.TestCase):
     """T010: candidate analysis AI output contract v1 validation."""
@@ -197,7 +194,6 @@ class CandidateAnalysisContractTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             candidate.validate_candidate_analysis(data, RESUME)
 
-
 class EvidenceNormalizationTests(unittest.TestCase):
     """T020: resume evidence normalization and dedup."""
 
@@ -280,7 +276,6 @@ class EvidenceNormalizationTests(unittest.TestCase):
         ]
         result = candidate.normalize_evidence(items, RESUME)
         self.assertEqual(result[0]["safe_excerpt"], "[REDACTED]")
-
 
 class DirectionMergeTests(unittest.TestCase):
     """T022: direction merge, evidence linkage, default-enabled gating."""
@@ -381,7 +376,6 @@ class DirectionMergeTests(unittest.TestCase):
         result = candidate.enforce_direction_policy(directions, {"e1": {}})
         self.assertFalse(result[0]["default_enabled"])
 
-
 class RedactPiiTests(unittest.TestCase):
     """T049/T050: sensitive field redaction."""
 
@@ -408,7 +402,6 @@ class RedactPiiTests(unittest.TestCase):
 
     def test_clean_text_unchanged(self):
         self.assertEqual(candidate.redact_pii("Python 后端"), "Python 后端")
-
 
 class CanonicalizeResumeTextV2Tests(unittest.TestCase):
     """T103: canonicalize_resume_text_v2 规范化简历文本。
@@ -438,7 +431,6 @@ class CanonicalizeResumeTextV2Tests(unittest.TestCase):
 
     def test_canonicalize_empty_returns_empty(self):
         self.assertEqual(candidate.canonicalize_resume_text_v2(""), "")
-
 
 class ResolveEvidenceQuoteTests(unittest.TestCase):
     """T103: resolve_evidence_quote exact-quote 定位。
@@ -523,7 +515,6 @@ class ResolveEvidenceQuoteTests(unittest.TestCase):
         locator = candidate.resolve_evidence_quote("求职意向", self.canonical)
         self.assertGreaterEqual(locator["start"], 0)
         self.assertGreater(locator["end"], locator["start"])
-
 
 class CandidateContractV2ValidationTests(unittest.TestCase):
     """T107: 加强最终候选人合同校验。
@@ -653,7 +644,6 @@ class CandidateContractV2ValidationTests(unittest.TestCase):
         )
         result = candidate.validate_candidate_analysis(response, self.resume_text)
         self.assertEqual(result["evidence"][0]["safe_excerpt"], "订单服务设计与维护")
-
 
 class CandidateV3NormalizerTests(unittest.TestCase):
     def test_empty_v3_shape_and_fresh(self):
@@ -849,11 +839,19 @@ class CandidateV3NormalizerTests(unittest.TestCase):
     def test_nested_extras_warn_and_not_persisted(self):
         d=self._payload(); d["evidence"][0]["source_context"]="raw"; d["directions"][0]["x"]="raw"; o=candidate.normalize_candidate_analysis(d,"经历：Python后端经验"); self.assertNotIn("source_context",o["evidence"][0]); self.assertNotIn("x",o["directions"][0])
 
-    def test_contract_source_has_literal_v3_enums_not_legacy_names(self):
-        src=inspect.getsource(candidate); node=ast.parse(src); assign=next(n for n in ast.walk(node) if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=="CANDIDATE_ANALYSIS_V3_CONTRACT" for t in n.targets)); text=ast.get_source_segment(src,assign)
-        for legacy in ("EVIDENCE_TYPES","ASSERTION_TYPES","DIRECTION_TYPES","UNKNOWN_FIELDS","MAX_DIRECTIONS","MAX_SEARCH_TERMS"): self.assertNotIn(legacy,text)
-        self.assertEqual(candidate.CANDIDATE_ANALYSIS_V3_CONTRACT["evidence"]["source_locator"]["type"],"object")
-        self.assertEqual(candidate.CANDIDATE_ANALYSIS_V3_CONTRACT["evidence"]["safe_excerpt"]["type"],"string")
+    def test_contract_v3_enums_are_inline_and_enforced_at_runtime(self):
+        c = candidate.CANDIDATE_ANALYSIS_V3_CONTRACT
+        self.assertEqual(tuple(c["evidence"]["assertion_type"]["enum"]), ("explicit", "inferred"))
+        self.assertEqual(tuple(c["direction"]["type"]["enum"]), ("core", "adjacent", "growth"))
+        valid = self._payload()
+        out = candidate.normalize_candidate_analysis(valid, "经历：Python后端经验")
+        self.assertEqual(len(out["evidence"]), 1)
+        self.assertEqual(out["evidence"][0]["assertion_type"], "explicit")
+        bad = copy.deepcopy(valid)
+        bad["evidence"][0]["assertion_type"] = "LEGACY_V1_ASSERTION"
+        out_bad = candidate.normalize_candidate_analysis(bad, "经历：Python后端经验")
+        self.assertEqual(out_bad["evidence"], [])
+        self.assertNotEqual(out_bad["quality"]["warnings"], [])
 
     def test_empty_shape_derives_contract_metadata(self):
         c=candidate.CANDIDATE_ANALYSIS_V3_CONTRACT; old=copy.deepcopy(c["top"]["summary"]["empty"]); c["top"]["summary"]["empty"]["headline"]="sentinel"
@@ -973,7 +971,6 @@ class CandidateV3NormalizerTests(unittest.TestCase):
         self.assertEqual(len(o["evidence"]),1)
         self.assertEqual(o["quality"]["status"],"complete")
         self.assertEqual(o["quality"]["warnings"],[])
-
 
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

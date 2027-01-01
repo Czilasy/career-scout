@@ -12,11 +12,17 @@ import {
   normalizeResultVerdict,
   normalizeScopePreview,
   partitionPipelineResult,
+  platformLabel,
   projectResumeSuggestionToSchema,
   shouldConfirmNationalScope,
   TRACK_PROBLEM_STATUSES,
   STAGE_COMPLETED_STATUSES,
 } from "../discovery";
+import { isKnownPlatform, PLATFORMS } from "../platformRegistry";
+
+function platformRecord<T>(factory: () => T): Record<Platform, T> {
+  return Object.fromEntries(PLATFORMS.map((platform) => [platform, factory()])) as Record<Platform, T>;
+}
 import type {
   AdvancedSettingsState,
   CandidateProfile,
@@ -377,10 +383,7 @@ const fieldLabels = ref<Record<string, FieldLabel>>({});
 // T506：筛选草稿分平台独立保存（platform-schema.md L139）。
 // boss.stage 与 zhilian.company_nature 互不串用；公共字段（salary/experience/...）
 // 也按平台隔离，避免切换平台时把 A 平台不支持的值带给 B 平台。
-const filterValues = ref<Record<Platform, Record<string, string[]>>>({
-  boss: {},
-  zhilian: {},
-});
+const filterValues = ref<Record<Platform, Record<string, string[]>>>(platformRecord(() => ({})));
 
 
 const profileSummary = ref("");
@@ -458,9 +461,13 @@ const resultLoaded = ref(false);
 // 结束保存后的内存关闭标记：与持久化 round_context 一起驱动“本轮已结束保存”态。
 const finishedPartial = ref(false);
 // “全部”视图重抓的平台选择引导：展示各平台待确认数量，数量为 0 的平台禁用。
-
-// “全部”视图重抓的平台选择引导：展示各平台待确认数量，数量为 0 的平台禁用。
-const recrawlPlatformGuide = ref<{ boss: number; zhilian: number } | null>(null);
+const recrawlPlatformGuide = ref<Record<Platform, number> | null>(null);
+// 引导里的平台行同样从 PLATFORMS 派生，新增平台零改动。
+const recrawlPlatformOptions = computed(() => PLATFORMS.map((platform) => ({
+  platform,
+  label: platformLabel(platform),
+  count: Number(recrawlPlatformGuide.value?.[platform] || 0),
+})));
 
 
 const exportBusy = ref(false);
@@ -503,7 +510,7 @@ const pipelineResultRunId = ref("");
 // 结果页平台筛选（全部/BOSS/智联）：纯展示层过滤，不改草稿/任务身份（不变式 1）。
 
 // 结果页平台筛选（全部/BOSS/智联）：纯展示层过滤，不改草稿/任务身份（不变式 1）。
-const resultPlatformFilter = ref<"all" | "boss" | "zhilian">("all");
+const resultPlatformFilter = ref<"all" | Platform>("all");
 // specs/004：结果加载代次。pipelineResult 被新 run 结果替换时递增，
 // JobWorkspace 据此重置列表筛选/排序（切分类/切平台不重置，contracts §6 D3）。
 
@@ -537,7 +544,7 @@ watch(resultEpoch, () => {
   recrawlCapsuleDismissed.value = false;
 });
 // 最新轮的结果来源 run；保留平台键以兼容岗位动作和导出调用方。
-const resultRunIds = ref<{ boss: string; zhilian: string }>({ boss: "", zhilian: "" });
+const resultRunIds = ref<Record<Platform, string>>(platformRecord(() => ""));
 // 历史轮次：抽屉状态由独立 composable 持有，历史模式状态留在本视图。
 
 // 历史轮次：抽屉状态由独立 composable 持有，历史模式状态留在本视图。
@@ -571,6 +578,7 @@ const {
 
 
 const historyRound = ref<{ runId: string; platform: Platform; status: string; jobCount: number; integrity?: IntegritySnapshot | null } | null>(null);
+const historyAggregateFlowId = ref("");
 // 035：从历史「回到最新」的过渡标记：过渡期间切到 04 页不得触发「已结束」置位。
 const returningFromHistory = ref(false);
 // 035：后台任务跑完时用户在看历史的顶部冒泡提示状态。
@@ -581,6 +589,9 @@ const platformBeforeHistory = ref<Platform | null>(null);
 
 
 const historyMode = computed(() => Boolean(historyRound.value));
+const isAggregateHistory = computed(() => Boolean(
+  historyRound.value && historyAggregateFlowId.value && historyRound.value.runId === historyAggregateFlowId.value,
+));
 // Spec041 返工：浏览历史轮时，顶部平台段展示"正在看的那一轮平台"，但当前轮的
 // 草稿平台 / 结果平台不被历史轮覆盖（历史轮平台只用于展示，退出即消失）。
 const viewPlatform = computed<Platform>(() => historyRound.value?.platform || draftPlatform.value);
@@ -630,10 +641,7 @@ const executionSelection = ref<ExecutionSelection>("custom");
 // Spec041 返工：搜索范围预览按平台各存一份（真实验收失败项三）。
 // 切平台只读本平台的预览；旧平台的在飞请求由 scopePreviewReqId 与"请求平台
 // 复核"双重作废，绝不把旧平台响应写到新平台。
-const scopePreviewByPlatform = ref<Record<Platform, FrozenSearchScope | null>>({
-  boss: null,
-  zhilian: null,
-});
+const scopePreviewByPlatform = ref<Record<Platform, FrozenSearchScope | null>>(platformRecord(() => null));
 
 const scopePreview = computed<FrozenSearchScope | null>({
   get: () => scopePreviewByPlatform.value[draftPlatform.value] ?? null,
@@ -896,6 +904,29 @@ const scopeLockReason = computed(() => {
   return "本轮搜索范围已确认，返回第 2 步前平台已锁定";
 });
 
+// 平台切换锁只管顶栏「新任务目标平台」按钮：第 3/4 步（及任务/历史期间）锁定，第 1/2 步可切。
+// 第 2 步保持可切是既有产品契约（B007 切平台确认弹窗、B009 简历建议重投影、禁用平台回退都依赖它），
+// 且「返回第 2 步前平台已锁定」原意即锁到返回第 2 步为止；文案写明确认口径消除歧义。
+const platformLocked = computed(() => Boolean(
+  scrapeBusy.value || screenBusy.value || recrawlBusy.value || pausedRunId.value
+  || flowActive.value || activeStep.value === "screen" || activeStep.value === "results"
+  || historyMode.value,
+));
+const platformLockReason = computed(() => {
+  if (!platformLocked.value) return "";
+  if (scrapeBusy.value || screenBusy.value || recrawlBusy.value || flowLiveWorker.value) return "任务进行中，平台已锁定";
+  if (pausedRunId.value || flowLocksNewRound.value) return "任务已暂停，平台已锁定";
+  if (flowActive.value) return "任务进行中，平台已锁定";
+  if (historyMode.value) return "正在查看历史轮次，平台已锁定";
+  return "本轮搜索范围已确认，第 3、4 步平台已锁定，返回第 2 步后可切换";
+});
+
+// 灵动岛平台名口径：「全部」目标由协调器投影进来；单平台走草稿/结果/历史真实平台。
+const parallelAllSelected = ref(true);
+function setParallelAllSelected(value: boolean): void {
+  parallelAllSelected.value = value;
+}
+
 
 const legacyEnabledSteps = computed<StepId[]>(() => {
   if (historyMode.value) return ["results"];
@@ -1130,6 +1161,7 @@ const filterGroups = computed(() => {
   const schema = schemaRef.value;
   if (!schema) return [];
   return schema.fields
+    .filter((field) => field.hidden !== true)
     .map((field) => {
       const sentinelOpt = field.options.find(
         (opt) => opt.value === "0" || FILTER_SENTINEL_LABELS.has(opt.label),
@@ -1209,16 +1241,15 @@ const groups = computed(() => partitionPipelineResult(filteredPipelineResult.val
 // “全部”视图重抓引导按岗位自身平台统计待确认数量，不按当前草稿/结果 run 猜。
 const uncertainByPlatform = computed(() => {
   const jobs = groups.value.uncertain.filter((job) => isRecrawlableJob(job));
-  return {
-    boss: jobs.filter((job) => job.platform === "boss").length,
-    zhilian: jobs.filter((job) => job.platform === "zhilian").length,
-  };
+  return Object.fromEntries(
+    PLATFORMS.map((platform) => [platform, jobs.filter((job) => job.platform === platform).length]),
+  ) as Record<Platform, number>;
 });
 
 // B096 V3 SC-007：可重抓判定唯一实现（按钮、计数、弹窗与发起共用）。
 function isRecrawlableJob(job: JobItem): boolean {
   const platform = job.platform;
-  if (platform !== "boss" && platform !== "zhilian") return false;
+  if (!isKnownPlatform(platform)) return false;
   const owner = String(job._result_run_id || "");
   if (!owner || owner !== String(resultRunIds.value[platform] || "")) return false;
   if (normalizeResultVerdict(job.verdict) !== "uncertain") return false;
@@ -1331,7 +1362,7 @@ function resetForProfileSwitch(this: NavigationOwner | undefined): void {
   // 不回写（否则会把新画像的草稿清掉）。
   clearSearchDraftRefs();
   fieldLabels.value = {};
-  filterValues.value = { boss: {}, zhilian: {} };
+  filterValues.value = platformRecord(() => ({}));
   profileSummary.value = "";
   profileFacts.value = {};
   resumeAnalysis.value = null;
@@ -1359,6 +1390,7 @@ function resetForProfileSwitch(this: NavigationOwner | undefined): void {
   resetResultRunIds(resultRunIds.value);
   resultEpoch.value += 1;
   historyRound.value = null;
+  historyAggregateFlowId.value = "";
   returningFromHistory.value = false;
   platformBeforeHistory.value = null;
   activeCategory.value = "matched";
@@ -1368,7 +1400,7 @@ function resetForProfileSwitch(this: NavigationOwner | undefined): void {
   interruptedRunId.value = "";
   restoredTaskHint.value = "";
   recrawlPlatformGuide.value = null;
-  scopePreviewByPlatform.value = { boss: null, zhilian: null };
+  scopePreviewByPlatform.value = platformRecord(() => null);
   scopePreviewBusy.value = false;
   scopePreviewReqId.value += 1;
   autoScreenArmed.value = false;
@@ -1421,6 +1453,13 @@ const roundStatusPayload = computed<CapsuleStatusPayload | null>(() => {
   const platform: Platform = scrapeSnapshot.value?.platform
     || screenSnapshot.value?.platform
     || draftPlatform.value;
+  const resultScopePlatform: Platform | "all" = resultPlatformFilter.value === "all"
+    ? (parallelAllSelected.value ? "all" : platform)
+    : resultPlatformFilter.value;
+  const historyCapsulePlatform: Platform | "all" = resultPlatformFilter.value === "all"
+    && parallelAllSelected.value
+    ? "all"
+    : (historyRound.value?.platform || platform);
   if (flowIslandTracks.value.length) {
     const facts = flowIslandTracks.value;
     const bad = facts.find((t) => t.status === "failed") || facts.find((t) => t.status === "paused");
@@ -1457,7 +1496,7 @@ const roundStatusPayload = computed<CapsuleStatusPayload | null>(() => {
     const counts = resultCountsFromPipeline(filteredPipelineResult.value);
     const g = groups.value;
     const judged = g.matched.length + g.unmatched.length + g.uncertain.length + g.dropped.length;
-    return { platform, phase: "judged" as const, judged, scope, ...capsuleNavigationMeta("none"), capsule: { state: "completed", platform, results: counts }, integrity };
+    return { platform, phase: "judged" as const, judged, scope, ...capsuleNavigationMeta("none"), capsule: { state: "completed", platform: resultScopePlatform, results: counts }, integrity };
   }
 
   // A terminal Flow projection is the public lifecycle owner for a parallel
@@ -1615,7 +1654,7 @@ const roundStatusPayload = computed<CapsuleStatusPayload | null>(() => {
       platform, phase: "scraping" as const, judged: 0, scope: platform,
       ...capsuleNavigationMeta("screen"),
       capsule: {
-        state: "attention", platform,
+        state: "attention", platform: isAggregateHistory.value ? "all" as const : platform,
         attention: interrupted ? {
           // 完整性结论的中断同样走 paused 通道：性质写实，通知行标题才不会说成已暂停。
           kind: "paused" as const,
@@ -1635,10 +1674,11 @@ const roundStatusPayload = computed<CapsuleStatusPayload | null>(() => {
     if (isScrapedOnly.value) {
       const total = historyRound.value.jobCount;
       return {
-        platform: historyRound.value.platform, phase: "scraped" as const, judged: total, scope: "history" as const,
+        platform: historyRound.value.platform,
+        phase: "scraped" as const, judged: total, scope: "history" as const,
         ...capsuleNavigationMeta("none"),
         capsule: {
-          state: "completed", platform: historyRound.value.platform,
+          state: "completed", platform: historyCapsulePlatform,
           results: { matched: total, pending: 0 },
         },
         integrity: integrityForDisplay,
@@ -1648,10 +1688,11 @@ const roundStatusPayload = computed<CapsuleStatusPayload | null>(() => {
     const g = groups.value;
     const judged = g.matched.length + g.unmatched.length + g.uncertain.length + g.dropped.length;
     return {
-      platform: historyRound.value.platform, phase: "judged" as const, judged, scope: "history" as const,
+      platform: historyRound.value.platform,
+      phase: "judged" as const, judged, scope: "history" as const,
       ...capsuleNavigationMeta("none"),
       capsule: {
-        state: "completed", platform: historyRound.value.platform,
+        state: "completed", platform: historyCapsulePlatform,
         results: counts,
       },
       integrity: integrityForDisplay,
@@ -1677,7 +1718,7 @@ const roundStatusPayload = computed<CapsuleStatusPayload | null>(() => {
     return {
       platform, phase: "judged" as const, judged, scope,
       ...capsuleNavigationMeta("none"),
-      capsule: { state: "completed", platform, results: counts },
+      capsule: { state: "completed", platform: resultScopePlatform, results: counts },
       integrity: integrityForDisplay,
     };
   }
@@ -1686,7 +1727,7 @@ const roundStatusPayload = computed<CapsuleStatusPayload | null>(() => {
   return {
     platform, phase: "scraped" as const, judged: 0, scope: platform,
     ...capsuleNavigationMeta("none"),
-    capsule: { state: "idle", platform },
+    capsule: { state: "idle", platform: parallelAllSelected.value ? "all" : platform },
   };
 });
 
@@ -1780,6 +1821,7 @@ return {
   resultLoaded,
   finishedPartial,
   recrawlPlatformGuide,
+  recrawlPlatformOptions,
   exportBusy,
   finishSaveBusy,
   cancelBusy,
@@ -1800,6 +1842,8 @@ return {
   historyRound,
   platformBeforeHistory,
   historyMode,
+  historyAggregateFlowId,
+  isAggregateHistory,
   returningFromHistory,
   taskCompletedToast,
   currentRoundStatus,
@@ -1839,6 +1883,10 @@ return {
   pollTimer,
   scopeLocked,
   scopeLockReason,
+  platformLocked,
+  platformLockReason,
+  parallelAllSelected,
+  setParallelAllSelected,
   enabledSteps,
   completedSteps,
   setFlowCompletedSteps,
@@ -2128,7 +2176,7 @@ export interface AiScreenLaunch {
 export interface MergedLatestResult {
   merged: PipelineResult;
   newer: {
-    platform: "boss" | "zhilian";
+    platform: Platform;
     data: {
       source_run_id?: string;
       status?: string;
@@ -2144,22 +2192,25 @@ export interface MergedLatestResult {
     };
   };
   /** 025 B078：各平台最新轮状态（供完成态判定；无该平台轮则缺省）。 */
-  platformStatuses?: Partial<Record<"boss" | "zhilian", string>>;
-  platformResultStatuses?: Partial<Record<"boss" | "zhilian", string>>;
+  platformStatuses?: Partial<Record<import("../types").Platform, string>>;
+  platformResultStatuses?: Partial<Record<import("../types").Platform, string>>;
   /**
    * B096 返修：这一轮牵到的全部任务线（抓取线 + AI/结果线）。合并结果一个轮次
    * 挂两条平台线，恢复时的面板计数必须按全部任务线汇总；缺省表示单线结果，
    * 由加载方按 newer.data 自带的任务编号回退，口径仍然只有一份。
    */
   flowTaskLines?: FlowTaskLine[];
+  /** Spec050：最新轮描述符（flow_id/mode/legacy 等）。 */
+  latestRound?: import("./useLatestRound").LatestRoundDescriptor;
 }
 
-/** 最新结果拉取四类返回：成功 / 真实无结果 / 请求失败 / 主动作废或过期。 */
+/** 最新结果拉取五类返回：成功 / 最新轮占位运行中 / 真实无结果 / 请求失败 / 主动作废或过期。 */
 export type FetchLatestOutcome =
-  | { kind: "ok"; value: MergedLatestResult }
-  | { kind: "empty" }
-  | { kind: "failed" }
-  | { kind: "stale" };
+  | { kind: "ok"; value: MergedLatestResult; descriptor?: import("./useLatestRound").LatestRoundDescriptor }
+  | { kind: "active"; descriptor: import("./useLatestRound").LatestRoundDescriptor }
+  | { kind: "empty"; descriptor?: import("./useLatestRound").LatestRoundDescriptor }
+  | { kind: "failed"; descriptor?: import("./useLatestRound").LatestRoundDescriptor }
+  | { kind: "stale"; descriptor?: import("./useLatestRound").LatestRoundDescriptor };
 
 /** 一条平台任务线：抓取线编号 + AI/结果线编号（没有 AI 任务时后者为空）。 */
 export interface FlowTaskLine {

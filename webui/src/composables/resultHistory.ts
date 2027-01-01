@@ -149,6 +149,11 @@ export function currentHistoryIntent(): number {
   return viewIntentSeq;
 }
 
+/** 使在飞的单轮详情加载作废，但不改动 historyDetail（供聚合历史开流前抢注意图）。 */
+export function invalidateHistoryRoundLoads(): void {
+  viewIntentSeq += 1;
+}
+
 export function formatHistoryTime(value: string | number | null | undefined): string {
   if (value === null || value === undefined || value === "") return "";
   const date = typeof value === "number"

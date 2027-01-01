@@ -150,6 +150,21 @@ class StoreMigrationsV1Mixin:
                 latest = conn.execute("SELECT MAX(version) AS v FROM schema_migrations").fetchone()
             if int(latest["v"] if latest is not None else 0) >= 39:
                 self._migration_040()
+        if current < 41:
+            # 041 rebuilds Flow/Track CHECK constraints to admit the zhitong
+            # platform.  A database that did not reach 040 cannot have valid
+            # Flow tables, so keep the same guard chain.
+            with self._connection() as conn:
+                latest = conn.execute("SELECT MAX(version) AS v FROM schema_migrations").fetchone()
+            if int(latest["v"] if latest is not None else 0) >= 40:
+                self._migration_041()
+        if current < 42:
+            # 042 rebuilds Flow/Track CHECK constraints to admit qiancheng.
+            # A database that did not reach 041 cannot have valid Flow tables.
+            with self._connection() as conn:
+                latest = conn.execute("SELECT MAX(version) AS v FROM schema_migrations").fetchone()
+            if int(latest["v"] if latest is not None else 0) >= 41:
+                self._migration_042()
         # Always reconcile: copy old default profile if not yet in candidate_profiles
         self._copy_legacy_default_profile()
 

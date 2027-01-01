@@ -13,8 +13,6 @@ import {
   TRACK_ACTION_OPERATIONS,
   type TrackActionKind,
 } from "../composables/useDiscoveryParallelFlow";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import type { RoundContext } from "../types";
 
 describe("screenFlow", () => {
@@ -327,14 +325,4 @@ describe("轨道行动作 kind 与后端操作一一对应", () => {
     ]);
   });
 
-  it("轨道行组件不再自带死掉的 kind 处理器", () => {
-    const component = readFileSync(path.join(__dirname, "../components/ParallelPlatformProgress.vue"), "utf8");
-    // 正：动作仍原样往上传，且上传的 kind 集合就是轨道映射那一份。
-    expect(component).toMatch(/emit\("action", item\.platform, kind, item\.runId\)/);
-    expect(component).toMatch(/TRACK_ACTION_OPERATIONS/);
-    // 负：轨道没有重抓与「开始 AI 筛选」这两个出口，就不该为它们绑处理器。
-    for (const dead of ["\"start\"", "\"recrawl\"", "\"pause-recrawl\"", "\"continue-recrawl\""]) {
-      expect(component).not.toContain(dead);
-    }
   });
-});

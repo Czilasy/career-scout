@@ -373,6 +373,40 @@ def validate_cities(cities: list[str] | None) -> list[str]:
     return result
 
 
+def _validate_scope_cities(platform: str, cities: list[str] | None) -> list[str]:
+    """按平台校验城市：旧码表优先（BOSS 别名/禁用语义不变），失败再用平台目录补足。
+
+    树木分层：城市码是各平台树叶，树干不得只认某一个平台的码表；注册表里
+    有城市目录的平台（由注册表声明）允许使用自己的城市名。
+    """
+    try:
+        return validate_cities(cities)
+    except CityValidationError as legacy_error:
+        if not cities:
+            raise
+        from webui.platforms_checks import resolve_platform_city
+        from webui.platforms_registry import get_platform_or_none
+
+        registry = get_platform_or_none(platform)
+        catalog = getattr(registry, "city_catalog", None)
+        if registry is None or not getattr(catalog, "entries", ()):
+            raise
+        result: list[str] = []
+        seen: set[str] = set()
+        for raw in cities:
+            city = str(raw or "").strip()
+            if not city:
+                continue
+            try:
+                entry = resolve_platform_city(platform, city)
+            except ValueError:
+                raise legacy_error
+            if entry.name not in seen:
+                seen.add(entry.name)
+                result.append(entry.name)
+        return result
+
+
 def _suggest_cities(input_city: str, registry: dict[str, Any]) -> list[str]:
     """为未知城市提供可执行建议（基于前缀/包含匹配）。"""
     known = list(registry["name_to_code"].keys())
@@ -396,7 +430,9 @@ def _suggest_cities(input_city: str, registry: dict[str, Any]) -> list[str]:
 # ---------------------------------------------------------------------------
 # 平台键校验 (T008)
 # ---------------------------------------------------------------------------
-_KNOWN_PLATFORM_KEYS: tuple[str, ...] = ("boss", "zhilian")
+from webui.platform_specs import platform_keys
+
+_KNOWN_PLATFORM_KEYS: tuple[str, ...] = platform_keys()
 
 
 def _validate_platform(platform: str) -> str:
@@ -589,7 +625,7 @@ def normalize_scope(
         scope_count = 1
         norm_cities: list[str] = []
     else:
-        norm_cities = validate_cities(cities)
+        norm_cities = _validate_scope_cities(norm_platform, cities)
         if not norm_cities:
             raise ValueError("城市范围不能为空")
         if norm_locations and any(loc["city_name"] not in norm_cities for loc in norm_locations):

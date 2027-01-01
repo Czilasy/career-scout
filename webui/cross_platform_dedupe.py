@@ -18,11 +18,13 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from webui.job_fingerprint import fingerprint
-from webui.platforms import KNOWN_PLATFORM_KEYS, get_platform_or_none
+from webui.platform_specs import PLATFORM_SPECS
+from webui.platforms import get_platform_or_none
 from webui.result_rounds import VISIBLE_STATUSES
 
 __all__ = [
     "DEDUPE_WINDOW_DAYS",
+    "DEDUPE_PEER_PLATFORMS",
     "EXTRA_KEY",
     "OtherPlatformJob",
     "DedupeOutcome",
@@ -30,6 +32,11 @@ __all__ = [
     "split_cross_platform_duplicates",
     "apply_to_screening_input",
 ]
+
+#: 单向跨平台去重对手表由平台注册点派生（各树枝登记自己的对端，不遍历总名单）。
+DEDUPE_PEER_PLATFORMS: dict[str, tuple[str, ...]] = {
+    spec.key: spec.dedupe_peers for spec in PLATFORM_SPECS
+}
 
 #: 对端轮时间窗（天）：超窗整轮不参与，防拿重新招聘的旧同名岗位误剔。
 DEDUPE_WINDOW_DAYS = 30
@@ -128,9 +135,7 @@ def collect_other_platform_jobs(
     now_dt = now or datetime.now(_CST)
     window = timedelta(days=DEDUPE_WINDOW_DAYS)
     sources: list[OtherPlatformJob] = []
-    for platform_key in KNOWN_PLATFORM_KEYS:
-        if platform_key == current_platform:
-            continue
+    for platform_key in DEDUPE_PEER_PLATFORMS.get(current_platform, ()):
         # list_history_rounds 新→旧；反转为旧→新，保证“首个命中定源、
         # 追溯取最近轮”的顺序语义。
         # Spec041：筛选任务带画像时按画像取轮，别的画像的轮不参与去重；

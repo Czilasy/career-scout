@@ -1,0 +1,71 @@
+{
+  "platform": "zhitong",
+  "manifest_version": 1,
+  "verified_at": "2026-12-30",
+  "source": "logged_in_search_page_cdp_9224",
+  "method": "已登录智通页面内同源请求 GET /s/result，逐条与页面 article.v2-job 卡片顺序对照；覆盖 12 个关键词 × 前 3 页共 36 次请求 720 行。",
+  "request_shape": {
+    "url": "/s/result",
+    "headers": {"isAsync": "true"},
+    "credentials": "include",
+    "params": [
+      "city", "keyword", "areaIdList", "degreeList", "workyearRangeList",
+      "salary", "maxSalary", "posTypeList", "industryList", "comPropertyList",
+      "employeeNumberList", "taoLabelList", "updateIn", "sortBy", "urgentFlag",
+      "dataVersion", "searchKeywordFrom", "pn", "pageSize", "locationList"
+    ],
+    "page_size": 20,
+    "location_list_rule": "locationList = areaIdList || city",
+    "search_keyword_from": "1（搜索框手动搜索时由页面自动附加）"
+  },
+  "fields_rule": {
+    "mode": "all",
+    "conditions": [
+      {"field": "enhancedExposure", "equals": 7},
+      {"field": "bProductionFlagEvery", "equals": 7}
+    ],
+    "natural_row_expectation": "两个字段均为 0（或缺省按 0 处理）"
+  },
+  "evidence": {
+    "keywords": ["测试", "会计", "Java", "销售", "文员", "工程师", "司机", "客服", "行政", "设计", "普工", "外贸"],
+    "pages_per_keyword": 3,
+    "requests": 36,
+    "rows": 720,
+    "observed_values": {
+      "enhancedExposure": [0, 7],
+      "bProductionFlagEvery": [0, 7]
+    },
+    "cooccurrence_mismatch_rows": 0,
+    "promotion_slots_by_keyword_page1": {
+      "测试": [0, 1, 2, 3],
+      "会计": [0, 1, 2, 3],
+      "Java": [],
+      "销售": [0, 1, 2, 3],
+      "文员": [0, 1, 2, 3],
+      "工程师": [0, 1, 2, 3],
+      "司机": [0, 1],
+      "客服": [0],
+      "行政": [0, 1, 2, 3],
+      "设计": [0, 1, 2, 3, 9],
+      "普工": [0, 1, 2, 3],
+      "外贸": [0, 1, 2, 3, 18]
+    },
+    "promotion_rows_on_pages_2_3": 0,
+    "dom_visible_ad_label": false,
+    "dom_badges_observed": ["急聘", "代招"],
+    "top_flag_present_rows": 0,
+    "exposure_type_present_rows": 0,
+    "first_page_dom_cross_check": "按相同参数取第 1 页 JSON 与页面 20 张 article.v2-job 卡片逐条同名同序对照通过；推广槽位固定出现在页首，关键词无关岗位与关键词相关岗位均可能占据推广槽位。"
+  },
+  "natural_false_positive_risk": "0（已观察样本内）：720 行中自然岗位两个字段均为 0，推广槽位两个字段均为 7，且两字段逐行完全一致，无单字段命中行；页面第 2、3 页无任何 7 值。规则取两字段交集，任一字段缺失或非 7 即放行，宁可漏剔也不误杀。",
+  "supporting_signals": [
+    "搜索页脚本 pos-search-v2 埋点把列表行字段 topFlag 映射为 is_top_position、exposureType 映射为 B_production_flag，说明平台内部存在置顶/推广标记语义。",
+    "列表 JSON 实际不返回 topFlag/exposureType，无法作为过滤条件；enhancedExposure 与 bProductionFlagEvery 是列表内唯一稳定共现的推广标记组合。",
+    "isRankPos 与 exposure 在自然岗位中也会为 true，不可作为推广判据。",
+    "页面卡片不渲染广告/推广文字标识，仅有 urgent→急聘、proxyHiring→代招 两种徽标。"
+  ],
+  "known_limits": [
+    "未取得平台官方字段文档，字段语义由前端埋点命名与槽位分布佐证，非平台书面声明。",
+    "推广产品未来若改用其他枚举值或新字段，本规则会漏剔而非误杀；新增枚举需重新采样后更新本清单与智通私有常量。"
+  ]
+}

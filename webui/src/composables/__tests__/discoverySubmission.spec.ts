@@ -1,3 +1,4 @@
+import { crossPlatformDedupeEnabled } from "../../components/OneClickScreenDialog.vue";
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -130,25 +131,24 @@ describe("discoverySubmission", () => {
     ]);
   });
 
-  it("reads the same cross-platform dedupe switch in both modes (SC-002)", () => {
-    const root = join(__dirname, "..", "..");
-    const single = readFileSync(join(root, "composables", "useDiscoveryExecution.ts"), "utf8");
-    const parallel = readFileSync(join(root, "composables", "useDiscoveryParallelFlow.ts"), "utf8");
-    // Both modes import the one switch function from the dialog module.
-    for (const source of [single, parallel]) {
-      expect(source).toMatch(/import \{[\s\S]*?crossPlatformDedupeEnabled[\s\S]*?\} from "\.\.\/components\/OneClickScreenDialog\.vue";/);
+  it("passes the same cross-platform dedupe switch through shared submission in both modes (SC-002)", async () => {
+    try {
+      for (const enabled of [true, false]) {
+        window.localStorage.setItem("cross_platform_dedupe_enabled", String(enabled));
+        expect(crossPlatformDedupeEnabled()).toBe(enabled);
+        const body = buildSearchSubmission({ ...baseInput, crossPlatformDedupe: crossPlatformDedupeEnabled() });
+        expect(body.cross_platform_dedupe).toBe(enabled);
+        const request = vi.fn(async () => ({ task_id: `task-${enabled}` })) as unknown as DiscoveryRequest;
+        await submitSearch(body, request);
+        expect(request).toHaveBeenCalledWith(
+          "/api/execute-search",
+          expect.objectContaining({ method: "POST", json: expect.objectContaining({ cross_platform_dedupe: enabled }) }),
+        );
+      }
+    } finally {
+      window.localStorage.removeItem("cross_platform_dedupe_enabled");
     }
-    // No second implementation of the storage key lookup.
-    const dialog = readFileSync(join(root, "components", "OneClickScreenDialog.vue"), "utf8");
-    expect(dialog).toMatch(/export function crossPlatformDedupeEnabled/);
-    for (const source of [single, parallel]) {
-      expect(source).not.toMatch(/localStorage\.getItem\(DEDUPE_STORAGE_KEY\)/);
-    }
-    // Single-platform sends it to /api/ai-screen, dual to /api/execute-search,
-    // both from the same function value.
-    expect(single).toContain("cross_platform_dedupe: crossPlatformDedupeEnabled()");
-    expect(parallel).toContain("const crossPlatformDedupe = crossPlatformDedupeEnabled();");
-    expect(parallel).toContain("crossPlatformDedupe,");
+    expect(crossPlatformDedupeEnabled()).toBe(true);
   });
 
   it("blocks an empty account pool before any Flow is created", async () => {

@@ -110,9 +110,9 @@ describe("useDiscoveryWorkflow（026 B078）", () => {
     sceneStore.persistToSession("test");
     workflow.persistWorkflowState();
 
-    const saved = JSON.parse(sessionStorage.getItem(WORKFLOW_KEY) as string);
-    expect(saved.pageScene.version).toBe(2);
-    expect(saved.pageScene.current["test::run-1::boss"].visibleCount).toBe(60);
+    const savedScene = JSON.parse(sessionStorage.getItem("career-scout-page-scene:test") as string);
+    expect(savedScene.version).toBe(2);
+    expect(savedScene.current["test::run-1::boss"].visibleCount).toBe(60);
   });
 
   it("清理已结束工作流时保留页面现场存档", () => {
@@ -124,9 +124,9 @@ describe("useDiscoveryWorkflow（026 B078）", () => {
 
     workflow.persistWorkflowState();
 
-    const saved = JSON.parse(sessionStorage.getItem(WORKFLOW_KEY) as string);
-    expect(saved.unfinished).toBeUndefined();
-    expect(saved.pageScene.current["test::run-1::boss"].selectedJobKey).toBe("boss:kept");
+    expect(sessionStorage.getItem(WORKFLOW_KEY)).toBeNull();
+    const savedScene = JSON.parse(sessionStorage.getItem("career-scout-page-scene:test") as string);
+    expect(savedScene.current["test::run-1::boss"].selectedJobKey).toBe("boss:kept");
   });
 
   it("分析完成后不等组件卸载也会保存现场，刷新仍能找回新结果", async () => {

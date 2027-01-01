@@ -35,7 +35,7 @@ export interface IslandLiveState {
   counts?: { matched: number; pending: number };
   /** attention 态红光类型（error/paused）。 */
   glow?: "error" | "paused" | "none";
-  platform: Platform;
+  platform: Platform | "all";
 }
 
 /** 打断 lane 内容（投递提醒 / NoticeBar 重要打断；普通反馈由接线层归一）。 */

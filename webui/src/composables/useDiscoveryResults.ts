@@ -1,5 +1,7 @@
 // 021 B8 T027：DiscoveryView results 动作层（自 DiscoveryView.vue script 原样搬运，函数体零改动，跨域引用经 deps 调用时解析）。
 // 031 B8：deps 形参类型 = discoveryDeps.ts 的 ResultsNeeds（跨域依赖契约）。
+import { nextTick } from "vue";
+import { PLATFORMS } from "../types";
 import type { Ref } from "vue";
 import type { DiscoveryState } from "./useDiscoveryState";
 import type { ResultsNeeds } from "./discoveryDeps";
@@ -20,7 +22,7 @@ import type {
   RoundContext,
   TaskSnapshot as ApiTaskSnapshot,
 } from "../types";
-import { currentHistoryIntent } from "../composables/resultHistory";
+import { currentHistoryIntent, invalidateHistoryRoundLoads } from "../composables/resultHistory";
 import type { HistoryRoundDetail } from "../composables/resultHistory";
 import JobWorkspace from "../components/JobWorkspace.vue";
 import type { PipelineResult, RoundStatusPayload } from "../discovery";
@@ -58,7 +60,8 @@ import { setThemePlatform } from "../composables/useTheme";
 import type { MergedLatestResult, FlowTaskLine, FetchLatestOutcome } from "./useDiscoveryState";
 import { hasLiveTaskState as hasLiveTaskStateInTrunk, unfinishedRoundStep, type StepId } from "./useDiscoveryState";
 import { useDiscoverySceneState } from "./useDiscoverySceneState";
-import { annotateResultRunSource, resetResultRunIds, setResultRunId } from "./discoveryResultSource";
+import { annotateResultRunSource, emptyResultRunSlots, resetResultRunIds, setResultRunId } from "./discoveryResultSource";
+import { latestRoundMode, type LatestRoundDescriptor } from "./useLatestRound";
 import type { SceneIdentity } from "../types";
 
 type CurrentFlowResultsFetcher = (flowId: string) => Promise<{
@@ -68,6 +71,10 @@ type CurrentFlowResultsFetcher = (flowId: string) => Promise<{
   result_status?: string;
   integrity?: IntegritySnapshot | null;
   tracks?: Array<Record<string, unknown>>;
+  started_at?: number;
+  finished_at?: number;
+  execution_config?: Record<string, unknown> | null;
+  round_context?: Record<string, unknown> | null;
   [key: string]: unknown;
 } | null>;
 type CurrentFlowSelection = Ref<string | null | undefined>;
@@ -82,6 +89,7 @@ export function useDiscoveryResults(
   const { activeCategory, activeStep, analysisReady, archiveHistoryLatest, currentRoundStatus, draftPlatform, exportBusy, feedbackBusyIds, groups, hideHistory, historyBackToLatest, historyMode, historyOpen, historyRound, isScrapedOnly, jdBusyIds, lifecycleDialogJob, lifecycleDialogOpen, locationDraft, pausedRunId, pipelineResult, pipelineResultRunId, platformBeforeHistory, platformState, profileFacts, profileId, profileSummary, recrawlBusy, recrawlSnapshot, recrawlTaskId, rejectedIds, resultEpoch, resultLoaded, resultPlatformFilter, resultRunIds, resultsPageSeen, resultsBootstrapPending, returningFromHistory, resumeAnalysisLandOnReturn, resumeAnalysisPhase, scrapeBusy, scrapeCompleted, scrapeSnapshot, scrapeTaskId, screenBusy, screenSnapshot, screenTaskId, showHistory, unfinishedWorkflowRestored, workflowEpoch } = state;
   const navigateStep = (step: string, options?: Parameters<DiscoveryState["navigateStep"]>[1]) => state.navigateStep(step, options);
   const sceneStore = useDiscoverySceneState();
+  let historyFlowOpenSeq = 0;
 
   function currentSceneIdentity(): SceneIdentity {
     return {
@@ -115,20 +123,6 @@ export function useDiscoveryResults(
     return String(currentFlowId?.value || "").trim();
   }
 
-  function readCurrentFlowSelection(): string {
-    return String(currentFlowSelection?.value || "").trim();
-  }
-
-  function flowRequestStillCurrent(
-    requestEpoch: number,
-    requestedFlowId: string,
-    requestedSelection: string,
-  ): boolean {
-    if (requestEpoch !== flowResultRequestEpoch) return false;
-    if (readCurrentFlowId() !== requestedFlowId) return false;
-    return !currentFlowSelection || readCurrentFlowSelection() === requestedSelection;
-  }
-
 
 function setPipelineResult(result: PipelineResult, opts?: { preservePresentation?: boolean }) {
   if (historyMode.value) return;
@@ -142,7 +136,7 @@ function setPipelineResult(result: PipelineResult, opts?: { preservePresentation
       // A Flow result is a merged all-platform projection; the first track
       // must not brand the page while the other track is still arriving.
       setThemePlatform("all");
-    } else if (platform === "boss" || platform === "zhilian") {
+    } else if ((PLATFORMS as readonly string[]).includes(String(platform))) {
       // 结果主题必须跟随当前结果快照，不读取新任务草稿平台。
       platformState.setResultPlatform(platform);
       setThemePlatform(platform);
@@ -215,24 +209,30 @@ async function loadLatestResult(opts?: { skipTerminalSnapshot?: boolean; preserv
   // 挡成 0/0/0/0；那份断点事实现由 hasUnfinishedRound 的 legacy 一支回答「要不要告警」）。
   if (!flowOwnedRound && (pausedRunId.value || scrapeBusy.value || screenBusy.value || recrawlBusy.value)) return;
   const requestEpoch = workflowEpoch.value;
-  const flowRequestEpoch = ++flowResultRequestEpoch;
-  const requestedFlowId = readCurrentFlowId();
-  const requestedSelection = readCurrentFlowSelection();
-  const outcome = requestedFlowId
-    ? await fetchCurrentFlowResult(requestedFlowId, () => flowRequestStillCurrent(
-      flowRequestEpoch, requestedFlowId, requestedSelection,
-    ))
-    : await fetchMergedLatestResult();
+  const outcome = await fetchMergedLatestResult();
   if (requestEpoch !== workflowEpoch.value) return;
   if (historyMode.value) return;
-  if (!flowRequestStillCurrent(flowRequestEpoch, requestedFlowId, requestedSelection)) return;
-  if (outcome.kind !== "ok") return;
-  const fetched = outcome.value;
+  let activeLoaded = false;
+  let resolvedOutcome: FetchLatestOutcome = outcome;
+  if (outcome.kind === "active") {
+    const activeFlowId = String(outcome.descriptor?.flow_id || "").trim();
+    if (!activeFlowId || outcome.descriptor?.legacy) return;
+    const seq = ++flowResultRequestEpoch;
+    resolvedOutcome = await fetchCurrentFlowResult(
+      activeFlowId,
+      () => seq === flowResultRequestEpoch
+        && requestEpoch === workflowEpoch.value && !historyMode.value,
+    );
+    if (resolvedOutcome.kind !== "ok") return;
+    activeLoaded = true;
+  }
+  if (resolvedOutcome.kind !== "ok") return;
+  const fetched = resolvedOutcome.value;
   const { newer } = fetched;
   // 单平台遗留轮次：活体任务换了抓取任务时，「最近结果」可能还是上一个任务的存档，不能拿它
   // 覆盖现场。Flow 轮次里 payload 已经按 Flow 同域过滤，且两条轨道各有自己的抓取任务 id，
   // 这条比较（拿其中一条去比单平台 scrapeTaskId）对并行轮没有意义。
-  if (!flowOwnedRound && hasLiveTaskState()
+  if (!flowOwnedRound && !activeLoaded && hasLiveTaskState()
     && newer.data.scrape_task_id && scrapeTaskId.value
     && newer.data.scrape_task_id !== scrapeTaskId.value) return;
   const live = hasLiveTaskState();
@@ -241,12 +241,34 @@ async function loadLatestResult(opts?: { skipTerminalSnapshot?: boolean; preserv
 }
 
 
+function sameResultContent(a: PipelineResult, b: PipelineResult): boolean {
+  const lists: Array<JobItem[]> = [a.jobs || [], b.jobs || []];
+  const keyOf = (job: JobItem) => {
+    const id = job.platform_job_id || job.job_id || (job as { id?: string }).id || job.canonical_url || "";
+    const flags = job as unknown as Record<string, unknown>;
+    return `${job.platform || ""}:${id}:${job.verdict || ""}:${flags._marked ? 1 : 0}:${flags._applied ? 1 : 0}`;
+  };
+  const sig = (jobs: JobItem[], dropped: JobItem[]) => `${jobs.length}/${dropped.length}|${jobs.map(keyOf).join(",")}|${dropped.map(keyOf).join(",")}`;
+  return Number(a.total_scraped || 0) === Number(b.total_scraped || 0)
+    && sig(lists[0], a.dropped || []) === sig(lists[1], b.dropped || []);
+}
+
 async function applyFetchedLatestResult(
   fetched: MergedLatestResult,
   opts?: { skipTerminalSnapshot?: boolean; preservePresentation?: boolean },
   live = hasLiveTaskState(),
 ) {
   const { merged, newer } = fetched;
+  // 已有有效四桶结果时，未筛快照（含后台/切目标迟到响应）不得把它顶成单桶「待筛选 N」。
+  // 真正开新抓取会先把 resultLoaded/pipelineResult 清空，届时自然放行纯抓取现场恢复。
+  const incomingScrapedOnly = newer.data.result_status === "scraped_only"
+    || String(newer.data.status || "") === "scraped_only";
+  if (incomingScrapedOnly && !historyMode.value
+    && pipelineResult.value && resultLoaded.value
+    && currentRoundStatus.value !== "scraped_only"
+    && ((pipelineResult.value.jobs?.length || 0) > 0 || (pipelineResult.value.dropped?.length || 0) > 0)) {
+    return;
+  }
   // 首屏对齐（契约 platform-schema.md「最近结果加载·首屏例外」）：只在这条
   // 「启动/刷新加载最近结果」路径、且无活动任务时，把草稿平台对齐到结果平台一次。
   // 必须早于 setPipelineResult：setDraftPlatform 按 B007 清空本轮抓取/筛选现场，
@@ -257,15 +279,16 @@ async function applyFetchedLatestResult(
   // filter_schema_version 触发后端 409）；草稿已是该平台时它直接返回。
   if (!readCurrentFlowId() && !live && !historyMode.value && !draftAlignedToResult) {
     const platform = (merged as PipelineResult & { platform?: string }).platform || "";
-    if (platform === "boss" || platform === "zhilian") {
+    if ((PLATFORMS as readonly string[]).includes(String(platform))) {
       draftAlignedToResult = true;
-      deps.setDraftPlatform(platform);
+      deps.setDraftPlatform(platform as Platform);
     }
   }
   pipelineResultRunId.value = newer.data.source_run_id || "";
   if (opts?.preservePresentation) {
     const previous = pipelineResult.value;
-    if (previous) {
+    const unchanged = Boolean(previous) && sameResultContent(previous!, merged);
+    if (previous && !unchanged) {
       const previousJobs = Array.isArray(previous.jobs) ? previous.jobs : [];
       const nextJobs = Array.isArray(merged.jobs) ? merged.jobs : [];
       const identity = (job: JobItem): string => {
@@ -284,7 +307,7 @@ async function applyFetchedLatestResult(
         return true;
       }).map((job) => latestByKey.get(identity(job)) || job);
     }
-    setPipelineResult(merged, { preservePresentation: true });
+    if (!unchanged) setPipelineResult(merged, { preservePresentation: true });
   } else {
     setPipelineResult(merged);
   }
@@ -472,118 +495,51 @@ async function syncRestoredRoundCounts(lines: FlowTaskLine[]) {
 
 
 async function fetchMergedLatestResult(): Promise<FetchLatestOutcome> {
+  const requestedProfile = String(deps.props.profileId || profileId.value || "").trim();
+  const requestEpoch = workflowEpoch.value;
+  const requestSeq = ++flowResultRequestEpoch;
+  const stillCurrent = () => requestSeq === flowResultRequestEpoch
+    && requestEpoch === workflowEpoch.value
+    && String(deps.props.profileId || profileId.value || "").trim() === requestedProfile;
+  if (!requestedProfile) return { kind: "empty" };
+  let descriptor: LatestRoundDescriptor;
   try {
-    const flowId = String(currentFlowId?.value || "").trim();
-    if (flowId) return await fetchCurrentFlowResult(flowId, () => readCurrentFlowId() === flowId);
-    const requestEpoch = workflowEpoch.value;
-    const query = deps.props.profileId
-      ? `?profile_id=${encodeURIComponent(deps.props.profileId)}`
-      : "";
-    const data = await apiRequest<{
-      has_result?: boolean;
-      source_run_id?: string;
-      platform?: "boss" | "zhilian";
-      result?: PipelineResult;
-      status?: string;
-      started_at?: number;
-      finished_at?: number;
-      execution_config?: Record<string, unknown> | null;
-      scrape_task_id?: string;
-      round_context?: Partial<RoundContext> | null;
-      integrity?: PipelineResult["integrity"];
-      // B096 V3：结果轮完成度由后端唯一派生，前端只读。
-      result_status?: string;
-      // 043：该轮是否已消费过"一次性提醒"（启动恢复闸门依据）。
-      notice_sent?: boolean;
-    }>(`/api/latest-pipeline-result${query}`);
-    if (requestEpoch !== workflowEpoch.value) return { kind: "stale" };
-    // 同上：中断不是活体，不再用 interruptedRunId 把 legacy 存档的本轮结果挡在门外。
-    if (scrapeBusy.value || screenBusy.value || recrawlBusy.value) return { kind: "stale" };
-    if (!data?.has_result || !data.result) return { kind: "empty" };
-    if (hasLiveTaskState() && scrapeTaskId.value && data.scrape_task_id
-      && data.scrape_task_id !== scrapeTaskId.value) return { kind: "stale" };
-    const platform = data.platform
-      || data.round_context?.platform
-      || data.result.jobs?.find((job) => job.platform)?.platform
-      || draftPlatform.value;
-    if (platform !== "boss" && platform !== "zhilian") return { kind: "stale" };
-    const newer = {
-      platform,
-      data: {
-        ...data,
-        // 旧快照/兼容桩缺 result_status 时仅以结果接口自身 status 兜底，绝不读轨道执行 status。
-        result_status: data.result_status || (data.status === "scraped_only" ? "scraped_only" : undefined),
-      },
-    };
-    const parts = [newer];
-
-    // 每个岗位标记来源 run（单岗位补抓/单 JD 动作需要定位来源）。
-    for (const part of parts) {
-      setResultRunId(resultRunIds.value, part.platform, part.data.source_run_id || "", { clearOthers: true });
-      if (!hasLiveTaskState()) {
-        deps.roundFlow.registerRoundContext(part.platform, part.data.round_context);
-      }
-      const runId = part.data.source_run_id || "";
-      for (const list of [part.data.result?.jobs, part.data.result?.dropped]) {
-        if (!Array.isArray(list)) continue;
-        for (const job of list) {
-          if (job && typeof job === "object") {
-            annotateResultRunSource(job, runId);
-            // 兼容旧快照缺 platform 字段：按查询平台回填（后端权威优先）。
-            if (!(job as JobItem).platform) (job as JobItem).platform = part.platform;
-          }
-        }
-      }
-    }
-
-    const sum = (key: "total_scraped" | "total_matched" | "total_kept" | "total_dropped") =>
-      parts.reduce((acc, part) => acc + Number((part.data.result as Record<string, unknown> | undefined)?.[key] || 0), 0);
-    const merged: PipelineResult = {
-      ...(newer.data.result as PipelineResult),
-      platform: newer.platform,
-      jobs: parts.flatMap((part) => (Array.isArray(part.data.result?.jobs) ? part.data.result!.jobs : [])),
-      dropped: parts.flatMap((part) => (Array.isArray(part.data.result?.dropped) ? part.data.result!.dropped : [])),
-      total_scraped: sum("total_scraped"),
-      total_matched: sum("total_matched"),
-      total_kept: sum("total_kept"),
-      total_dropped: sum("total_dropped"),
-      integrity: newer.data.integrity || (newer.data.result as PipelineResult | undefined)?.integrity || null,
-    };
-    // 019：跨平台重复簇——剔除行 extra.cross_platform_dup_of 反查合并 jobs 中
-    // 的对端保留条目，命中者挂运行时簇数据（复用 _result_run_id 惯例）；
-    // 未命中（对端条目随轮次顶替不可见）静默跳过，退化为剔除台账条目。
-    const jobsByPlatformKey = new Map<string, JobItem>();
-    for (const job of merged.jobs || []) {
-      if (job?.platform && job.platform_job_id) {
-        jobsByPlatformKey.set(`${job.platform}:${job.platform_job_id}`, job);
-      }
-    }
-    for (const drop of merged.dropped || []) {
-      const dupOf = (drop as JobItem).extra?.cross_platform_dup_of;
-      if (!dupOf || typeof dupOf !== "object") continue;
-      const head = jobsByPlatformKey.get(
-        `${String((dupOf as Record<string, unknown>).platform ?? "")}:${String((dupOf as Record<string, unknown>).platform_job_id ?? "")}`,
-      );
-      if (!head) continue;
-      (head._also_on_copies || (head._also_on_copies = [])).push({
-        platform: ((drop as JobItem).platform || head.platform) as NonNullable<JobItem["platform"]>,
-        salary: drop.salary || "",
-        source_url: String((drop as JobItem).canonical_url || drop.source_url || ""),
-        platform_job_id: drop.platform_job_id,
-      });
-    }
-    // 025 B078：暴露各平台最新轮状态（完成态判定用；无该平台轮则缺省）
-    const platformStatuses: Partial<Record<"boss" | "zhilian", string>> = {};
-    const platformResultStatuses: Partial<Record<"boss" | "zhilian", string>> = {};
-    for (const part of parts) {
-      platformStatuses[part.platform] = String(part.data.status ?? "");
-      platformResultStatuses[part.platform] = String(part.data.result_status || "unknown");
-    }
-    return { kind: "ok", value: { merged, newer, platformStatuses, platformResultStatuses } };
+    descriptor = await deps.fetchLatestRound(requestedProfile);
   } catch (error) {
     deps.notify(errorMessage(error, "上次结果暂时无法恢复"), "warning");
     return { kind: "failed" };
   }
+  if (!stillCurrent()) return { kind: "stale" };
+  try {
+    await deps.applyLatestRoundContext(descriptor);
+  } catch (error) {
+    deps.notify(errorMessage(error, "上次结果暂时无法恢复"), "warning");
+    return { kind: "failed", descriptor };
+  }
+  if (!stillCurrent()) return { kind: "stale", descriptor };
+  if (descriptor.state === "active") return { kind: "active", descriptor };
+  if (descriptor.state === "empty") return { kind: "empty", descriptor };
+  const targetFlowId = String(descriptor.flow_id || "").trim();
+  if (!targetFlowId) return { kind: "failed", descriptor };
+  const outcome = await fetchCurrentFlowResult(targetFlowId, stillCurrent);
+  if (!stillCurrent()) return { kind: "stale", descriptor };
+  if (outcome.kind !== "ok") return { ...outcome, descriptor } as FetchLatestOutcome;
+  return {
+    kind: "ok",
+    descriptor,
+    value: { ...outcome.value, latestRound: descriptor },
+  };
+}
+
+function toEpochMs(value: unknown): number | undefined {
+  if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
+  if (typeof value === "string" && value.trim()) {
+    const numeric = Number(value);
+    if (Number.isFinite(numeric)) return numeric;
+    const parsed = Date.parse(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return undefined;
 }
 
 /** Read the active B096 Flow projection without falling back to global latest results. */
@@ -599,6 +555,7 @@ async function fetchCurrentFlowResult(
         ok?: boolean;
         results?: {
           flow_id?: string;
+          profile_id?: string;
           selection?: string;
           status?: string;
           result_status?: string;
@@ -606,9 +563,13 @@ async function fetchCurrentFlowResult(
           tracks?: Array<Record<string, unknown>>;
           jobs?: JobItem[];
           screened_count?: number;
+          started_at?: number;
+          finished_at?: number;
+          execution_config?: Record<string, unknown> | null;
+          round_context?: Record<string, unknown> | null;
         };
       }>(
-        `/api/flows/${encodeURIComponent(flowId)}/results?profile_id=${encodeURIComponent(deps.props.profileId)}`,
+        `/api/flows/${encodeURIComponent(flowId)}/results?profile_id=${encodeURIComponent(deps.props.profileId || profileId.value)}`,
       )).results;
   } catch {
     // 与旧轮次恢复同一口径：读不到就说话，不能让用户对着一张空结果页自己猜。
@@ -621,16 +582,20 @@ async function fetchCurrentFlowResult(
   }
   if (flowResultFailureNotice === flowId) flowResultFailureNotice = "";
   if (!payload) return { kind: "stale" };
-  // The endpoint is scoped by the requested Flow.  A response for another
-  // Flow is stale even when its shape is otherwise valid.
+  // The endpoint is scoped by the requested Flow/profile.  A response for another
+  // Flow/profile is stale even when its shape is otherwise valid.
   if (String(payload.flow_id || "").trim() !== flowId) return { kind: "stale" };
+  const expectedProfile = String(deps.props.profileId || profileId.value || "").trim();
+  if (payload.profile_id && String(payload.profile_id).trim() !== expectedProfile) {
+    return { kind: "stale" };
+  }
   const tracks = Array.isArray(payload.tracks) ? payload.tracks : [];
   // 先算后验再提交：本轮的结果来源先在本地聚合，等调用方确认这条响应仍然新鲜
   // 才落进 state。迟到的 Flow 响应可以把结果整条丢掉，却不能顺手把上一流程的
   // run 写成「当前来源」——「重抓待确认」就按它定位 source_run_id。
-  const nextResultRunIds = { boss: "", zhilian: "" };
-  const parts = tracks.filter((track) => track.platform === "boss" || track.platform === "zhilian").map((track, index) => {
-    const platform = track.platform as "boss" | "zhilian";
+  const nextResultRunIds = emptyResultRunSlots();
+  const parts = tracks.filter((track) => (PLATFORMS as readonly string[]).includes(String(track.platform))).map((track, index) => {
+    const platform = track.platform as Platform;
     const jobs = Array.isArray(track.jobs) ? track.jobs as JobItem[] : [];
     const dropped = Array.isArray(track.dropped) ? track.dropped as JobItem[] : [];
     const resultRunId = String(track.result_run_id || "");
@@ -655,6 +620,10 @@ async function fetchCurrentFlowResult(
         screen_run_id: String(track.screen_run_id || ""),
         status: String(payload.status || ""),
         result_status: String(track.result_status || "unknown"),
+        started_at: toEpochMs(track.started_at ?? payload.started_at),
+        finished_at: toEpochMs(track.finished_at ?? payload.finished_at),
+        execution_config: payload.execution_config ?? null,
+        round_context: payload.round_context ?? null,
         result: {
           jobs,
           dropped,
@@ -711,38 +680,48 @@ async function fetchCurrentFlowResult(
   // 提交点：只有仍然新鲜的响应才允许改写结果来源；过期响应整条留给调用方丢弃。
   if (!isStillCurrent()) return { kind: "stale" };
   resetResultRunIds(resultRunIds.value);
-  for (const platform of ["boss", "zhilian"] as const) {
+  for (const platform of PLATFORMS) {
     if (nextResultRunIds[platform]) setResultRunId(resultRunIds.value, platform, nextResultRunIds[platform]);
   }
+  const topResultStatus = String(payload.result_status || "").trim();
   if (!metadataPart) {
     return { kind: "ok", value: {
       merged,
       newer: {
         platform: merged.platform!,
         data: {
-          status: payload.status, result_status: payload.result_status || undefined,
-          integrity: payload.integrity ?? null, result: { jobs: [], dropped: [] },
+          status: payload.status, result_status: topResultStatus || undefined,
+          integrity: payload.integrity ?? null,
+          started_at: toEpochMs(payload.started_at), finished_at: toEpochMs(payload.finished_at),
+          execution_config: payload.execution_config ?? null,
+          round_context: payload.round_context ?? null,
+          result: { jobs: [], dropped: [] },
         },
       },
       flowTaskLines,
     } };
   }
+  const metadataResultStatus = String(metadataPart.data.result_status || "").trim();
+  const platformStatuses: Record<string, string> = {};
+  const platformResultStatuses: Record<string, string> = {};
+  for (const part of parts) {
+    platformStatuses[part.platform] = String(part.data.status || "");
+    platformResultStatuses[part.platform] = String(part.data.result_status || "unknown");
+  }
   return { kind: "ok", value: {
     merged,
     newer: {
       platform: metadataPart.platform,
-      // 整轮状态与完整性只读后端整轮字段，不用选中的 metadata 轨代表整轮。
+      // 整轮状态与完整性只读后端整轮字段；旧单平台快照缺顶层字段时沿用轨道完成度。
       data: {
         ...metadataPart.data,
-        result_status: String(payload.result_status || "") || undefined,
+        result_status: topResultStatus
+          || (metadataResultStatus && metadataResultStatus !== "unknown" ? metadataResultStatus : undefined),
         integrity: payload.integrity ?? null,
       },
     },
-    platformStatuses: Object.fromEntries(parts.map((part) => [part.platform, part.data.status || ""])),
-    platformResultStatuses: Object.fromEntries(parts.map((part) => [
-      part.platform,
-      String((part.track as Record<string, unknown>).result_status || "unknown"),
-    ])),
+    platformStatuses,
+    platformResultStatuses,
     flowTaskLines,
   } };
 }
@@ -785,7 +764,7 @@ function closeHistoryDrawer() {
  */
 function currentRoundPlatform(): Platform {
   const resultPlatform = (pipelineResult.value as { platform?: string } | null)?.platform;
-  if (resultPlatform === "boss" || resultPlatform === "zhilian") return resultPlatform;
+  if ((PLATFORMS as readonly string[]).includes(String(resultPlatform))) return resultPlatform as Platform;
   return screenSnapshot.value?.platform
     || recrawlSnapshot.value?.platform
     || scrapeSnapshot.value?.platform
@@ -796,12 +775,14 @@ function currentRoundPlatform(): Platform {
 
 function enterHistoryRound(detail: HistoryRoundDetail) {
   // 当前轮现场先留在原身份键下，历史轮单独保存查看现场。
+  historyFlowOpenSeq += 1;
   sceneStore.getCurrent(currentSceneIdentity());
   rejectedIds.value = new Set();
   // Spec041 返工（真实验收失败项二）：进入历史前记下"当前轮平台"，历史轮平台
   // 只用于浏览展示，绝不改写当前轮的草稿平台与结果平台——否则退出历史后
   // 当前轮会顶着一个错的平台（真实现场：智联历史 → 回到 BOSS 空结果页）。
   if (!historyRound.value) platformBeforeHistory.value = currentRoundPlatform();
+  state.historyAggregateFlowId.value = "";
   // 035（真机问题③，FR-012）：历史浏览默认只读——先挂历史轮标记（同一时刻只有一个
   // 历史轮激活），展示数据直接装载，不经 setPipelineResult 的当前轮置位路径；
   // 待确认重抓是唯一复用原轮次 source_run_id 的写回入口。
@@ -851,6 +832,85 @@ function enterHistoryRound(detail: HistoryRoundDetail) {
 
 
 /**
+ * 聚合历史打开：拉 /api/flows/<flowId>/results 合流，把两平台轨道合并进第 04 页四桶。
+ * 直接写状态槽位（不走带 historyMode 守卫的 setPipelineResult / loadLatestResult）；
+ * historyRound.platform 保持 Platform 类型用于内部兼容，视图平台筛选与胶囊口径均为「全部」。
+ */
+async function enterHistoryFlow(flowId: string): Promise<boolean> {
+  const targetFlowId = String(flowId || "").trim();
+  if (!targetFlowId) return false;
+  sceneStore.getCurrent(currentSceneIdentity());
+  const wasInHistory = Boolean(historyRound.value);
+  const requestSeq = ++historyFlowOpenSeq;
+  const targetProfileId = profileId.value;
+  invalidateHistoryRoundLoads();
+  const intent = currentHistoryIntent();
+  const stillCurrent = () => requestSeq === historyFlowOpenSeq
+    && currentHistoryIntent() === intent
+    && profileId.value === targetProfileId;
+  const outcome = await fetchCurrentFlowResult(targetFlowId, stillCurrent);
+  if (outcome.kind !== "ok" || !stillCurrent()) return false;
+
+  // 若残留旧的 historyDetail，先清掉并等 watch(historyDetail) 在 historyRound 为空时跑完，
+  // 否则它会把「detail 变空」当成用户点「回到最新」而触发 returnToLatest 退掉聚合现场。
+  const previousRound = historyRound.value;
+  historyRound.value = null;
+  historyBackToLatest();
+  const resetIntent = currentHistoryIntent();
+  await nextTick();
+  if (requestSeq !== historyFlowOpenSeq || currentHistoryIntent() !== resetIntent || profileId.value !== targetProfileId) {
+    if (!historyRound.value) historyRound.value = previousRound;
+    return false;
+  }
+
+  const merged = outcome.value.merged;
+  rejectedIds.value = new Set();
+  if (!wasInHistory) platformBeforeHistory.value = currentRoundPlatform();
+  state.historyAggregateFlowId.value = targetFlowId;
+  historyRound.value = {
+    runId: targetFlowId,
+    platform: (PLATFORMS as readonly string[]).includes(String(merged.platform))
+      ? (String(merged.platform) as Platform)
+      : "boss",
+    status: String(outcome.value.newer.data.result_status || "done"),
+    jobCount: Number(merged.total_kept ?? (merged.jobs || []).length),
+    integrity: merged.integrity || null,
+  };
+  // fetchCurrentFlowResult 已给各轨岗位分别标好本轨 _result_run_id 并写入两轨 resultRunIds；
+  // 这里不再用单平台 clearOthers 覆盖，保持两轨来源可用于重抓与 CSV 导出。
+  pipelineResult.value = { ...merged, ok: true };
+  resultEpoch.value += 1;
+  resultPlatformFilter.value = "all";
+  const rawTracks = (merged as PipelineResult & { flow_tracks?: Array<Record<string, unknown>> }).flow_tracks;
+  const tracks = Array.isArray(rawTracks) ? rawTracks : [];
+  for (const track of tracks) {
+    const platform = String(track.platform || "");
+    const rid = String(track.result_run_id || "");
+    if (rid && (PLATFORMS as readonly string[]).includes(String(platform))) setResultRunId(resultRunIds.value, platform as Platform, rid);
+  }
+  pipelineResultRunId.value = "";
+  platformState.setResultPlatform(null);
+  setThemePlatform("all");
+  state.setParallelAllSelected(true);
+  analysisReady.value = true;
+  scrapeCompleted.value = true;
+  resultLoaded.value = true;
+  resultsBootstrapPending.value = false;
+  currentRoundStatus.value = outcome.value.newer.data.result_status === "scraped_only" ? "scraped_only" : "screened";
+  const aggGroups = partitionPipelineResult(merged);
+  activeCategory.value = isScrapedOnly.value ? "matched"
+    : aggGroups.matched.length ? "matched"
+    : aggGroups.uncertain.length ? "uncertain"
+    : aggGroups.unmatched.length ? "unmatched"
+    : "dropped";
+  state.setNavigationManualHold(false);
+  navigateStep("results", { source: "system" });
+  hideHistory();
+  return true;
+}
+
+
+/**
  * 退出历史、回到当前轮现场，并返回"真实落点步骤"（供灵动岛导航使用）。
  * 返回 null 表示本次没有完成退出（并发点击 / 用户又点了别的轮次）：调用方
  * 不得据此再改步骤，避免制造空结果页。
@@ -874,22 +934,25 @@ async function returnToLatest(): Promise<StepId | null> {
   }
   returningFromHistory.value = true;
   try {
-    // 先拿到最新结果，再清理历史展示。请求期间继续保留历史轮次，避免
-    // pipelineResult 被置空后渲染出一个数字全为 0 的临时 04 页面。
-    // 035：未结束任务存在时不请求结果，直接回到任务真实进度页。
+    // 固定协议：描述符 → 应用上下文并同步 Flow 投影 → active 进度导航 / completed 按
+    // descriptor.flow_id 直读 / empty 空态；结果到达前保留历史现场。
     const liveStep = unfinishedRoundStep(state);
     const intent = currentHistoryIntent();
-    const outcome: FetchLatestOutcome | null = liveStep ? null : await fetchMergedLatestResult();
-    // 等结果期间用户又点了一轮历史（或又发起一次回最新）：放弃本次，
-    // 迟到的「最新」不允许覆盖用户后来选中的轮次。
+    const outcome = await fetchMergedLatestResult();
+    // 等结果期间用户又点了一轮历史（或又发起一次回最新）：放弃本次。
     if (currentHistoryIntent() !== intent) return null;
     // 主动作废静默保持现场；请求失败保留历史现场与 fetch 层已有的重试提示。
-    if (outcome && (outcome.kind === "stale" || outcome.kind === "failed")) return null;
-    const okRunIds = outcome?.kind === "ok" ? { ...resultRunIds.value } : null;
+    if (outcome.kind === "stale" || outcome.kind === "failed") return null;
+    const okRunIds = outcome.kind === "ok" ? { ...resultRunIds.value } : null;
+    const descriptor = outcome.descriptor
+      || (outcome.kind === "ok" ? outcome.value.latestRound : undefined);
+    const mode = descriptor ? latestRoundMode(descriptor) : null;
 
     platformBeforeHistory.value = null;
+    state.historyAggregateFlowId.value = "";
     historyRound.value = null;
     historyBackToLatest();
+    // 回到最新不恢复旧分类/筛选/滚动状态，平台筛选归位到全部。
     resultPlatformFilter.value = "all";
     pipelineResult.value = null;
     pipelineResultRunId.value = "";
@@ -900,26 +963,34 @@ async function returnToLatest(): Promise<StepId | null> {
     currentRoundStatus.value = "";
     rejectedIds.value = new Set();
     // 没有可恢复结果时也要回到当前轮平台，不能把历史轮的品牌色留在新轮页面。
-    setThemePlatform(currentFlowId?.value ? "all" : restorePlatform);
+    setThemePlatform(mode === "all" ? "all"
+      : (PLATFORMS as readonly string[]).includes(String(mode)) ? mode as Platform
+        : (currentFlowId?.value ? "all" : restorePlatform));
 
-    if (liveStep) {
-      scrapeCompleted.value = liveStep === "screen";
-      navigateStep(liveStep, { source: "system" });
-      return liveStep;
+    if (outcome.kind === "active") {
+      const activeTarget = unfinishedRoundStep(state) || liveStep
+        || activeStepForDescriptor(descriptor) || "search";
+      scrapeCompleted.value = activeTarget === "screen";
+      navigateStep(activeTarget, { source: "system" });
+      return activeTarget;
     }
     // 分析中/失败时，拉到的可能还是旧轮结果；分析状态优先，不能误进第四页。
-    if (outcome?.kind === "ok" && (resumePhase === "idle" || resumePhase === "succeeded")) {
+    if (outcome.kind === "ok" && (resumePhase === "idle" || resumePhase === "succeeded")) {
       await applyFetchedLatestResult(outcome.value);
       // 上面先拉后清清空了槽位，这里用拉取时的新鲜归属显式恢复两平台来源。
-      if (okRunIds) {
-        for (const p of ["boss", "zhilian"] as const) {
-          if (okRunIds[p]) setResultRunId(resultRunIds.value, p, okRunIds[p]);
-        }
+      for (const p of PLATFORMS) {
+        const runId = okRunIds?.[p] || descriptor?.result_run_ids?.[p] || "";
+        if (runId) setResultRunId(resultRunIds.value, p, runId);
       }
       navigateStep("results", { source: "system" });
       return "results";
     }
 
+    if (liveStep && outcome.kind === "empty") {
+      scrapeCompleted.value = liveStep === "screen";
+      navigateStep(liveStep, { source: "system" });
+      return liveStep;
+    }
     // 没有任务和最新结果时，才按简历分析自己的真实进度落点。
     // 分析成功可能早已推进到后续完整流程，不能用旧的 succeeded 状态
     // 把已经完成的最新结果页覆盖成第二页。
@@ -941,12 +1012,26 @@ async function returnToLatest(): Promise<StepId | null> {
   }
 }
 
+function activeStepForDescriptor(descriptor?: LatestRoundDescriptor): StepId | "" {
+  const tracks = descriptor?.tracks || [];
+  const stageOf = (track: { stage?: string | null }) => String(track.stage || "").toLowerCase();
+  if (tracks.some((track) => /ai|screen|match|judge/.test(stageOf(track)))) return "screen";
+  if (tracks.some((track) => /scrape|search/.test(stageOf(track)))) return "search";
+  const statuses = tracks.map((track) => String(track.status || "").toLowerCase());
+  if (statuses.some((status) => ["done", "succeeded"].includes(status))
+    && statuses.some((status) => status === "failed")) return "screen";
+  if (statuses.some((status) => ["queued", "running", "paused", "interrupted", "failed"].includes(status))) {
+    return "search";
+  }
+  return "";
+}
+
 // B038：历史未筛选轮补筛——退出历史模式，挂载父抓取任务与画像后
 // 复用现有"开始 AI 筛选"全流程；后端把结果升级回同一轮次。
 
 
-function onResultPlatformFilterChange(value: "all" | "boss" | "zhilian") {
-  if (historyMode.value) return;
+function onResultPlatformFilterChange(value: "all" | Platform) {
+  if (historyMode.value && !state.isAggregateHistory.value) return;
   resultPlatformFilter.value = value;
 }
 
@@ -955,10 +1040,10 @@ async function exportResultCsv() {
   if (exportBusy.value) return;
   exportBusy.value = true;
   try {
-    // A Flow result may contain one result snapshot per platform. Export both
-    // track-owned snapshots so the CSV matches the current merged result page.
-    const flowRunIds = [...new Set([resultRunIds.value.boss, resultRunIds.value.zhilian]
-      .map((value) => String(value || "").trim())
+    // A Flow result may contain one result snapshot per platform. Export every
+    // track-owned snapshot so the CSV matches the current merged result page.
+    const flowRunIds = [...new Set(PLATFORMS
+      .map((platform) => String(resultRunIds.value[platform] || "").trim())
       .filter(Boolean))];
     const singlePlatform = !historyMode.value && resultPlatformFilter.value !== "all"
       ? resultPlatformFilter.value : null;
@@ -989,8 +1074,8 @@ async function exportResultCsv() {
       }
     }
     const missingTracks = (singlePlatform || flowRunIds.length)
-      ? [...displayedPlatforms].filter((platform) => (platform === "boss" || platform === "zhilian")
-        && !String(resultRunIds.value[platform] || "").trim())
+      ? [...displayedPlatforms].filter((platform) => (PLATFORMS as readonly string[]).includes(String(platform))
+        && !String(resultRunIds.value[platform as Platform] || "").trim())
       : [];
     const missingQuery = missingTracks.length
       ? `${query ? "&" : "?"}missing_tracks=${missingTracks.map(encodeURIComponent).join(",")}`
@@ -1272,6 +1357,7 @@ return {
   toggleHistoryDrawer,
   closeHistoryDrawer,
   enterHistoryRound,
+  enterHistoryFlow,
   returnToLatest,
   onResultPlatformFilterChange,
   exportResultCsv,

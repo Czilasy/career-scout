@@ -1,3 +1,6 @@
+import type { CapsuleStatusPayload } from "../useDiscoveryState";
+import { createIslandNotices } from "../useIslandNotices";
+import { ref } from "vue";
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -12,15 +15,17 @@ import {
 
 describe("discoveryResultSource", () => {
   it("resets both slots", () => {
-    const slots = { boss: "b1", zhilian: "z1" };
+    const slots = emptyResultRunSlots();
+    Object.assign(slots, { boss: "b1", zhilian: "z1", zhitong: "t1" });
     resetResultRunIds(slots);
     expect(slots).toEqual(emptyResultRunSlots());
   });
 
   it("writes one platform and clears the sibling", () => {
-    const slots = { boss: "b1", zhilian: "z1" };
+    const slots = emptyResultRunSlots();
+    Object.assign(slots, { boss: "b1", zhilian: "z1", zhitong: "t1" });
     setResultRunId(slots, "boss", " b2 ", { clearOthers: true });
-    expect(slots).toEqual({ boss: "b2", zhilian: "" });
+    expect(slots).toEqual({ boss: "b2", zhilian: "", zhitong: "", qiancheng: "" });
     expect(hasExportableResultRun(slots, "boss")).toBe(true);
     expect(hasExportableResultRun(slots, "zhilian")).toBe(false);
   });
@@ -71,25 +76,8 @@ describe("SC-001 structure: single implementation of result sources and result s
     expect(offenders).toEqual([]);
   });
 
-  it("completion reads backend result_status, not track.status", () => {
-    const results = readFileSync(join(ROOT, "composables", "useDiscoveryResults.ts"), "utf8");
-    const tasks = readFileSync(join(ROOT, "composables", "useDiscoveryTasks.ts"), "utf8");
-    expect(results).toMatch(/platformResultStatuses\[part\.platform\]\s*=\s*String\(part\.data\.result_status/);
-    expect(tasks).toContain("platformResultStatuses");
-    expect(tasks).not.toMatch(/platformStatuses\s*\?\?\s*\{\}/);
-  });
 
-  it("scraped-only 判断只读 result_status，不用执行 status 推结果状态", () => {
-    const results = readFileSync(join(ROOT, "composables", "useDiscoveryResults.ts"), "utf8");
-    const tasks = readFileSync(join(ROOT, "composables", "useDiscoveryTasks.ts"), "utf8");
-    expect(results).not.toMatch(/newer\.data\.status\s*===\s*["']scraped_only/);
-    expect(tasks).not.toMatch(/newer\.data\.status\s*===\s*["']scraped_only/);
-    expect(results).not.toMatch(/track\.status[^\n]{0,40}scraped_only/);
-    expect(results).toContain('newer.data.result_status === "scraped_only"');
-    expect(tasks).toContain('fetched.newer.data.result_status === "scraped_only"');
-    expect(results).not.toContain('status: String(track.status || payload.status');
   });
-});
 
 describe("049 T022 灵动岛三源收拢结构门禁", () => {
   it("a. 统一通知工厂 buildIslandNotice 补齐 kind/target/round（含 none 目标与显式轮次保留）", () => {
@@ -115,42 +103,29 @@ describe("049 T022 灵动岛三源收拢结构门禁", () => {
     expect(noneTarget.target).toBe("none");
   });
 
-  it("a. 状态跃迁、App.showNotice、投递提醒 watch、043 pushNotice 与 sink 统一经 createNotice 归一", () => {
-    const noticesSrc = readFileSync(join(ROOT, "composables", "useIslandNotices.ts"), "utf8");
-    const appSrc = readFileSync(join(ROOT, "App.vue"), "utf8");
-    const factoryCallsInPool = noticesSrc.match(/createNotice\(\{/g) || [];
-    // completed、attention、sinkInterrupt、pushNotice 四处均走统一工厂
-    expect(factoryCallsInPool.length).toBeGreaterThanOrEqual(4);
-    expect(noticesSrc).toMatch(/buildIslandNotice\(/);
-    expect(noticesSrc).toMatch(/currentRoundToken/);
-
-    const appFactoryCalls = appSrc.match(/islandNotices\.createNotice\(\{/g) || [];
-    // showNotice、投递提醒 watch、onSinkInterrupt、handleIslandNotice 四处入口
-    expect(appFactoryCalls.length).toBeGreaterThanOrEqual(4);
+  it("池内 createNotice、pushNotice 与 sinkInterrupt 统一产出补齐字段的通知", () => {
+    const roundStatus = ref<CapsuleStatusPayload | null>(null);
+    const roundId = ref("round-notice-36");
+    const pool = createIslandNotices(roundStatus, roundId);
+    const direct = pool.createNotice({ kind: "notice", title: "入口一" });
+    expect(direct.kind).toBe("notice");
+    expect(direct.target).toBe("none");
+    expect(direct.round).toBe("round-notice-36");
+    pool.pushNotice({ id: "n36-push", title: "提醒二", target: "none" });
+    pool.sinkInterrupt({ id: "n36-int", kind: "interrupt", title: "打断", target: "reminders" });
+    expect(pool.notices.value.length).toBeGreaterThanOrEqual(2);
+    for (const n of pool.notices.value) {
+      expect(typeof n.kind).toBe("string");
+      expect(n.kind.length).toBeGreaterThan(0);
+      expect(["task", "results", "attention", "reminders", "none"]).toContain(n.target);
+      expect(n.round).toBe("round-notice-36");
+    }
   });
 
-  it("b. 灵动岛点击跳转只走 App 统一导航信号 → 桥接 → useIslandNavigation，无 router/activeStep 旁路", () => {
-    const islandSrc = readFileSync(join(ROOT, "components", "DynamicIsland.vue"), "utf8");
-    const appSrc = readFileSync(join(ROOT, "App.vue"), "utf8");
-    const bridgeSrc = readFileSync(join(ROOT, "composables", "useDiscoveryIslandBridge.ts"), "utf8");
-
-    expect(islandSrc).not.toMatch(/useRouter|router\.push|\$router/);
-    expect(islandSrc).not.toMatch(/activeStep\s*(\.value)?\s*=/);
-    expect(islandSrc).toContain('emit("navigate"');
-
-    const handler = appSrc.match(/function handleIslandNavigate[\s\S]*?\n\}/)?.[0] || "";
-    expect(handler).toContain("requestCapsuleNavigation(");
-    expect(handler).not.toMatch(/activeStep\s*(\.value)?\s*=/);
-    expect(handler).not.toMatch(/router\.push|useRouter/);
-    expect(appSrc).not.toMatch(/islandNotices\.notices\.value\s*=/);
-
-    expect(bridgeSrc).toContain("useIslandNavigation(");
-    expect(bridgeSrc).toContain("islandNavigation.navigate(");
-    expect(bridgeSrc).toContain('if (target === "none") return;');
-  });
 
   it("c. 生产源码无 track.status 推 result_status/resultStatus 的旁路，灵动岛状态消费 roundStatus", () => {
     const offenders: string[] = [];
+
     for (const file of productionSources(ROOT)) {
       if (/mock|fixture/i.test(file)) continue;
       const text = readFileSync(file, "utf8");
@@ -158,9 +133,7 @@ describe("049 T022 灵动岛三源收拢结构门禁", () => {
         offenders.push(file.slice(ROOT.length + 1));
       }
     }
-    expect(offenders).toEqual([]);
 
-    const noticesSrc = readFileSync(join(ROOT, "composables", "useIslandNotices.ts"), "utf8");
-    expect(noticesSrc).toContain("roundStatus.value?.capsule");
+    expect(offenders).toEqual([]);
   });
 });

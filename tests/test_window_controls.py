@@ -20,6 +20,39 @@ if str(_PROJECT_ROOT) not in sys.path:
 from packaging import window_controls, window_interaction, window_metrics
 
 
+# Spec 053 FR-012 / data-model §6 跳过登记（与下方 4 个类级 skipUnless 一一对应）。
+SKIP_RECORDS: tuple[dict[str, object], ...] = (
+    {
+        "test": "NativePrimitiveTests",
+        "condition": 'sys.platform == "win32"',
+        "reason": "验证 ctypes.windll.user32 真实 Win32 原语（GetCursorPos/GetAsyncKeyState/SetWindowPos）符号解析与封送，mock ctypes 无法替代真实 DLL 调用",
+        "coverage_gap": "非 Windows 上 _cursor_pos 走守卫早退返回 None，Win32 原语真实可调性未在非 Windows 覆盖",
+        "shipped_on_other_platform": False,
+    },
+    {
+        "test": "BeginInteractionGuardTests",
+        "condition": 'sys.platform == "win32"',
+        "reason": "begin_move/begin_resize 在非 Windows 先早退 unsupported_platform，先于 busy/maximized 守卫分支，补丁状态无法改变该真实平台分支顺序",
+        "coverage_gap": "非 Windows 统一返回 unsupported_platform（行为正确），Win32 引擎内 busy/maximized 拒绝优先级未在非 Windows 覆盖",
+        "shipped_on_other_platform": False,
+    },
+    {
+        "test": "DesktopInteractionApiTests",
+        "condition": 'sys.platform == "win32"',
+        "reason": "遵循 T037/T054 冻结的 4 处类级装饰器基线保留类级跳过；类内 5 个纯 js_api 方法本身可在非 Windows 通过，macOS 发布路径由其它未跳过用例覆盖 js_api 注入契约",
+        "coverage_gap": "非 Windows 整类 5 个纯逻辑用例被类级装饰器一并跳过，形成本可跨平台覆盖的轻微缺口",
+        "shipped_on_other_platform": True,
+    },
+    {
+        "test": "AdapterInstallTests",
+        "condition": 'sys.platform == "win32"',
+        "reason": "install_window_adapter 非 Windows 早退 unsupported_platform，后续依赖真实 Win32 SetWindowLongPtrW WndProc 钩子链与 HWND，mock 平台判断会测到被改的控制流",
+        "coverage_gap": "非 Windows 未覆盖 WndProc 唯一钩子安装、幂等缓存、HWND 缺失与 hook 失败重试语义",
+        "shipped_on_other_platform": False,
+    },
+)
+
+
 class _FakeWindow:
     """模拟 pywebview Window 对象，记录各方法调用。"""
 
@@ -373,7 +406,14 @@ class CanResizeTests(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == "win32", "宿主交互引擎为 Windows 专属")
 class NativePrimitiveTests(unittest.TestCase):
-    """原生原语可用性：防止「Win32 调用被兜底吞掉、引擎静默退出」再次发生。"""
+    """原生原语可用性：防止「Win32 调用被兜底吞掉、引擎静默退出」再次发生。
+
+    SkipRecord（Spec 053 FR-011/FR-012）：
+    - 条件：@unittest.skipUnless(sys.platform == "win32", "宿主交互引擎为 Windows 专属")
+    - 保留原因：本类验证的是原生 Win32 user32 原语真实可调，而非 Python 逻辑：`_cursor_pos`/`_left_button_down`/`apply_rect` 在 window_interaction.py 内显式 `if sys.platform != 'win32'` 提前返回 None/False，随后走 `ctypes.windll.user32.GetCursorPos` / `GetAsyncKeyState` / `SetWindowPos` 真实 Win32 DLL 与 HWND。用替身 mock 掉 ctypes 只能证明 mock 自己被调用，无法证明 Win32 符号解析、句柄/结构体封送可用——本类注释明确针对的真实缺陷正是漏 import ctypes 被 except 吞掉导致拖拽静默失效，只有真 user32 能抓。
+    - 非 Windows 覆盖缺口：非 Windows 上 `_cursor_pos` 直接返回 None，因此 `assertIsInstance(point, tuple)` 必挂；`_left_button_down` 返回 False、apply_rect(0,(0,0,0,0)) 返回 False 虽碰巧符合断言，但只证明守卫分支，没覆盖 Win32 原语。
+    - 非 Windows 是否发布该行为：否
+    """
 
     def test_cursor_pos_returns_screen_point(self):
         """指针读取必须真的可用（曾因漏 import ctypes 静默返回 None，拖拽全失效）。"""
@@ -395,7 +435,14 @@ class NativePrimitiveTests(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == "win32", "宿主交互引擎为 Windows 专属")
 class BeginInteractionGuardTests(unittest.TestCase):
-    """交互入口的守卫路径（不触发真实循环）。"""
+    """交互入口的守卫路径（不触发真实循环）。
+
+    SkipRecord（Spec 053 FR-011/FR-012）：
+    - 条件：@unittest.skipUnless(sys.platform == "win32", "宿主交互引擎为 Windows 专属")
+    - 保留原因：被测 `begin_move`/`begin_resize` 是 Win32 宿主交互引擎入口（window_interaction.py:483-545），依赖平台分支、`_INTERACTION` 状态与后续 `find_main_hwnd_pid`/Win32 循环。在非 Windows 下 `begin_move` 与 `begin_resize`（方向合法时）先检查 `sys.platform != 'win32'` 并返回 `{'ok': False, 'error': 'unsupported_platform'}`，先于 `_INTERACTION['active']`（busy）和 `can_resize`（maximized）守卫——补丁 busy 状态无法让非 Windows 走到被测守卫分支，模拟出来只是改源码分支而不是测真实代码。
+    - 非 Windows 覆盖缺口：非 Windows 下若强行删装饰器，`test_busy_rejects_second_interaction` 期望 `'busy'` 实得 `'unsupported_platform'`、`test_resize_rejected_when_maximized` 期望 `'maximized'` 实得 `'unsupported_platform'`；非 Windows 缺少的是 Win32 引擎在 busy/maximized 状态下的拒绝优先级验证（非 Windows 统一早退 unsupported_platform，行为本身正确）。
+    - 非 Windows 是否发布该行为：否
+    """
 
     def setUp(self):
         window_interaction._INTERACTION["active"] = False
@@ -436,7 +483,14 @@ class _FakeHwndFinder:
 
 @unittest.skipUnless(sys.platform == "win32", "宿主交互引擎为 Windows 专属")
 class DesktopInteractionApiTests(unittest.TestCase):
-    """js_api 入口与注入契约：DesktopJsApi 继承交互基类，只注入下划线属性。"""
+    """js_api 入口与注入契约：DesktopJsApi 继承交互基类，只注入下划线属性。
+
+    SkipRecord（Spec 053 FR-011/FR-012）：
+    - 条件：@unittest.skipUnless(sys.platform == "win32", "宿主交互引擎为 Windows 专属")
+    - 保留原因：严格说本类 5 个方法并没有调用 Win32 DLL：只测 `DesktopJsApi` mixin 暴露与 `no_window` 返回、`wire_desktop_api` 私有属性注入、以及 mock 了 `window_interaction.resolve_workarea` 后的 `_fallback_normal_rect` 几何计算。保留跳过是遵循 T037/T054 冻结的类级装饰器处置（4 处 SkipRecord 全部登记在本类），而不是因为无法模拟；若后续单独立项把这 5 个纯方法移到未跳过类，即可消除这部分覆盖缺口。当前不擅自改动装饰器，以免与 T037 任务口径不一致。
+    - 非 Windows 覆盖缺口：非 Windows 上整类 5 个纯逻辑用例被一并跳过（实测这些方法在非 Windows 逻辑下断言全部成立），形成的是「本可跨平台覆盖但因类级装饰器而未覆盖」的轻微缺口；macOS 上窗口 js_api 注入契约本已在发布路径中执行。
+    - 非 Windows 是否发布该行为：是
+    """
 
     def test_mixin_exposes_begin_methods(self):
         from packaging import desktop
@@ -497,7 +551,14 @@ class DesktopInteractionApiTests(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == "win32", "窗口适配器为 Windows 专属")
 class AdapterInstallTests(unittest.TestCase):
-    """安装合同：幂等、稳定失败码、不新增第二条 hook。"""
+    """安装合同：幂等、稳定失败码、不新增第二条 hook。
+
+    SkipRecord（Spec 053 FR-011/FR-012）：
+    - 条件：@unittest.skipUnless(sys.platform == "win32", "窗口适配器为 Windows 专属")
+    - 保留原因：`install_window_adapter`（packaging/window_controls.py）在缓存检查后立即 `if sys.platform != 'win32': return {'installed': False, 'reason': 'unsupported_platform', 'hwnd_found': False}`；后续安装链依赖 Win32 `SetWindowLongPtrW`/`GetWindowLongPtrW` WndProc 钩子与 `WM_GETMINMAXINFO`、真实 HWND（`ctypes.windll.user32`）。非 Windows 下即使注入 `hwnd_finder` 与 `hook_installer` 也进不到安装分支，mock 掉平台判断只会测到被改过的控制流而非真实 Win32 钩子链。
+    - 非 Windows 覆盖缺口：非 Windows 若强行执行，5 个用例全部期望 installed=True 或 hwnd_not_found/hook_failed，而实得 `installed=False, reason='unsupported_platform', hwnd_found=False`，全部失败；非 Windows 缺少的是 WndProc 唯一钩子安装、幂等缓存、HWND 缺失与 hook 失败重试语义的覆盖。
+    - 非 Windows 是否发布该行为：否
+    """
 
     def test_install_reports_success_once(self):
         win = _FakeWindow()

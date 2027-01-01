@@ -17,7 +17,6 @@ import unittest
 
 from scripts import login_state_cache as cache
 
-
 class LoginStateCacheTests(unittest.TestCase):
 
     def setUp(self):
@@ -67,9 +66,15 @@ class LoginStateCacheTests(unittest.TestCase):
         self.assertEqual(cache.read_login_state("acc1", "boss")["state"], "logged_in")
 
     def test_short_ttl_override(self):
-        cache.write_login_state("acc1", "boss", "logged_in")
-        time.sleep(0.05)
-        self.assertIsNone(cache.read_cached_state("acc1", "boss", ttl=0.01))
+        from unittest import mock
+
+        t0 = 1_700_000_000.0
+        with mock.patch("scripts.login_state_cache.time.time", return_value=t0):
+            cache.write_login_state("acc1", "boss", "logged_in")
+        with mock.patch("scripts.login_state_cache.time.time", return_value=t0 + 0.01):
+            self.assertEqual(cache.read_cached_state("acc1", "boss", ttl=0.01), "logged_in")
+        with mock.patch("scripts.login_state_cache.time.time", return_value=t0 + 0.02):
+            self.assertIsNone(cache.read_cached_state("acc1", "boss", ttl=0.01))
 
     def test_invalidate_single_platform(self):
         cache.write_login_state("acc1", "boss", "logged_in")
@@ -121,7 +126,6 @@ class LoginStateCacheTests(unittest.TestCase):
         self.assertEqual(snapshot["acc1"]["boss"]["state"], "logged_in")
         self.assertEqual(snapshot["acc1"]["zhilian"]["state"], "not_logged_in")
         self.assertEqual(snapshot["acc2"]["boss"]["state"], "unknown")
-
 
 if __name__ == "__main__":
     unittest.main()

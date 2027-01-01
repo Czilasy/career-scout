@@ -116,6 +116,31 @@ def salary_monthly_bounds(raw):
     monthly = re.search(r"(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*K", text, re.I)
     if monthly:
         return float(monthly.group(1)), float(monthly.group(2))
+    # 部分平台用「万/千」；按千元月薪归一，年和月都兼容。
+    annual = re.search(
+        r"年薪[^\d]{0,6}(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*万", text)
+    if annual:
+        return (
+            round(float(annual.group(1)) * 10 / 12 + 1e-9, 2),
+            round(float(annual.group(2)) * 10 / 12 + 1e-9, 2),
+        )
+    mixed = re.search(
+        r"(\d+(?:\.\d+)?)\s*千\s*-\s*(\d+(?:\.\d+)?)\s*万", text)
+    if mixed:
+        return float(mixed.group(1)), float(mixed.group(2)) * 10
+    annual_wan = re.search(
+        r"(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*万\s*/\s*年", text)
+    if annual_wan:
+        return (
+            round(float(annual_wan.group(1)) * 10 / 12 + 1e-9, 2),
+            round(float(annual_wan.group(2)) * 10 / 12 + 1e-9, 2),
+        )
+    wan = re.search(r"(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*万", text)
+    if wan:
+        return float(wan.group(1)) * 10, float(wan.group(2)) * 10
+    qian = re.search(r"(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*千", text)
+    if qian:
+        return float(qian.group(1)), float(qian.group(2))
     daily = re.search(r"(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*元/天", text)
     if daily:
         low = round(float(daily.group(1)) * 21.75 / 1000 + 1e-9, 2)

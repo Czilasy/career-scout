@@ -11,6 +11,7 @@ import { reactive, toValue, type MaybeRefOrGetter } from "vue";
 
 import { apiRequest } from "../api";
 import type { Platform } from "../types";
+import { PLATFORMS } from "../platformRegistry";
 
 /** 第 2 页的共用输入（一份，不按平台分）。 */
 export interface SearchDraftSlot {
@@ -246,9 +247,11 @@ export function useSearchDraftSlots(profileId?: MaybeRefOrGetter<string>) {
     reset,
     resetAll,
     hasStoredSlots,
-    /** 只读投影：两个平台指向同一份共用输入。 */
+    /** 只读投影：所有平台指向同一份共用输入。 */
     get byPlatform() {
-      return { boss: sharedSlot(), zhilian: sharedSlot() };
+      return Object.fromEntries(
+        PLATFORMS.map((platform) => [platform, sharedSlot()]),
+      ) as Record<Platform, SearchDraftSlot>;
     },
   };
 }

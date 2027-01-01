@@ -114,6 +114,12 @@ def normalize_detail_activity(platform, detail):
     """
     if not isinstance(detail, dict):
         return None
+    from webui.platforms_registry import get_platform_or_none
+
+    registry = get_platform_or_none(platform)
+    normalizer = getattr(registry, "activity_normalizer", None)
+    if callable(normalizer):
+        return normalizer(detail)
     if platform == "boss":
         return _normalize_boss(detail)
     if platform == "zhilian":

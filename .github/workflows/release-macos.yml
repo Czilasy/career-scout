@@ -1,9 +1,14 @@
-name: release-macos
+name: release
 
-# 与 Windows EXE 同版本发布：推 vX.Y.Z tag 后在 GitHub 的 macOS runner
-# 上构建 dmg（arm64，覆盖 Apple Silicon Mac；PyPI 依赖 wheel 无
-# universal2，无法双架构），自动挂到该 tag 对应的 Release（已有则
-# 附加，没有则创建）。构建机是 GitHub 的 Mac，维护者无需本地 macOS。
+# 双平台统一发布流水线（Spec 053 T064 / FR-033/FR-034/FR-035）：
+# 推 v* tag 后，第一步在构建之前核对版本与镜像清单一致性（release-preflight），
+# 再并行跑后端全量门禁（test-gate，Linux）与 Windows 平台差异子集门禁（test-gate-windows），
+# 随后 Windows EXE 与 macOS DMG 在云端并行构建；
+# 两个包都成功后，publish-mirror 先把两包同步到同一台镜像主机、同一份 manifest 的
+# win / mac 两条目（原子替换 manifest 并回读确认版本），成功后才由 publish-release
+# 把两包与各自 .sha256 一次挂到同一个 GitHub Release（任一环节失败不发布半套或缺镜像版本）。
+# workflow_dispatch 仅做构建前检查、测试与并行构建自检，不推镜像、不建 GitHub Release。
+# 本地维护者无需 Windows 打包机或 macOS 机器；外部推 tag 动作仍需单独授权。
 on:
   push:
     tags:
@@ -14,9 +19,99 @@ permissions:
   contents: write
 
 jobs:
-  # 发布前测试门禁：后端全量不过，不进入 DMG 构建与上传（FR-024）
-  test-gate:
+  # 发版流程第一步（无任何 needs，最先执行）：版本一致性 + 更新摘要 + 镜像清单一致性 + 原六段收口检查
+  release-preflight:
+    name: release-preflight
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 安装 uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+
+      - name: 安装项目依赖
+        run: uv sync --python 3.11
+
+      - name: 配置本地钩子路径（卫生测试依赖）
+        run: git config core.hooksPath hooks
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: webui/package-lock.json
+
+      - name: 安装前端依赖
+        working-directory: webui
+        run: npm ci
+
+      - name: 核对标签版本与项目版本一致
+        id: ver
+        shell: bash
+        run: |
+          PY_VER="$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' pyproject.toml | head -n1)"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG_VER="${GITHUB_REF_NAME#v}"
+            if [[ "$TAG_VER" != "$PY_VER" ]]; then
+              echo "::error file=pyproject.toml::标签版本 v$TAG_VER 与项目版本 $PY_VER 不一致"
+              exit 1
+            fi
+            echo "version=$TAG_VER" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=$PY_VER" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 核对 CHANGELOG 本版本更新摘要可在构建前生成
+        run: uv run python scripts/release_summary.py --version "${{ steps.ver.outputs.version }}" > /dev/null
+
+      - name: 拉取当前镜像清单快照（供前置一致性核对）
+        id: mirror
+        shell: bash
+        env:
+          MIRROR_HOST: ${{ vars.MIRROR_HOST }}
+        run: |
+          TARGET="$RUNNER_TEMP/mirror_manifest.json"
+          if [[ -n "${MIRROR_HOST:-}" ]]; then
+            if curl -fsSL --max-time 15 "http://${MIRROR_HOST}/manifest.json" -o "$TARGET"; then
+              echo "manifest_path=$TARGET" >> "$GITHUB_OUTPUT"
+            else
+              echo "警告：镜像 manifest.json 暂不可达（首次发布可能尚未生成），写入空对象继续结构核对"
+              echo '{}' > "$TARGET"
+              echo "manifest_path=$TARGET" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "未配置 vars.MIRROR_HOST，跳过远端镜像快照拉取"
+            echo "manifest_path=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 发布前收口检查（版本/卫生/前端/镜像清单，构建之前执行）
+        shell: bash
+        run: |
+          args=(-Version "${{ steps.ver.outputs.version }}")
+          if [[ "${{ github.event_name }}" != "push" ]]; then args+=(-SkipTagCheck); fi
+          if [[ -n "${{ steps.mirror.outputs.manifest_path }}" ]]; then
+            args+=(-MirrorManifestPath "${{ steps.mirror.outputs.manifest_path }}")
+          fi
+          pwsh scripts/release_check.ps1 "${args[@]}"
+
+  # 发布前测试门禁：后端全量不过，不进入 EXE/DMG 构建（保留原 FR-024 门禁）
+  test-gate:
+    name: test-gate
+    needs: release-preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
@@ -44,23 +139,133 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "20"
+          cache: "npm"
+          cache-dependency-path: webui/package-lock.json
 
       - name: 安装前端依赖
         working-directory: webui
         run: npm ci
 
-      # 前端产物 dist 不入库，用时现场构建；后端测试中有一组用例断言 dist 存在，
-      # 少了这一步会以 frontend_not_built 失败，DMG 门禁永远过不去。
       - name: 构建前端产物（后端全量测试前置）
         working-directory: webui
         run: npm run build
 
       - name: 后端全量测试
-        run: uv run python -m unittest discover -s tests
+        run: uv run python -m unittest discover -s tests -t .
+
+      - name: 前端测试
+        working-directory: webui
+        run: npm test
+
+  # Windows 平台差异门禁：Win32 原语/窗口钩子等 4 个类在 Linux 跳过，发布前必须在 Windows 实跑子集
+  test-gate-windows:
+    name: test-gate-windows
+    needs: release-preflight
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 安装 uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+
+      - name: 安装项目依赖
+        run: uv sync --python 3.11
+
+      - name: 配置本地钩子路径（卫生测试依赖）
+        run: git config core.hooksPath hooks
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: webui/package-lock.json
+
+      - name: 安装前端依赖
+        working-directory: webui
+        run: npm ci
+
+      - name: 构建前端产物（后端测试前置）
+        working-directory: webui
+        run: npm run build
+
+      - name: Windows 平台差异子集测试
+        run: uv run python -m tests.run_tier --include-file tests/windows_platform_subset.txt
+
+  build-exe:
+    name: build-exe
+    needs: [test-gate, test-gate-windows]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 安装 uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+
+      - name: 安装项目依赖
+        run: uv sync --python 3.11
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: webui/package-lock.json
+
+      - name: 安装前端依赖
+        working-directory: webui
+        run: npm ci
+
+      - name: 构建 EXE（注入镜像地址环境变量）
+        shell: pwsh
+        env:
+          CAREER_SCOUT_MIRROR_HOST: ${{ vars.MIRROR_HOST }}
+        run: pwsh packaging/build_exe.ps1
+
+      - name: 校验并暂存 EXE 产物
+        shell: pwsh
+        run: |
+          $ver = (Select-String -Path 'pyproject.toml' -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          $exe = ".release\CareerScout-v$ver.exe"
+          if (-not (Test-Path $exe)) { throw "缺少 EXE 产物: $exe" }
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          $rec = ((Get-Content "$exe.sha256" -Raw).Trim() -split '\s+')[0].ToLower()
+          if ($hash -ne $rec) { throw "EXE SHA256 校验不一致" }
+          New-Item -ItemType Directory -Path 'exe-artifact' -Force | Out-Null
+          Copy-Item $exe, "$exe.sha256" 'exe-artifact/'
+
+      - name: 上传 EXE 构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: CareerScout-windows-exe
+          path: exe-artifact/
+          if-no-files-found: error
 
   build-dmg:
-    needs: test-gate
+    name: build-dmg
+    needs: [test-gate, test-gate-windows]
     runs-on: macos-latest
+    timeout-minutes: 45
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
@@ -74,6 +279,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "20"
+          cache: "npm"
+          cache-dependency-path: webui/package-lock.json
 
       - name: 安装 uv
         uses: astral-sh/setup-uv@v4
@@ -83,17 +290,21 @@ jobs:
       - name: 安装项目依赖
         run: uv sync --python 3.11
 
-      - name: 构建 DMG
+      - name: 构建 DMG（注入镜像地址环境变量）
+        env:
+          CAREER_SCOUT_MIRROR_HOST: ${{ vars.MIRROR_HOST }}
         run: bash packaging/build_dmg.sh
 
       - name: 校验产物
         run: ls -lh .release/*.dmg
 
-      # dmg 自检：挂载镜像确认 .app 存在、主二进制架构正确、镜像完整性
+      # dmg 自检：挂载镜像确认 .app 存在、主二进制架构正确、版本与 pyproject 一致、镜像完整性
       - name: 自检 DMG 产物
         run: |
           set -euo pipefail
-          DMG="$(ls .release/*.dmg | head -n1)"
+          EXPECTED_VER="$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' pyproject.toml | head -n1)"
+          DMG=".release/CareerScout-v${EXPECTED_VER}.dmg"
+          test -f "$DMG" || { echo "缺少期望 DMG：$DMG"; exit 1; }
           hdiutil verify "$DMG"
           MOUNT=/tmp/ci-dmg-check
           rm -rf "$MOUNT"
@@ -102,46 +313,93 @@ jobs:
           BIN="$MOUNT/CareerScout.app/Contents/MacOS/CareerScout"
           test -f "$BIN" || { echo "app 主二进制缺失"; exit 1; }
           lipo -info "$BIN"
-          python3 -c "import plistlib,sys; p=plistlib.load(open('$MOUNT/CareerScout.app/Contents/Info.plist','rb')); print('version:', p.get('CFBundleShortVersionString')); assert p.get('CFBundleShortVersionString'), '版本号为空'"
+          python3 -c "import plistlib; p=plistlib.load(open('$MOUNT/CareerScout.app/Contents/Info.plist','rb')); v=p.get('CFBundleShortVersionString'); print('version:', v); assert v == '$EXPECTED_VER', f'版本不一致: {v} != $EXPECTED_VER'"
           hdiutil detach "$MOUNT"
           echo "DMG 自检通过"
 
-      - name: 生成 SHA256 校验文件
+      - name: 生成 SHA256 校验文件并暂存
         run: |
           cd .release
           for f in *.dmg; do shasum -a 256 "$f" > "$f.sha256"; done
-          ls -lh
-
-      # 留档便于排错（构建失败时下载 artifact 检查 dmg 内容）；
-      # upload-artifact 的 glob 不认 .release 隐藏目录，先拷到普通目录
-      - name: 上传构建产物（artifact）
-        run: |
+          cd ..
           mkdir -p dmg-artifact
           cp .release/*.dmg .release/*.dmg.sha256 dmg-artifact/
-      - uses: actions/upload-artifact@v4
+          ls -lh dmg-artifact
+
+      - name: 上传 DMG 构建产物（artifact）
+        uses: actions/upload-artifact@v4
         with:
           name: CareerScout-macos-dmg
-          path: |
-            dmg-artifact/*.dmg
-            dmg-artifact/*.sha256
+          path: dmg-artifact/
+          if-no-files-found: error
 
-      - name: 附加 DMG 到 Release
-        uses: softprops/action-gh-release@v2
+  # 先同步镜像（两包齐全 + 远程哈希核对 + 单次原子替换 manifest + 回读验证），成功后再挂 Release。
+  # 仅 tag push 执行：workflow_dispatch 只跑构建自检，绝不写生产镜像或建 Release。
+  publish-mirror:
+    name: publish-mirror
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    needs: [build-exe, build-dmg]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
         with:
-          files: |
-            .release/*.dmg
-            .release/*.sha256
-          draft: false
-          prerelease: false
+          python-version: "3.11"
 
-      # 同步到自建国内更新镜像（静态分发，应用内更新优先源）。
-      # 配置经仓库 vars/secrets 注入（FR-005：地址与账号不写进公开仓库）：
-      #   vars.MIRROR_HOST / vars.MIRROR_USER / vars.MIRROR_PATH
-      #   secrets.MIRROR_SSH_KEY / secrets.MIRROR_KNOWN_HOSTS（固化主机指纹，替代 ssh-keyscan）
-      # 任一缺失或同步失败不阻断发布，输出醒目提示。
-      - name: 同步 DMG 到更新镜像
-        continue-on-error: true
-        timeout-minutes: 45
+      - name: 安装 uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+
+      - name: 安装项目依赖
+        run: uv sync --python 3.11
+
+      - name: 下载 EXE 产物
+        uses: actions/download-artifact@v4
+        with:
+          name: CareerScout-windows-exe
+          path: .release
+
+      - name: 下载 DMG 产物
+        uses: actions/download-artifact@v4
+        with:
+          name: CareerScout-macos-dmg
+          path: .release
+
+      - name: 本地预演合并 manifest 并核对 win/mac 两条目与真实摘要
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER="$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' pyproject.toml | head -n1)"
+          python3 - "$VER" "$RUNNER_TEMP/merged_manifest.json" <<'PY'
+          import base64, hashlib, json, pathlib, subprocess, sys
+          sys.path.insert(0, "scripts")
+          from update_manifest import merge_manifest
+          ver, out_path = sys.argv[1], pathlib.Path(sys.argv[2])
+          summary_json = subprocess.check_output(
+              [sys.executable, "scripts/release_summary.py", "--version", ver],
+              text=True, encoding="utf-8",
+          ).strip()
+          summary_b64 = base64.b64encode(summary_json.encode("utf-8")).decode("ascii")
+          m = {}
+          for plat, ext in (("win", "exe"), ("mac", "dmg")):
+              name = f"CareerScout-v{ver}.{ext}"
+              data = pathlib.Path(".release", name).read_bytes()
+              sha = hashlib.sha256(data).hexdigest()
+              m = merge_manifest(m, ver, plat, name, sha, len(data), summary_b64)
+          assert m["latest"] == ver, m["latest"]
+          assert m["files"]["win"]["name"] == f"CareerScout-v{ver}.exe"
+          assert m["files"]["mac"]["name"] == f"CareerScout-v{ver}.dmg"
+          out_path.write_text(json.dumps(m, ensure_ascii=False, indent=2), encoding="utf-8")
+          print("本地合并预演通过：win/mac 条目与 latest 均为", ver)
+          PY
+
+      - name: 同步 EXE 与 DMG 到同一更新镜像（凭据缺失或失败硬阻断）
+        shell: bash
         env:
           MIRROR_SSH_KEY: ${{ secrets.MIRROR_SSH_KEY }}
           MIRROR_KNOWN_HOSTS: ${{ secrets.MIRROR_KNOWN_HOSTS }}
@@ -155,34 +413,82 @@ jobs:
             [ -n "${!v:-}" ] || missing="$missing $v"
           done
           if [ -n "$missing" ]; then
-            echo "=========================================================="
-            echo "!! 镜像同步跳过：仓库未配置以下 vars/secrets（不阻断发布） !!"
-            echo "!! 缺失项：$missing"
-            echo "=========================================================="
-            exit 0
+            echo "::error::镜像同步缺少必需 vars/secrets：$missing（拒绝在无镜像同步的情况下发布）"
+            exit 1
           fi
-          DMG="$(ls .release/*.dmg | head -n1)"
-          VERSION="${DMG#*v}"; VERSION="${VERSION%.dmg}"
-          SHA="$(shasum -a 256 "$DMG" | awk '{print $1}')"
-          SIZE="$(stat -f%z "$DMG")"
-          SSH_OPTS="-i ~/.ssh/mirror_deploy -o ConnectTimeout=15 -o ServerAliveInterval=5 -o ServerAliveCountMax=3"
-          mkdir -p ~/.ssh
-          printf '%s\n' "$MIRROR_SSH_KEY" > ~/.ssh/mirror_deploy
-          chmod 600 ~/.ssh/mirror_deploy
-          printf '%s\n' "$MIRROR_KNOWN_HOSTS" >> ~/.ssh/known_hosts
-          # 跨境链路不稳：限时长、断线即退，传完必须远程校验哈希，防止半截文件
-          for attempt in 1 2 3; do
-            scp $SSH_OPTS "$DMG" "$DMG.sha256" "$MIRROR_USER@$MIRROR_HOST:$MIRROR_PATH/" && break
-            [ "$attempt" = 3 ] && { echo "镜像上传三次均失败"; exit 1; }
-            echo "上传失败（第 $attempt 次），10 秒后重试"; sleep 10
+          VER="$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' pyproject.toml | head -n1)"
+          pwsh scripts/publish_mirror.ps1 -Version "$VER" -RequireAllPlatforms
+
+      - name: 回读镜像清单确认 win 与 mac 均指向本次版本
+        shell: bash
+        env:
+          MIRROR_HOST: ${{ vars.MIRROR_HOST }}
+        run: |
+          set -euo pipefail
+          VER="$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' pyproject.toml | head -n1)"
+          curl -fsSL --max-time 20 "http://${MIRROR_HOST}/manifest.json" -o "$RUNNER_TEMP/after_manifest.json"
+          python3 -c "import json; m=json.load(open('$RUNNER_TEMP/after_manifest.json')); assert m.get('latest')=='$VER', m.get('latest'); assert m['files']['win']['name']==f'CareerScout-v$VER.exe', m['files'].get('win'); assert m['files']['mac']['name']==f'CareerScout-v$VER.dmg', m['files'].get('mac'); print('远端镜像清单 win/mac 均已同步到 v$VER')"
+
+  # 镜像两条目确认就位后才把两包挂到同一 Release：任何前置失败都不会发布半套或缺镜像版本
+  publish-release:
+    name: publish-release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    needs: publish-mirror
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 下载 EXE 产物
+        uses: actions/download-artifact@v4
+        with:
+          name: CareerScout-windows-exe
+          path: .release
+
+      - name: 下载 DMG 产物
+        uses: actions/download-artifact@v4
+        with:
+          name: CareerScout-macos-dmg
+          path: .release
+
+      - name: 核对两平台产物与版本、SHA256 齐全
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER="$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' pyproject.toml | head -n1)"
+          cd .release
+          for f in "CareerScout-v${VER}.exe" "CareerScout-v${VER}.dmg"; do
+            test -f "$f" || { echo "缺少 $f"; exit 1; }
+            test -f "$f.sha256" || { echo "缺少 $f.sha256"; exit 1; }
+            sha256sum -c "$f.sha256"
           done
-          FILE="$(basename "$DMG")"
-          REMOTE_SHA="$(ssh $SSH_OPTS "$MIRROR_USER@$MIRROR_HOST" "sha256sum '$MIRROR_PATH/$FILE'" | awk '{print $1}')"
-          if [ "$REMOTE_SHA" != "$SHA" ]; then
-            echo "远程 DMG 哈希不一致（$REMOTE_SHA != $SHA），中止同步"; exit 1
-          fi
-          SUMMARY_JSON="$(python3 scripts/release_summary.py --version "$VERSION")"
-          SUMMARY_B64="$(printf '%s' "$SUMMARY_JSON" | base64 | tr -d '\n')"
-          ssh $SSH_OPTS "$MIRROR_USER@$MIRROR_HOST" \
-            "python3 ~/update_manifest.py '$VERSION' mac '$FILE' '$SHA' $SIZE '$SUMMARY_B64'"
-          echo "镜像已同步 mac 条目：v$VERSION"
+
+      - name: 从 CHANGELOG 提取本版本 Release Notes（与 CHANGELOG 同源）
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER="$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' pyproject.toml | head -n1)"
+          python3 - "$VER" "$RUNNER_TEMP/release_notes.md" <<'PY'
+          import pathlib, re, sys
+          ver, out = sys.argv[1], pathlib.Path(sys.argv[2])
+          lines = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8").splitlines()
+          start = next(i for i, ln in enumerate(lines) if re.match(rf"^## \[v?{re.escape(ver)}\](?:\s|$)", ln))
+          end = next((i for i in range(start + 1, len(lines)) if re.match(r"^## \[", lines[i])), len(lines))
+          body = "\n".join(lines[start + 1:end]).strip()
+          assert body, f"CHANGELOG {ver} 正文为空"
+          out.write_text(body + "\n", encoding="utf-8")
+          PY
+
+      - name: 将 EXE、DMG 与 CHANGELOG 说明一并挂到同一 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          body_path: ${{ runner.temp }}/release_notes.md
+          files: |
+            .release/*.exe
+            .release/*.exe.sha256
+            .release/*.dmg
+            .release/*.dmg.sha256
+          draft: false
+          prerelease: false

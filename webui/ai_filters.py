@@ -60,8 +60,13 @@ def _resolve_platform(platform=None, job=None):
     candidate = platform
     if not candidate and isinstance(job, dict):
         candidate = job.get("platform")
-    normalized = str(candidate or "boss").strip().lower()
-    return normalized if normalized in {"boss", "zhilian"} else "boss"
+    text = str(candidate or "").strip().lower()
+    if not text:
+        return "boss"
+    from webui.platforms import KNOWN_PLATFORM_KEYS
+    if text not in KNOWN_PLATFORM_KEYS:
+        raise ValueError(f"未知平台键: {text}")
+    return text
 
 
 def _platform_option_maps(platform, field):

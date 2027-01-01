@@ -6,6 +6,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from webui.latest_round import latest_run_ids, resolve_latest_round
 from webui.whitebox import WhiteboxService
 
 def _integrity_for_run(store, run_id: str, scrape_task_id: str = "") -> dict:
@@ -119,17 +120,26 @@ class ResultHistoryService:
     ) -> list[dict[str, Any]]:
         rows = self.store.list_history_rounds(platform, profile_id=profile_id)
         latest_ids: dict[str, str] = {}
-        for row in rows:
-            platform_key = str(row.get("platform") or "")
-            if platform_key and row.get("archived_at") is None and platform_key not in latest_ids:
-                latest_ids[platform_key] = str(row["id"])
+        latest_run_id_set: set[str] | None = None
+        if profile_id:
+            latest_run_id_set = latest_run_ids(resolve_latest_round(self.store, profile_id))
+        else:
+            for row in rows:
+                platform_key = str(row.get("platform") or "")
+                if platform_key and row.get("archived_at") is None and platform_key not in latest_ids:
+                    latest_ids[platform_key] = str(row["id"])
+        batch_analyze = getattr(self.store, "analyze_history_deletions", None)
+        eligibility_map = (
+            batch_analyze([str(row.get("id") or "") for row in rows])
+            if callable(batch_analyze) else None
+        )
         items = []
         for row in rows:
             platform_key = str(row.get("platform") or "")
             # 035：暴露该轮的抓取任务 id，供「查看该轮运行日志」按任务过滤。
             params = _decode_json(row.get("execution_params_json"), {})
-            source_id = str(params.get("scrape_task_id") or row.get("id") or "")
-            integrity = _integrity_for_run(self.store, str(row.get("id") or source_id), source_id)
+            # 列表行不展示白箱结论；白箱完整性在点开单轮详情（get_round）时再算。
+            integrity = None
             items.append({
                 "run_id": str(row["id"]),
                 "platform": row.get("platform"),
@@ -146,17 +156,34 @@ class ResultHistoryService:
                 "keyword_summary": _keyword_summary(row),
                 "profile_summary_preview": _preview(row.get("profile_summary")),
                 "archived_at": row.get("archived_at"),
-                "is_latest": bool(latest_ids.get(platform_key) == str(row["id"])),
+                "is_latest": (
+                    str(row["id"]) in latest_run_id_set
+                    if latest_run_id_set is not None
+                    else bool(latest_ids.get(platform_key) == str(row["id"]))
+                ),
                 "scrape_task_id": str(params.get("scrape_task_id") or ""),
                 "integrity": integrity,
-            } | self._history_eligibility_fields(row))
+            } | self._history_eligibility_fields(row, eligibility_map))
         return items
 
-    def _history_eligibility_fields(self, row: dict[str, Any]) -> dict[str, Any]:
+    def latest_round(self, profile_id: str) -> dict[str, Any]:
+        """Return the latest-round descriptor; unknown profile raises KeyError."""
+        self.store.get_profile(profile_id)
+        return resolve_latest_round(self.store, profile_id)
+
+    def _history_eligibility_fields(self, row: dict[str, Any], eligibility_map=None) -> dict[str, Any]:
         """047 US6：聚合轮次也用唯一资格 helper，旧响应保留兼容。
 
         缺 helper 或异常时退回「未给出资格」的兼容形状（不在此自算）。
         """
+        key = str(row.get("id") or "")
+        if eligibility_map is not None:
+            eligibility = eligibility_map.get(key)
+            if eligibility is not None:
+                return {
+                    "can_delete": bool(eligibility.get("can_delete")),
+                    "delete_block_reason": eligibility.get("delete_block_reason"),
+                }
         analyze = getattr(self.store, "analyze_history_deletion", None)
         if not callable(analyze):
             return {}
@@ -183,10 +210,21 @@ class ResultHistoryService:
             for flow in flows if not flow.get("legacy")
             for track in flow.get("tracks", []) if track.get("result_run_id")
         }
-        for flow in flows:
-            if flow.get("legacy") and str(flow["id"]) in real_result_ids:
-                continue
-            results = self.store.get_flow_results(flow["id"], profile_id=profile_id)
+        visible_flows = [
+            flow for flow in flows
+            if not (flow.get("legacy") and str(flow["id"]) in real_result_ids)
+        ]
+        targets: list[str] = []
+        for flow in visible_flows:
+            for track in flow.get("tracks", []):
+                targets.append(str(track.get("result_run_id") or track.get("id") or ""))
+        batch_analyze = getattr(self.store, "analyze_history_deletions", None)
+        eligibility_map = batch_analyze(targets) if callable(batch_analyze) and targets else None
+        for flow in visible_flows:
+            results = self.store.get_flow_results(
+                flow["id"], profile_id=profile_id,
+                include_jobs=False, eligibility_map=eligibility_map,
+            )
             items.append({
                 "flow_id": flow["id"],
                 "profile_id": flow["profile_id"],
