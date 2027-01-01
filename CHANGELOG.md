@@ -2,7 +2,7 @@
 
 本文件记录 Career Scout 的所有重要变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [1.11.2] - 2027-01-01
+## [1.11.3] - 2027-01-01
 
 增加：
 - 新增智通直聘与前程无忧两个平台
