@@ -305,10 +305,29 @@ jobs:
           EXPECTED_VER="$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' pyproject.toml | head -n1)"
           DMG=".release/CareerScout-v${EXPECTED_VER}.dmg"
           test -f "$DMG" || { echo "缺少期望 DMG：$DMG"; exit 1; }
-          hdiutil verify "$DMG"
+          # hdiutil create 刚结束时磁盘镜像后台服务可能短暂持锁（Resource temporarily unavailable），
+          # 仅对该类瞬时占用错误退避重试；格式损坏、CRC 不符等真实错误首次即失败，不掩盖坏包。
+          hdiutil_retry() {
+            local attempt out
+            for attempt in 1 2 3 4 5; do
+              if out=$("$@" 2>&1); then
+                printf '%s\n' "$out"
+                return 0
+              fi
+              printf '%s\n' "$out" >&2
+              if [[ "$out" != *"Resource temporarily unavailable"* && "$out" != *"Device busy"* && "$out" != *"resource busy"* ]]; then
+                return 1
+              fi
+              echo "hdiutil 资源暂被占用，第 $attempt 次重试（3s 后）..."
+              sleep 3
+            done
+            return 1
+          }
+          sync
+          hdiutil_retry hdiutil verify "$DMG"
           MOUNT=/tmp/ci-dmg-check
           rm -rf "$MOUNT"
-          hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MOUNT"
+          hdiutil_retry hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MOUNT"
           test -d "$MOUNT/CareerScout.app" || { echo "dmg 内缺少 CareerScout.app"; exit 1; }
           BIN="$MOUNT/CareerScout.app/Contents/MacOS/CareerScout"
           test -f "$BIN" || { echo "app 主二进制缺失"; exit 1; }
