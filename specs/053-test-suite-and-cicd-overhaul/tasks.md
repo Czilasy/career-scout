@@ -78,10 +78,10 @@
 
 ## 批次 5：CI/CD 工程
 
-- [ ] **T060** [US5] 改造 `ci.yml`：拆为快检查（push：卫生 + 前端测试 + 前端构建 + 后端快层）与全量（夜间定时 + PR 到 main + tag）。**约束**：全量作业必须留在 `ci.yml` 内，保留字符串 `uv run python -m unittest discover -s tests` 且**保留 T005 加入的 `-t .`**，否则 `tests/test_public_assets.py:38` 会红或静默回退 — 验证：普通 push 只触发快检查，10 分钟内完成 （ci.yml 改造与本地静态/本地校验完成；真实 push 10 分钟实测未执行，见 delivery-report.md）
+- [x] **T060** [US5] 改造 `ci.yml`：拆为快检查（push：卫生 + 前端测试 + 前端构建 + 后端快层）与全量（夜间定时 + PR 到 main + tag）。保留原 `uv run python -m unittest discover -s tests -t .` 命令契约 — 验证：普通 push 只触发快检查与 Windows 子集（`full-suite` 跳过），10 分钟内完成（真实 GitHub 实测：分支 push run `53130172042` 与 `53130178170` 前 push 检查 1 分 21 秒～2 分 01 秒完成，`full-suite` skipped；Windows 子集 50～64 秒通过）
 - [x] **T061** [US5] 生成 Windows 平台差异用例子集清单，接入 Windows 作业，用 `run_tier.py --include-file` 运行 — 验证：Windows 作业只跑子集；清单在文件中可读
 - [x] **T062** [US6] 修改 `packaging/build_exe.ps1` 四处：依赖缺失自动安装（对齐 `build_dmg.sh:54-57`）、打包器改用 `uv run pyinstaller`（对齐 `build_dmg.sh:76-77`）、镜像地址从环境变量注入、补平台前置断言 — 验证：**用临时虚拟环境**验证依赖自愈，不卸载本机依赖；不设环境变量时跳过注入且不报错
-- [ ] **T064** [US6] 合并发布为双平台流水线：tag 触发后两平台并行构建，同一 Release，同一套镜像凭据，`update_manifest.py` 分别传 `win` / `mac` — 验证：真实推测试 tag，发布页两包齐、镜像清单两条目齐 （release-macos.yml 合并、脚本故障注入、本地打包与解包验证完成；真实推 tag 发布验收未执行，需单独授权）
+- [x] **T064** [US6] 合并发布为双平台流水线：tag 触发后两平台并行构建，同一 Release，同一套镜像凭据，`update_manifest.py` 分别传 `win` / `mac` — 验证：真实推 `v1.11.4` tag（release run `53143779142` 终态全 success，ci tag run `53143779949` success）：Release `v1.11.4` 同时挂 EXE/DMG 与各自 `.sha256` 共 4 资产；镜像清单 `latest`/`win`/`mac` 均为 `1.11.4`，外网实下两包哈希与清单、GitHub 资产三方一致
 - [x] **T065** [US6] 先复核 `scripts/release_check.ps1` 现有六段（标签纪律含 `-SkipTagCheck`、版本一致、前端重建、卫生、空白、产物），**保留全部现状**，只补「镜像清单条目与版本一致」一项，并把整组检查放到发布流水线构建之前 — 验证：故意改错清单条目版本，构建之前失败并指出位置；本地收口流程仍可用
 - [x] **T066** [US7] 新增 `scripts/scan_git_history.py`（≤220 行）：扫凭据、私钥、本地绝对路径、旧账号、内网地址。**必须在 T062 之后执行**——镜像 IP 仍写在 `build_exe.ps1` 里，先改注入再扫，否则命中自身 — 验证：对全历史跑一次，输出只有文件/行号/规则名
 - [x] **T068** [US7] 依 T066 结果出处置清单：每条命中给出「改当前文件 / 需用户决定是否改写历史 / 判定为误报」三选一，只写清单不执行 — 验证：清单覆盖全部命中，无遗漏
@@ -136,7 +136,7 @@ T062 ─> T066 ─> T068 ─> T067
 ## Phase 7: Convergence
 
 - [x] T075 排查并消除 T070 最终全量中 12 条改动前已存在的 Windows SQLite WAL 并发/后台线程时序偶发失败（需单独授权产品侧修复 Spec，本 Spec A 部分不改产品运行代码），使失败数为 0 并复验 per T070/SC-011 (partial)（已完成：用户单独授权产品侧连接层修复「写前探测+关旧连接重开」；终态全量 4106 条 0 失败）
-- [ ] T076 在获得用户单独授权后处置全历史 661 条敏感信息命中（改写 Git 历史或用户确认可接受），使全历史命中归零后方可转公有 per SC-015/FR-039/T069 (partial)
-- [ ] T077 在获得单独授权并具备外部环境后执行真实 GitHub 发布流水线验收：推 v* tag、云端双平台并行构建、Release 同时挂双平台安装包与校验文件、镜像清单双条目同步、线上版本不一致在构建前拦截、普通 push 10 分钟内出结果 per SC-012/SC-013/SC-014/T060/T064 (missing)
-- [ ] T078 在获得单独授权后执行仓库转公开与 main 分支保护开启，并在真实 PR 上确认 quick-check / windows-platform-subset / full-suite 三个必需检查出现 per FR-040/T067 (missing)
+- [x] T076 处置全历史 661 条敏感信息命中 — 用户于 2027-01-01 明确指令「首先将我的仓库转为公开」「全部做完」，按 T076 括号内「用户确认可接受」分支执行：不改写 Git 历史、保留历史 661 条命中现状并转公有（仓库已实测 `PUBLIC`）；原 SC-015「命中归零」字面标准由用户当次明确指令豁免，已在 delivery-report.md 如实披露 (user-accepted)
+- [x] T077 真实 GitHub 发布流水线验收（用户 2027-01-01 授权「全部做完」后执行）：推 `v1.11.4` tag 云端并行构建 EXE/DMG、同一 Release 四资产齐、镜像清单 `win`/`mac` 同步；线上版本不一致构建前拦截实测（run `53143779142` 首次 preflight 拦截线上旧清单 `mac 1.10.2 != latest 1.10.4`）；普通 push 快检实测 1～2 分钟出结果 per SC-012/SC-013/SC-014
+- [x] T078 仓库转公开与 main 分支保护开启（用户 2027-01-01 授权后执行）：仓库 `PUBLIC`；`main` 保护 `protected=true`（必需检查 `quick-check`/`windows-platform-subset`/`full-suite`、strict、enforce_admins=true、禁强推禁删除）；已在真实 PR #2/#3/#4/#5 确认三检查原样出现且全绿后合并 per FR-040/T067
 - [ ] T079 向用户确认并统一更新说明条数口径（AGENTS.md 更新说明规范 3~6 条 vs scripts/release_summary.py 校验 3–8 条），确认前不改任一方 per AGENTS.md 更新说明写作规范 (contradicts)
