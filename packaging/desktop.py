@@ -337,7 +337,7 @@ def _run_flask_server(app, port):
 # ---------------------------------------------------------------------------
 #: 外链域名白名单：只允许跳到项目仓库，防止被注入打开任意地址
 EXTERNAL_LINK_HOSTS = ("github.com",)
-EXTERNAL_REPO_URL = "https://github.com/Czilasy/career-scout-preview"
+EXTERNAL_REPO_URL = "https://github.com/Czilasy/career-scout"
 
 
 def is_allowed_external_url(url):

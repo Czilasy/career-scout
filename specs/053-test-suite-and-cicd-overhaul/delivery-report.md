@@ -86,7 +86,7 @@
 - **`main` 分支保护**：在 PR #2 真实确认 `quick-check`、`windows-platform-subset`、`full-suite` 三个检查名原样出现后开启。回读确认 `protected=true`、三个必需检查、up-to-date 严格模式、`enforce_admins=true`（管理员不可绕过）、禁止强推、禁止删除主分支；个人仓库未设必需审批人数以免自审死锁。PR #2/#3/#4/#5 均走 PR 检查全绿后合并，主题分支合并后本地与远端均删除。
 - **普通推送快检时效（T060）**：普通分支 push 实测 `quick-check` 1 分 21 秒～2 分 01 秒完成（≤10 分钟），`windows-platform-subset` 50～64 秒通过，`full-suite` 在普通 push 按设计跳过；PR 上三检查全跑且 Linux 全量（约 4 分钟）全过。
 - **真实发布流水线（`v1.11.4`）**：release run `53143779142` 终态 7 个作业全部 `success`（`release-preflight`、`test-gate`、`test-gate-windows`、`build-exe`、`build-dmg`、`publish-mirror`、`publish-release`）；`ci` 标签全量 run `53143779949` 亦 `success`。
-- **GitHub Release 与镜像三方一致**：Release `https://github.com/Czilasy/career-scout-preview/releases/tag/v1.11.4` 含 4 资产（EXE 24,636,804 字节、DMG 24,209,059 字节及各自 `.sha256`）。外网读取 `manifest.json`：`latest`/`win`/`mac` 均为 `1.11.4`，5 条更新说明；从外网真实下载两包计算 SHA256，与镜像清单和 GitHub 资产 `digest` 三方完全一致（EXE `2a6e70fc...`、DMG `0def6a30...`），`.sha256` 链接 200 且内容相符。
+- **GitHub Release 与镜像三方一致**：Release `https://github.com/Czilasy/career-scout/releases/tag/v1.11.4` 含 4 资产（EXE 24,636,804 字节、DMG 24,209,059 字节及各自 `.sha256`）。外网读取 `manifest.json`：`latest`/`win`/`mac` 均为 `1.11.4`，5 条更新说明；从外网真实下载两包计算 SHA256，与镜像清单和 GitHub 资产 `digest` 三方完全一致（EXE `2a6e70fc...`、DMG `0def6a30...`），`.sha256` 链接 200 且内容相符。
 
 ### 8.2 真实云端验证发现并修复的问题（全部留痕）
 1. **PR 快检/全量作者邮箱误判**：GitHub PR 自动合并提交的提交者为 `noreply@github.com`，`test_commit_identity_email_is_gmail` 直接查 HEAD 误判失败。改为与相邻检查一致的 `--no-merges -1` 查最近项目提交（PR #2 复跑 Linux 全量与快检全绿）。

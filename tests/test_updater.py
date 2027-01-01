@@ -367,8 +367,8 @@ class DownloaderRecoveryTests(unittest.TestCase):
         self.downloader = updater.UpdateDownloader(state_dir=Path(self._tmp.name))
         self.info = updater.UpdateInfo(
             asset_name="CareerScout-v2.5.0.exe",
-            asset_url="https://github.com/Czilasy/career-scout-preview/releases/download/v2.5.0/CareerScout-v2.5.0.exe",
-            sha256_url="https://github.com/Czilasy/career-scout-preview/releases/download/v2.5.0/CareerScout-v2.5.0.exe.sha256",
+            asset_url="https://github.com/Czilasy/career-scout/releases/download/v2.5.0/CareerScout-v2.5.0.exe",
+            sha256_url="https://github.com/Czilasy/career-scout/releases/download/v2.5.0/CareerScout-v2.5.0.exe.sha256",
         )
 
     def tearDown(self):
@@ -503,7 +503,7 @@ class ExternalLinkWhitelistTests(unittest.TestCase):
         from packaging import desktop
 
         self.assertTrue(desktop.is_allowed_external_url(
-            "https://github.com/Czilasy/career-scout-preview"))
+            "https://github.com/Czilasy/career-scout"))
         self.assertTrue(desktop.is_allowed_external_url(
             "https://gist.github.com/someone"))
 
