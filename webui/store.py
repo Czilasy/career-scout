@@ -27,6 +27,7 @@ from typing import Any
 from webui.constants import CLEANUP_EXPIRED_DAYS
 # 迁移备份判定属于平台迁移树枝，使用时延迟导入，避免树干顶层依赖树枝。
 from webui.store_helpers import (
+    open_write_ready_connection,
     latest_screening_run_for_source,
     _CST,
     _build_pipeline_result_rows,
@@ -331,7 +332,7 @@ class TaskStore(
 
     @contextmanager
     def _connection(self):
-        connection = self._connect()
+        connection = open_write_ready_connection(self._connect)
         try:
             with connection:
                 yield connection

@@ -34,7 +34,6 @@ POLL = 0.03         # 监控扫描间隔（秒）
 FALLBACK = 0.2      # 兜底暂停延迟（秒）
 RETRY_RANGE = (0.01, 0.02)
 
-
 class _FakeStore:
     def __init__(self):
         self.events = []
@@ -48,7 +47,6 @@ class _FakeStore:
 
     def insert_pending_result(self, run_id, job_id, **kwargs):
         self.pending.append((run_id, job_id, kwargs))
-
 
 class _FakeCtx:
     def __init__(self):
@@ -73,7 +71,6 @@ class _FakeCtx:
     def release_worker_resume_claims(self, task):
         self.release_calls.append(task)
 
-
 def _make_guard(ctx, **overrides):
     kwargs = dict(
         write_run=ctx.write_run,
@@ -90,14 +87,12 @@ def _make_guard(ctx, **overrides):
     kwargs.update(overrides)
     return PipelineGuard(**kwargs)
 
-
 def _exec_config():
     return SimpleNamespace(
         detail_batch_size=5, detail_interval=0,
         detail_reset_every=0, detail_batch_cooldown=0,
         detail_tab_pool_size=1,
     )
-
 
 class _BaseFakeSource:
     """测试替身 source：环境探测通过（第 3 次卡死分流为 sporadic）。"""
@@ -110,7 +105,6 @@ class _BaseFakeSource:
 
     def preflight(self):
         return SimpleNamespace(ok=True)
-
 
 class FetchJobDetailsRescueTests(unittest.TestCase):
     """US3：批返回后立即处理结果，抢救的已抓不再被重抓分支丢弃。"""
@@ -139,6 +133,7 @@ class FetchJobDetailsRescueTests(unittest.TestCase):
 
     def test_rescued_jobs_kept_even_when_all_retries_fail(self):
         """T001：重抓全失败（第 3 次 giveup）时，抢救出的已抓仍保全。"""
+        self_guard = self.guard
         calls = {"n": 0}
 
         class _FakeSource(_BaseFakeSource):
@@ -146,7 +141,9 @@ class FetchJobDetailsRescueTests(unittest.TestCase):
             def fetch_details_batch(self, jobs, **kwargs):
                 calls["n"] += 1
                 # 每次都"失联"（超过卡死阈值才返回）→ 每轮都被判卡死
-                time.sleep(STALL + 0.1)
+                stall_deadline = time.monotonic() + 5.0
+                while not self_guard.is_stalled("jd-t1-0:0") and time.monotonic() < stall_deadline:
+                    threading.Event().wait(0.01)
                 return {
                     "1": SourceOutcome.success(
                         detail={"jd": "JD-1-rescued"}, safe_log="rescued_partial",
@@ -170,6 +167,7 @@ class FetchJobDetailsRescueTests(unittest.TestCase):
 
     def test_retry_skips_already_fetched_and_uses_new_artifact(self):
         """T002：卡死重抓剔除已抓成功岗位、只重抓缺失、重抓用新产物文件。"""
+        self_guard = self.guard
         calls = {"n": 0}
         paths = []
         second_job_ids = []
@@ -180,7 +178,9 @@ class FetchJobDetailsRescueTests(unittest.TestCase):
                 calls["n"] += 1
                 paths.append(kwargs.get("detail_output_path"))
                 if calls["n"] == 1:
-                    time.sleep(STALL + 0.1)  # 失联 → 判卡死
+                    stall_deadline = time.monotonic() + 5.0
+                    while not self_guard.is_stalled("jd-t1-0:0") and time.monotonic() < stall_deadline:
+                        threading.Event().wait(0.01)
                     return {
                         "1": SourceOutcome.success(
                             detail={"jd": "JD-1-rescued"}, safe_log="rescued_partial",
@@ -211,13 +211,16 @@ class FetchJobDetailsRescueTests(unittest.TestCase):
 
     def test_no_retry_when_all_rescued_before_stall_detected(self):
         """T002 子场景：卡死前该批已全部抓完（抢救全成功）→ 剔除后为空，不重抓。"""
+        self_guard = self.guard
         calls = {"n": 0}
 
         class _FakeSource(_BaseFakeSource):
 
             def fetch_details_batch(self, jobs, **kwargs):
                 calls["n"] += 1
-                time.sleep(STALL + 0.1)  # 失联 → 判卡死，但产物已全抓
+                stall_deadline = time.monotonic() + 5.0
+                while not self_guard.is_stalled("jd-t1-0:0") and time.monotonic() < stall_deadline:
+                    threading.Event().wait(0.01)
                 return {
                     str(j.get("job_id")): SourceOutcome.success(
                         detail={"jd": f"JD-{j.get('job_id')}"},
@@ -266,7 +269,6 @@ class FetchJobDetailsRescueTests(unittest.TestCase):
         jds = {j["job_id"]: j.get("jd", "") for j in result["jobs"]}
         self.assertEqual(jds["1"], "JD-1-rescued", "普通停止必须保全已抓结果")
         self.assertEqual(jds["2"], "")
-
 
 class ImmediateCancelWiringTests(unittest.TestCase):
     """025 修复回归：stop_event 以「仅立即停止」适配器接到抓取源的 cancel_event。
@@ -350,7 +352,6 @@ class ImmediateCancelWiringTests(unittest.TestCase):
         self.assertIsNotNone(source.cancel_event, "智联源的 cancel_event 必须被接线")
         self.assertTrue(source.cancel_event.is_set())
 
-
 class RunJdStageCheckpointTests(unittest.TestCase):
     """US3 T004：run_jd_stage stopped 路径——有已抓才落盘断点、绝不写空。"""
 
@@ -408,7 +409,6 @@ class RunJdStageCheckpointTests(unittest.TestCase):
         handle_user_stop.assert_called_once()
         save_jd_checkpoint.assert_not_called()
 
-
 class StallGuardSemanticsTests(unittest.TestCase):
     """US3 T005：卡死防护判定参数未变（022 冻结语义保持）。"""
 
@@ -433,7 +433,6 @@ class StallGuardSemanticsTests(unittest.TestCase):
         for name in ("scan_once", "_mark_stalled", "_divert",
                      "_maybe_fallback_pause", "_monitor_loop"):
             self.assertTrue(hasattr(PipelineGuard, name), name)
-
 
 class ApiPauseImmediateTests(unittest.TestCase):
     """US1 T010/T011：暂停 API mode=immediate（批中立即停止）与幂等。"""
@@ -520,7 +519,6 @@ class ApiPauseImmediateTests(unittest.TestCase):
         self.assertEqual(stop.call_count, 1, "第二次 immediate 不再重复清理")
         self.assertTrue(task["stop_event"].is_set())
 
-
 class CooldownSegmentTests(unittest.TestCase):
     """US2 T022：批间冷却分段响应停止信号（批间暂停不用干等冷却结束）。"""
 
@@ -561,7 +559,6 @@ class CooldownSegmentTests(unittest.TestCase):
         self.assertTrue(result["stopped"], "冷却期间暂停必须提前停止")
         self.assertLess(sum(sleeps), 30,
                         "冷却 sleep 必须分段响应停止信号，不等冷却结束")
-
 
 class GuardImmediateStopTests(unittest.TestCase):
     """US2 T023：立即停止终止活动批次子进程并清理批次登记。"""
@@ -604,7 +601,6 @@ class GuardImmediateStopTests(unittest.TestCase):
         finally:
             guard.close()
 
-
 class CancelCleanupTests(unittest.TestCase):
     """US2 T024：取消路径也清理 guard 批次登记。"""
 
@@ -643,7 +639,6 @@ class CancelCleanupTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         stop.assert_called_once_with(task_id)
 
-
 class _ScreenStore:
     """AI 筛选 runner 预 JD 段所需的最小 store 替身（不提供白箱能力）。"""
 
@@ -681,7 +676,6 @@ class _ScreenStore:
 
     def append_task_events(self, *args, **kwargs):
         return None
-
 
 class _ScreenCtx:
     """AI 筛选 runner 的 ctx 替身：只支撑到 JD 段入口。"""
@@ -748,7 +742,6 @@ class _ScreenCtx:
 
     def clear_auto_screen(self, task_id):
         return None
-
 
 class BatchSignalProgressTests(unittest.TestCase):
     """批内信号（jd_batch）必须活过条级进度刷新。
@@ -862,7 +855,6 @@ class BatchSignalProgressTests(unittest.TestCase):
             "批结束必须清空批内信号（弹窗据此自动关闭）",
         )
 
-
 class InterComboCooldownSegmentTests(unittest.TestCase):
     """组合间防限流冷却分段响应停止信号（冷却期间点暂停不用等睡满）。"""
 
@@ -906,7 +898,6 @@ class InterComboCooldownSegmentTests(unittest.TestCase):
             sum(sleeps), 25,
             "组合间冷却必须分段响应停止信号，不等整段睡完",
         )
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -7,6 +7,7 @@
 """
 
 import json
+import ntpath
 import os
 import sys
 import tempfile
@@ -104,31 +105,40 @@ class DetectTests(unittest.TestCase):
             self.assertFalse(item["installed"])
             self.assertIsNone(item["path"])
 
-    @unittest.skipUnless(sys.platform.startswith("win"), "Windows 候选路径语义")
     def test_detect_windows_candidate_hit(self):
         env = {"PROGRAMFILES": r"C:\Program Files"}
         exists = lambda p: "Chrome" in p  # noqa: E731
-        results = br.detect_browsers(env=env, exists=exists)
+        with (
+            mock.patch.object(br.platform, "system", return_value="Windows"),
+            mock.patch.object(br.os.path, "join", new=ntpath.join),
+        ):
+            results = br.detect_browsers(env=env, exists=exists)
         chrome = next(item for item in results if item["key"] == "chrome")
         self.assertTrue(chrome["installed"])
         self.assertTrue(chrome["path"].endswith("chrome.exe"))
         self.assertIn("Google", chrome["path"])
 
-    @unittest.skipUnless(sys.platform.startswith("win"), "Windows 候选路径语义")
     def test_detect_candidate_order_env_fallback(self):
         """候选按顺序：PROGRAMFILES 缺环境变量时回退 LOCALAPPDATA 命中。"""
         env = {"LOCALAPPDATA": r"C:\cs-test\AppData\Local"}
         exists = lambda p: "Edge" in p  # noqa: E731
-        results = br.detect_browsers(env=env, exists=exists)
+        with (
+            mock.patch.object(br.platform, "system", return_value="Windows"),
+            mock.patch.object(br.os.path, "join", new=ntpath.join),
+        ):
+            results = br.detect_browsers(env=env, exists=exists)
         edge = next(item for item in results if item["key"] == "edge")
         self.assertTrue(edge["installed"])
         self.assertIn("AppData", edge["path"])
 
-    @unittest.skipUnless(sys.platform.startswith("win"), "Windows 候选路径语义")
     def test_detect_missing_env_skipped(self):
         env = {"LOCALAPPDATA": r"C:\cs-test\AppData\Local"}
         exists = lambda p: "360Chrome" in p  # noqa: E731
-        results = br.detect_browsers(env=env, exists=exists)
+        with (
+            mock.patch.object(br.platform, "system", return_value="Windows"),
+            mock.patch.object(br.os.path, "join", new=ntpath.join),
+        ):
+            results = br.detect_browsers(env=env, exists=exists)
         se360 = next(item for item in results if item["key"] == "se360")
         # PROGRAMFILES 未提供 → LOCALAPPDATA 候选命中
         self.assertTrue(se360["installed"])
@@ -183,16 +193,16 @@ class ResolveExecutableTests(unittest.TestCase):
         self.assertIn("Vivaldi", reason)
         self.assertIn("重新选择", reason)
 
-    @unittest.skipUnless(sys.platform.startswith("win"), "Windows 候选路径语义")
     def test_manual_mode_existing_path(self):
-        exists = lambda p: p.endswith("mybrowser.exe")  # noqa: E731
-        path, reason = br.resolve_executable(
-            selection_loader=lambda: {
-                "mode": "manual", "manual_path": r"D:\Browsers\mybrowser.exe"},
-            detect_fn=_fake_detect(),
-            exists=exists,
-        )
-        self.assertEqual(path, r"D:\Browsers\mybrowser.exe")
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "mybrowser.exe"
+            exe.write_text("", encoding="utf-8")
+            path, reason = br.resolve_executable(
+                selection_loader=lambda: {
+                "mode": "manual", "manual_path": str(exe)},
+                detect_fn=_fake_detect(),
+            )
+        self.assertEqual(Path(path), exe)
         self.assertIsNone(reason)
 
     def test_manual_mode_missing_path_reason(self):
@@ -396,9 +406,10 @@ class EffectiveDataDirTests(unittest.TestCase):
         profile = r"C:\cs-test\.career-scout\chrome-profile"
         self.assertEqual(effective_data_dir(profile, "edge"), profile)
 
-    @unittest.skipUnless(sys.platform.startswith("win"), "Windows 候选路径语义")
     def test_third_party_namespaced(self):
-        profile = r"C:\cs-test\.career-scout\chrome-profile"
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        profile = str(Path(tmp.name) / "chrome-profile")
         result = effective_data_dir(profile, "brave")
         self.assertEqual(
             result,

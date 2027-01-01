@@ -16,11 +16,9 @@ from tests.test_cross_platform_dedupe import (  # noqa: E402
     _zl_job,
 )
 
-
 # ======================================================================
 # T409: Latest result 三种查询模式
 # ======================================================================
-
 
 class LatestPipelineResultQueryTests(unittest.TestCase):
     """T409: latest_pipeline_result 的三种查询模式。"""
@@ -68,9 +66,10 @@ class LatestPipelineResultQueryTests(unittest.TestCase):
     def test_global_latest_returns_most_recent(self):
         """T409: 无参数时返回全局最近成功结果。"""
         self._save_result_snapshot("run_001", "boss")
-        import time
-        time.sleep(0.01)
         self._save_result_snapshot("run_002", "zhilian")
+        with self.store._connection() as conn:
+            conn.execute("UPDATE screening_runs SET created_at = ? WHERE id = ?", ("2026-01-01 00:00:01", "run_001"))
+            conn.execute("UPDATE screening_runs SET created_at = ? WHERE id = ?", ("2026-01-01 00:00:02", "run_002"))
         resp = self.client.get("/api/latest-pipeline-result")
         self.assertEqual(resp.status_code, 200)
         data = resp.get_json()
@@ -81,9 +80,10 @@ class LatestPipelineResultQueryTests(unittest.TestCase):
     def test_query_by_platform_returns_filtered(self):
         """T409: platform=boss 时只返回 boss 的最近结果。"""
         self._save_result_snapshot("run_001", "boss")
-        import time
-        time.sleep(0.01)
         self._save_result_snapshot("run_002", "zhilian")
+        with self.store._connection() as conn:
+            conn.execute("UPDATE screening_runs SET created_at = ? WHERE id = ?", ("2026-01-01 00:00:01", "run_001"))
+            conn.execute("UPDATE screening_runs SET created_at = ? WHERE id = ?", ("2026-01-01 00:00:02", "run_002"))
         resp = self.client.get("/api/latest-pipeline-result?platform=boss")
         self.assertEqual(resp.status_code, 200)
         data = resp.get_json()
@@ -148,11 +148,9 @@ class LatestPipelineResultQueryTests(unittest.TestCase):
         self.assertIn("source_outcomes", data)
         self.assertIn("source_evidence_available", data)
 
-
 # ======================================================================
 # 门禁C: T410-T413 — 状态映射 + 恢复 + 原子 claim
 # ======================================================================
-
 
 class StatusMappingTests(unittest.TestCase):
     """T410: 唯一公共状态映射和四类非终态恢复测试。"""
@@ -509,7 +507,6 @@ class StatusMappingTests(unittest.TestCase):
             run.get("error_code"), "restart",
             "interrupted 的 error_code 应为 restart",
         )
-
 
 class PauseElapsedAndResumeConfigTests(unittest.TestCase):
     """暂停不计时（active_elapsed_ms）+ 高级设置续跑生效（三路径刷新配置）。"""
@@ -877,7 +874,6 @@ class PauseElapsedAndResumeConfigTests(unittest.TestCase):
         # block 检查通过前不得刷新：DB 仍保留旧配置
         self.assertEqual(db_config.get("detail_tab_pool_size"), 10)
 
-
 class AutoScreenChainTests(unittest.TestCase):
     """B031 一键链路 auto_screen 标记：创建/返回/消费/清除。"""
 
@@ -1226,7 +1222,6 @@ class AutoScreenChainTests(unittest.TestCase):
         data = self.client.get("/api/latest-running-task").get_json()
         self.assertFalse(data["has_task"])
 
-
 class B054LocationApiTests(unittest.TestCase):
     """B054 地点目录、预览、执行与校验接口。"""
 
@@ -1359,11 +1354,9 @@ class B054LocationApiTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 503)
         self.assertEqual(resp.get_json()["error_code"], "location_catalog_unavailable")
 
-
 # ===========================================================================
 # 020 US3：续跑时跨平台重复岗位只进剔除列表（复用 019 集成测试基建）
 # ===========================================================================
-
 
 class ResumeDedupSingleSideTests(_ZhilianScreenHarness, unittest.TestCase):
     """断点内已保留岗位 + 本轮新命中跨平台重复 → 岗位只在剔除侧。"""
@@ -1485,11 +1478,9 @@ class ResumeDedupSingleSideTests(_ZhilianScreenHarness, unittest.TestCase):
         ]
         self.assertEqual(len(zhilian_rounds), 1)
 
-
 # ===========================================================================
 # 020 US6：判定合并覆盖口径（多 run 链）
 # ===========================================================================
-
 
 class ResumeVerdictCoverageChainTests(_ZhilianScreenHarness, unittest.TestCase):
     """多 run 链：run1 粗筛 dropped → run2 接管只写精筛判定（数量够但
@@ -1624,10 +1615,8 @@ class ResumeVerdictCoverageChainTests(_ZhilianScreenHarness, unittest.TestCase):
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0]["payload"]["missing"], 1)
 
-
 # 批四 T070：共享夹具改为 mixin（非 TestCase），不再需要删除基类名字——
 # unittest 不会收集 mixin，集成用例也不会被重复收集/重复整跑。
-
 
 if __name__ == "__main__":
     unittest.main()

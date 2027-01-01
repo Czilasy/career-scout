@@ -350,11 +350,14 @@ class CallAITests(unittest.TestCase):
         response.iter_lines.return_value = iter(["data: [DONE]", ""])
         mock_post.return_value = response
 
-        with self.assertRaises(AISecurityError) as ctx:
+        with patch("time.sleep") as sleep_mock, \
+                self.assertRaises(AISecurityError) as ctx:
             call_ai("https://api.example.com/v1/chat/completions", "secret-key",
                     [{"role": "user", "content": "hi"}])
 
         self.assertEqual(ctx.exception.error_code, "invalid_response")
+        self.assertTrue(sleep_mock.called, "无效响应重试路径必须触发退避等待")
+        self.assertTrue(all(c.args[0] > 0 for c in sleep_mock.call_args_list))
 
     @patch("webui.ai.requests.post")
     def test_non_json_content_raises_invalid_response(self, mock_post):

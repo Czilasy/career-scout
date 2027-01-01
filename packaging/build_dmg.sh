@@ -49,32 +49,83 @@ if [[ ! -f 'webui/dist/index.html' ]]; then
 fi
 
 # ---------------------------------------------------------------------------
-# 3. 打包依赖校验（缺失则自动安装）
+# 3. 打包依赖校验（缺失则自动安装并复检，与 build_exe.ps1 一致）
 # ---------------------------------------------------------------------------
-if ! uv run python -c 'import PyInstaller, webview' 2>/dev/null; then
+if ! uv run --project "$PROJECT_ROOT" python -c 'import PyInstaller, webview' 2>/dev/null; then
     echo '打包依赖缺失，执行安装：pyinstaller pywebview pyobjc-framework-Cocoa pyobjc-framework-WebKit'
     uv pip install pyinstaller pywebview pyobjc-framework-Cocoa pyobjc-framework-WebKit
+    uv run --project "$PROJECT_ROOT" python -c 'import PyInstaller, webview'
 fi
 
 # ---------------------------------------------------------------------------
-# 3.5 生成 .app 图标：iconutil 把 icon.iconset 转 career_scout.icns
+# 3.5 临时工作目录、trap 清理与 .icns / mirror_host.txt 恢复（FR-038 与 build_exe.ps1 对齐）
 # ---------------------------------------------------------------------------
-ICONSET_DIR='packaging/assets/icon.iconset'
+BUILD_TMP="$(mktemp -d "${TMPDIR:-/tmp}/career-scout-dmg.XXXXXX")"
+PYI_WORK="$BUILD_TMP/pyi"
+STAGING_DIR="$BUILD_TMP/staging"
+MIRROR_BAK="$BUILD_TMP/mirror_host.bak"
+mkdir -p "$PYI_WORK" "$STAGING_DIR"
+
+MIRROR_HOST_PATH='webui/mirror_host.txt'
+MIRROR_EXISTED=0
+MIRROR_WRITTEN=0
+if [[ -f "$MIRROR_HOST_PATH" ]]; then
+    cp -p "$MIRROR_HOST_PATH" "$MIRROR_BAK"
+    MIRROR_EXISTED=1
+fi
 ICNS_PATH='packaging/assets/career_scout.icns'
-if [[ -d "$ICONSET_DIR" ]]; then
+ICNS_CREATED=0
+
+cleanup_all() {
+    if [[ "${MIRROR_WRITTEN:-0}" == "1" ]]; then
+        if [[ "${MIRROR_EXISTED:-0}" == "1" && -f "${MIRROR_BAK:-}" ]]; then
+            cp "$MIRROR_BAK" "$MIRROR_HOST_PATH"
+        else
+            rm -f "$MIRROR_HOST_PATH"
+        fi
+    fi
+    if [[ "${ICNS_CREATED:-0}" == "1" ]]; then
+        rm -f "$ICNS_PATH"
+    fi
+    if [[ -n "${BUILD_TMP:-}" ]]; then
+        rm -rf "$BUILD_TMP"
+    fi
+    rm -rf "$PROJECT_ROOT/build" "$PROJECT_ROOT/dist"
+}
+# trap 在写 mirror_host.txt / 生成图标 / PyInstaller 之前安装，失败退出也会恢复
+trap cleanup_all EXIT
+
+ICNS_EXISTED=0
+if [[ -d 'packaging/assets/icon.iconset' ]]; then
     if command -v iconutil >/dev/null 2>&1; then
+        if [[ -f "$ICNS_PATH" ]]; then ICNS_EXISTED=1; fi
         echo '> iconutil 生成 career_scout.icns'
-        iconutil -c icns "$ICONSET_DIR" -o "$ICNS_PATH"
+        iconutil -c icns 'packaging/assets/icon.iconset' -o "$ICNS_PATH"
+        if [[ "$ICNS_EXISTED" == "0" ]]; then ICNS_CREATED=1; fi
     else
         echo '警告：未找到 iconutil，.app 将使用默认图标' >&2
     fi
 fi
 
+INJECT_HOST="${CAREER_SCOUT_MIRROR_HOST:-${MIRROR_HOST:-}}"
+if [[ -n "$INJECT_HOST" ]]; then
+    printf '%s' "$INJECT_HOST" > "$MIRROR_HOST_PATH"
+    MIRROR_WRITTEN=1
+    echo '已从环境变量注入更新镜像地址'
+else
+    echo '未设置 CAREER_SCOUT_MIRROR_HOST / MIRROR_HOST：跳过镜像地址注入'
+fi
+
 # ---------------------------------------------------------------------------
-# 4. PyInstaller 构建 .app
+# 4. PyInstaller 构建 .app（临时目录作工作目录避免仓库 packaging/ 包遮蔽，与 build_exe.ps1 一致）
 # ---------------------------------------------------------------------------
-echo '> uv run pyinstaller packaging/career_scout_macos.spec --noconfirm'
-uv run pyinstaller packaging/career_scout_macos.spec --noconfirm
+echo '> uv run --no-sync python -m PyInstaller packaging/career_scout_macos.spec --noconfirm (temp cwd)'
+(
+    cd "$PYI_WORK"
+    uv run --project "$PROJECT_ROOT" --no-sync python -m PyInstaller \
+        "$PROJECT_ROOT/packaging/career_scout_macos.spec" --noconfirm \
+        --distpath "$PROJECT_ROOT/dist" --workpath "$PYI_WORK/build"
+)
 
 if [[ ! -d 'dist/CareerScout.app' ]]; then
     echo "错误：构建完成但未找到 dist/CareerScout.app" >&2
@@ -87,8 +138,6 @@ fi
 mkdir -p .release
 DMG_NAME="CareerScout-v${VERSION}.dmg"
 DMG_PATH="$PROJECT_ROOT/.release/$DMG_NAME"
-STAGING_DIR="$(mktemp -d)"
-trap 'rm -rf "$STAGING_DIR"' EXIT
 
 cp -R 'dist/CareerScout.app' "$STAGING_DIR/"
 ln -s /Applications "$STAGING_DIR/Applications"
@@ -100,9 +149,6 @@ hdiutil create \
     -ov \
     -format UDZO \
     "$DMG_PATH"
-
-# 清理 PyInstaller 中间目录（build/、dist/ 已被 .gitignore 忽略）
-rm -rf build dist
 
 echo "构建成功：$DMG_PATH"
 echo "$DMG_PATH"

@@ -17,6 +17,9 @@ import tempfile
 import unittest
 from unittest import mock
 
+from tests import tiers as test_tiers
+from tests.coverage_manifests import baselines
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
@@ -403,3 +406,72 @@ class RepoHygieneTests(unittest.TestCase):
                         continue
                     bad.append(f"{rel}:{x.lineno}")
         self.assertEqual(bad, [], "except 块需留痕（日志/raise/return/continue/break/副作用/复合语句）或显式「吞噬白名单」注释")
+
+    def test_line_red_lines_with_decrease_only_ratchet(self):
+        """FR-009/FR-010/T034：Python 800、Vue 1200 统一红线 + 超限债务只降不升棘轮。
+
+        排除 tests/**；超限文件必须在 baselines.OVERSIZED_FILES 登记，且行数不得超过
+        登记值；未超限文件不因行数本身变红。历史文件数/具体提交区间锁不在此列。
+        """
+        tracked = _git("ls-files", "-z").split("\0")
+        problems: list[str] = []
+        for rel in sorted(p for p in tracked if p):
+            if rel.startswith("tests/") or not (rel.endswith(".py") or rel.endswith(".vue")):
+                continue
+            path = ROOT / rel
+            if not path.is_file():
+                continue
+            lines = len(path.read_text(encoding="utf-8", errors="replace").splitlines())
+            limit = 1200 if rel.endswith(".vue") else 800
+            if lines <= limit:
+                continue
+            if rel not in baselines.OVERSIZED_FILES:
+                problems.append(f"{rel}: {lines} 行超 {limit} 红线且未登记（新增超限文件直接失败）")
+            elif lines > baselines.OVERSIZED_FILES[rel]:
+                problems.append(
+                    f"{rel}: {lines} 行超登记基线 {baselines.OVERSIZED_FILES[rel]}（只降不升）"
+                )
+        self.assertEqual(problems, [], "行数红线或超限债务棘轮未通过")
+
+    def test_test_modules_have_unique_valid_tier(self):
+        """FR-019/T025：每个测试模块有且只有一个分层归属，依赖标签自洽、快层零外部依赖。"""
+        discovered: set[str] = set()
+        for p in (ROOT / "tests").rglob("test*.py"):
+            if "__pycache__" in p.parts:
+                continue
+            tree = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+            if any(
+                isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name.startswith("test")
+                for n in ast.walk(tree)
+            ):
+                rel = p.relative_to(ROOT).as_posix()[:-3]
+                discovered.add(rel.replace("/", "."))
+
+        listed = [m for names in test_tiers.TIERS.values() for m in names]
+        listed_set = set(listed)
+        duplicates = sorted({m for m in listed if listed.count(m) > 1})
+        missing = sorted(discovered - listed_set)
+        extra = sorted(listed_set - discovered)
+        self.assertEqual(
+            {"missing": missing, "extra": extra, "duplicates": duplicates},
+            {"missing": [], "extra": [], "duplicates": []},
+            "测试模块分层归属必须覆盖全部测试模块且只登记一次",
+        )
+
+        external5 = {"browser", "subprocess", "socket", "user_home", "real_sleep"}
+        all_tags = set(test_tiers.DEPENDENCY_TAGS)
+        tier_of = {m: t for t, ms in test_tiers.TIERS.items() for m in ms}
+        bad_deps: list[str] = []
+        for module, tier in sorted(tier_of.items()):
+            deps = set(test_tiers.DEPENDENCIES.get(module, ()))
+            if not deps <= all_tags:
+                bad_deps.append(f"{module}: 非法依赖标签 {sorted(deps - all_tags)}")
+            if tier == "fast" and deps:
+                bad_deps.append(f"{module}: 快层不得含外部依赖标签 {sorted(deps)}")
+            if deps & external5 and tier == "fast":
+                bad_deps.append(f"{module}: 含 {sorted(deps & external5)} 不得为 fast")
+            if deps and deps <= {"db", "app"} and tier != "mid":
+                bad_deps.append(f"{module}: 仅含 db/app 必须为 mid，实为 {tier}")
+            if not deps and tier != "fast":
+                bad_deps.append(f"{module}: 无外部依赖应为 fast，实为 {tier}")
+        self.assertEqual(bad_deps, [], "分层与依赖标签不自洽")

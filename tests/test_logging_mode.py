@@ -14,7 +14,6 @@ from unittest import mock
 
 from webui.logging_setup import configure_logging, get_logger
 
-
 def _close_logger():
     logger = logging.getLogger("career_scout")
     for handler in list(logger.handlers):
@@ -23,7 +22,6 @@ def _close_logger():
             handler.close()
         except Exception:
             pass
-
 
 class LoggingModeTests(unittest.TestCase):
     def tearDown(self):
@@ -57,12 +55,31 @@ class LoggingModeTests(unittest.TestCase):
 
     def test_create_app_non_testing_configures_logging(self):
         """create_app 的非 TESTING 路径 MUST 调用 configure_logging（所有运行模式）。"""
-        import inspect
         import webui.app as app_module
-        source = inspect.getsource(app_module.create_app)
-        self.assertIn("configure_logging()", source)
-        self.assertIn('app.config.get("TESTING")', source)
 
+        with tempfile.TemporaryDirectory() as tmp:
+            common = {
+                "START_TASKS": False,
+                "RESULT_DIR": str(Path(tmp) / "results"),
+                "ADVANCED_SETTINGS_PATH": str(Path(tmp) / "adv" / "advanced_settings.json"),
+            }
+            with mock.patch.object(app_module, "configure_logging") as mock_cfg, \
+                    mock.patch("webui.ensure_frontend_sync.main"), \
+                    mock.patch("webui.updater.clean_download_dir"), \
+                    mock.patch.object(app_module, "DEFAULT_STATE_DIR", Path(tmp)):
+                app_prod = app_module.create_app({
+                    **common, "TESTING": False, "DB_PATH": str(Path(tmp) / "prod" / "webui.db"),
+                })
+                app_test = app_module.create_app({
+                    **common, "TESTING": True, "DB_PATH": str(Path(tmp) / "test" / "webui.db"),
+                })
+            self.assertFalse(app_prod.config["TESTING"])
+            self.assertTrue(app_test.config["TESTING"])
+            self.assertEqual(mock_cfg.call_count, 1)
+            for app_obj in (app_prod, app_test):
+                ex = app_obj.config.get("PIPELINE_EXECUTOR")
+                if ex is not None:
+                    ex.shutdown(wait=False)
 
 if __name__ == "__main__":
     unittest.main()

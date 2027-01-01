@@ -524,3 +524,32 @@ describe("JobWorkspace scene handoff", () => {
     await wrapper.unmount();
   });
 });
+
+describe("JobWorkspace safe external link and JD plain-text rendering (Spec 053)", () => {
+  it("renders safe external job links with noopener and noreferrer", () => {
+    const wrapper = mount(JobWorkspace, {
+      props: {
+        jobs: [job({ platform: "qiancheng", canonical_url: "https://jobs.51job.com/shanghai/123456.html" })],
+        emptyMessage: "暂无岗位",
+      },
+    });
+    const link = wrapper.get('[data-testid="job-detail"] a[target="_blank"]');
+    const relTokens = (link.attributes("rel") || "").split(/\s+/);
+    expect(relTokens).toContain("noopener");
+    expect(relTokens).toContain("noreferrer");
+  });
+
+  it("renders untrusted JD markup as plain text without creating HTML nodes", () => {
+    const rawJd = '<img src="https://evil.example/pixel.png" onerror="alert(1)"><b>加粗</b>';
+    const wrapper = mount(JobWorkspace, {
+      props: {
+        jobs: [job({ platform: "boss", canonical_url: "https://www.zhipin.com/job_detail/jd1.html", jd: rawJd })],
+        emptyMessage: "暂无岗位",
+      },
+    });
+    const jd = wrapper.get('[data-testid="job-detail-jd-scroll"] p');
+    expect(jd.text()).toContain(rawJd);
+    expect(jd.find("img").exists()).toBe(false);
+    expect(jd.find("b").exists()).toBe(false);
+  });
+});

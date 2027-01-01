@@ -3,16 +3,24 @@ name: ci
 on:
   push:
     branches: ["**"]
+    tags: ["v*"]
   pull_request:
+    branches: [main]
+  schedule:
+    # 每日 UTC 18:00（北京时间次日 02:00）跑全量
+    - cron: "0 18 * * *"
 
 jobs:
-  test:
+  # 普通分支 push 快检查：卫生 + 前端测试 + 前端构建 + 后端快层（目标 10 分钟内）
+  quick-check:
+    name: quick-check
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/'))
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
         with:
-          # 历史边界守卫测试要 git show/git diff 旧提交，浅克隆会直接报 128。
           fetch-depth: 0
 
       - name: 安装 Python
@@ -35,28 +43,79 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "20"
+          cache: "npm"
+          cache-dependency-path: webui/package-lock.json
 
       - name: 安装前端依赖
         working-directory: webui
         run: npm ci
 
-      # 前端产物 dist 不入库，用时现场构建；后端测试中有一组用例断言 dist 存在，
-      # 少了这一步会以 frontend_not_built 失败（曾让全量门禁红灯）。
+      # 前端 dist 不入库；部分后端快层用例（test_public_assets 等）断言 dist 存在
       - name: 构建前端产物（后端测试前置）
         working-directory: webui
         run: npm run build
-
-      - name: 后端测试
-        run: uv run python -m unittest discover -s tests
 
       - name: 前端测试
         working-directory: webui
         run: npm test
 
-  # Windows 运行器（自带 Chrome）：抓住只有 Windows 平台才暴露的问题
-  # （路径分隔、编码、CDP/浏览器行为差异），与 test 作业同构。
-  test-windows:
+      - name: 仓库卫生检查
+        run: uv run python -m unittest tests.test_repo_hygiene
+
+      - name: 后端快层测试
+        run: uv run python -m tests.run_tier fast
+
+  # Windows 平台差异子集：不再重复运行后端全量（FR-032/T061）
+  windows-platform-subset:
+    name: windows-platform-subset
     runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 安装 uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+
+      - name: 安装项目依赖
+        run: uv sync --python 3.11
+
+      - name: 配置本地钩子路径（卫生测试依赖）
+        run: git config core.hooksPath hooks
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: webui/package-lock.json
+
+      - name: 安装前端依赖
+        working-directory: webui
+        run: npm ci
+
+      - name: 构建前端产物（后端测试前置）
+        working-directory: webui
+        run: npm run build
+
+      - name: Windows 平台差异子集测试
+        run: uv run python -m tests.run_tier --include-file tests/windows_platform_subset.txt
+
+  # 完整全量：夜间定时、向 main 提 PR、打 v* 标签时运行
+  full-suite:
+    name: full-suite
+    if: github.event_name == 'schedule' || github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
@@ -84,19 +143,31 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "20"
+          cache: "npm"
+          cache-dependency-path: webui/package-lock.json
 
       - name: 安装前端依赖
         working-directory: webui
         run: npm ci
 
-      # 前端产物 dist 不入库，用时现场构建；后端测试中有一组用例断言 dist 存在，
-      # 少了这一步会以 frontend_not_built 失败（曾让全量门禁红灯）。
       - name: 构建前端产物（后端测试前置）
         working-directory: webui
         run: npm run build
 
-      - name: 后端测试
-        run: uv run python -m unittest discover -s tests
+      - name: 后端全量测试
+        shell: bash
+        run: |
+          set -o pipefail
+          uv run python -m unittest discover -s tests -t . 2>&1 | tee "$RUNNER_TEMP/backend_full.log"
+
+      - name: 汇总失败用例清单
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo "## 后端全量失败用例清单"
+            grep -E '^(FAIL|ERROR): ' "$RUNNER_TEMP/backend_full.log" || echo "（未捕获到 FAIL/ERROR 行，见步骤日志末尾）"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: 前端测试
         working-directory: webui

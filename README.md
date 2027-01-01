@@ -1,4 +1,4 @@
-# Career Scout v1.11.0 · BOSS直聘 & 智联招聘 & 智通直聘 & 前程无忧职位助手
+# Career Scout v1.11.1 · BOSS直聘 & 智联招聘 & 智通直聘 & 前程无忧职位助手
 
 Career Scout 是一个基于 Chrome DevTools Protocol（CDP）的多平台职位搜索与求职工具，目前支持 **BOSS 直聘**、**智联招聘**、**智通直聘** 和 **前程无忧**。它连接你本机已经登录的 Chrome，复用真实登录态抓取职位列表与 JD 详情，并通过本地 Web 工作台完成简历驱动的两层筛选、AI 语义评估、岗位生命周期管理和投递过期提醒。
 
@@ -30,9 +30,9 @@ Career Scout 是一个基于 Chrome DevTools Protocol（CDP）的多平台职位
 
 Windows 与 macOS 用户可直接使用桌面版，无需安装 Python 或 Node.js：
 
-- 最新正式版：v1.11.0
-- Windows 安装包：`CareerScout-v1.11.0.exe`，下载后双击运行
-- macOS 安装包：`CareerScout-v1.11.0.dmg`，首次打开见下方 Gatekeeper 说明
+- 最新正式版：v1.11.1
+- Windows 安装包：`CareerScout-v1.11.1.exe`，下载后双击运行
+- macOS 安装包：`CareerScout-v1.11.1.dmg`，首次打开见下方 Gatekeeper 说明
 - 应用内更新（桌面版）：启动时自动检查新版本，可一键下载、校验并重启完成更新；检查与下载优先走国内自建更新镜像（直连可达），镜像不可达时自动回退 GitHub，安装包均经 SHA256 校验后才替换
 
 ### 首次运行准备
@@ -226,7 +226,7 @@ tests/                       # unittest，全 mock，无需真实 Chrome/网络
 docs/screenshots/            # README 所用界面截图
 packaging/                   # 桌面版打包配置与构建脚本
 hooks/                       # 提交/推送门禁钩子
-.github/workflows/           # GitHub Actions（dmg 自动构建）
+.github/workflows/           # GitHub Actions（push 快检查、夜间/PR/tag 全量、双平台云端发布）
 tools/start.bat              # Windows 一键启动 Web 工作台
 pyproject.toml               # 打包配置，入口 career-scout / career-summary
 requirements.txt             # Python 依赖
@@ -235,7 +235,7 @@ requirements.txt             # Python 依赖
 ## 开发与测试
 
 ```bash
-python -m unittest discover -s tests
+python -m unittest discover -s tests -t .
 cd webui
 npm install
 npm test

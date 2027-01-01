@@ -84,8 +84,9 @@ class LocationCatalogTests(unittest.TestCase):
                     mock.patch.object(
                         location_catalog, "fetch_zhilian_catalog",
                         return_value={"530": [{"code": "2006", "name": "朝阳区", "children": []}]},
-                    ):
+                    ), mock.patch("time.sleep") as sleep_mock:
                 paths = refresh_static_catalogs()
+            self.assertEqual([c.args[0] for c in sleep_mock.call_args_list], [0.4])
             self.assertTrue(paths["boss"].is_file())
             self.assertTrue(paths["zhilian"].is_file())
             boss_payload = json.loads(boss_path.read_text(encoding="utf-8"))

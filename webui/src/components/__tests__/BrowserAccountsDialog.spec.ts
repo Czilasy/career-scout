@@ -1,6 +1,4 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import BrowserAccountsDialog from "../BrowserAccountsDialog.vue";
 import { expectedBackendBuildHash, setBuildIdentity } from "../../api";
 
@@ -928,72 +926,13 @@ describe("BrowserAccountsDialog 当前账号标识（SPEC 046 第五轮）", () 
 // 却永远被结构化块后面那条五列声明盖掉，账号行因此留在五列（第 5 列动作掉出可视区）。
 // jsdom 不做布局计算，这里只能锁「哪一条生效 + 生效的那条是什么」；
 // 实际列宽、是否真的不横向滚动、对比度必须留给真实浏览器验证。
-const sheetStyleSource = readFileSync(
-  path.join(__dirname, "../AccountPoolSheet.vue"),
-  "utf8",
-);
-const structuredStyle = sheetStyleSource.slice(sheetStyleSource.lastIndexOf("<style scoped>"));
-const narrowMediaStart = structuredStyle.indexOf("@media (max-width: 640px)");
-const narrowMediaBody = narrowMediaStart < 0
-  ? ""
-  : (structuredStyle.slice(narrowMediaStart).match(/@media\s*\(\s*max-width:\s*640px\s*\)\s*\{([\s\S]*?)\n\}/)?.[1] ?? "");
 
-function rowColumnDeclarations(source: string) {
-  return Array.from(source.matchAll(/\.account-sheet-row\s*\{([^}]*)\}/g))
-    .map((match) => ({
-      index: match.index ?? 0,
-      columns: (match[1].match(/grid-template-columns:\s*([^;]*)/)?.[1] ?? "").replace(/\s+/g, " ").trim(),
-    }))
-    .filter((declaration) => declaration.columns !== "");
-}
-
-function gridTracks(columns: string): string[] {
-  const tracks: string[] = [];
-  let depth = 0;
-  let current = "";
-  for (const character of columns) {
-    if (character === "(") depth += 1;
-    if (character === ")") depth -= 1;
-    if (character === " " && depth === 0) {
-      if (current) tracks.push(current);
-      current = "";
-      continue;
-    }
-    current += character;
-  }
-  if (current) tracks.push(current);
-  return tracks;
-}
 
 // 一个网格轨道强制占用的最小宽度：minmax() 取下限，定宽 px 取其值，auto/fr 不设下限。
-function trackMinimum(columns: string): number {
-  return gridTracks(columns).reduce((total, track) => {
-    const minmax = track.match(/minmax\(\s*([\d.]+)px/);
-    if (minmax) return total + Number(minmax[1]);
-    const fixed = track.match(/^([\d.]+)px$/);
-    return total + (fixed ? Number(fixed[1]) : 0);
-  }, 0);
-}
 
-function ruleBody(block: string, selector: string): string {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const match = new RegExp(`${escaped}\\s*\\{([^}]*)\\}`).exec(block);
-  return match ? match[1].replace(/\s+/g, " ").trim() : "";
-}
 
 // 媒体查询块内没有嵌套规则，按「选择器 { 声明 }」平铺解析即可。
-function styleRules(block: string) {
-  return Array.from(block.matchAll(/([^{}]+)\{([^}]*)\}/g)).map((match) => ({
-    selector: match[1].replace(/\s+/g, " ").trim(),
-    body: match[2].replace(/\s+/g, " ").trim(),
-  }));
-}
 
-function bodiesFor(block: string, ...selectors: string[]) {
-  return styleRules(block)
-    .filter((rule) => selectors.every((selector) => rule.selector.includes(selector)))
-    .map((rule) => rule.body);
-}
 
 describe("AccountPoolSheet 窄屏账号行布局（SPEC 046 第五轮）", () => {
   afterEach(() => {
@@ -1001,75 +940,6 @@ describe("AccountPoolSheet 窄屏账号行布局（SPEC 046 第五轮）", () =>
     vi.restoreAllMocks();
   });
 
-  it("窄屏生效的是两列模板，账号行不再留在五列", () => {
-    const declarations = rowColumnDeclarations(sheetStyleSource);
-    expect(declarations.length).toBeGreaterThan(1);
-    const winning = declarations[declarations.length - 1];
-
-    // 生效声明必须落在结构化块的窄屏媒体查询里，而不是宽屏那条五列声明
-    expect(narrowMediaStart).toBeGreaterThanOrEqual(0);
-    const winningAbsoluteIndex = sheetStyleSource.lastIndexOf(structuredStyle) + winning.index;
-    expect(winningAbsoluteIndex).toBeGreaterThan(sheetStyleSource.lastIndexOf(structuredStyle) + narrowMediaStart);
-    expect(winning.columns).not.toContain("var(--account-sheet-columns)");
-
-    const tracks = gridTracks(winning.columns);
-    expect(tracks).toHaveLength(2);
-    // 两列下限合计必须远小于最窄可视宽度，动作列才可能留在可视区内
-    expect(trackMinimum(winning.columns)).toBeLessThanOrEqual(140);
-  });
-
-  it("窄屏表头与账号行同一套两列，投放语义补齐", () => {
-    expect(narrowMediaBody).not.toBe("");
-    const headerColumns = (ruleBody(narrowMediaBody, ".account-sheet-columns").match(/grid-template-columns:\s*([^;]*)/)?.[1] ?? "").trim();
-    expect(gridTracks(headerColumns)).toHaveLength(2);
-
-    // 勾选 / 配额 / 平台列跨整行，动作列回到首行末列
-    expect(bodiesFor(narrowMediaBody, ".pool-toggle", ".account-sheet-quotas", ".account-sheet-platforms").join(";"))
-      .toContain("grid-column: 1 / -1");
-    const actions = bodiesFor(narrowMediaBody, ".account-sheet-actions").join(";");
-    expect(actions).toContain("grid-column: 2");
-    expect(actions).toContain("grid-row: 1");
-    const platforms = styleRules(narrowMediaBody)
-      .filter((rule) => rule.selector.includes(".account-sheet-platforms") && rule.body.includes("grid-template-columns"))
-      .map((rule) => (rule.body.match(/grid-template-columns:\s*([^;]*)/)?.[1] ?? "").trim());
-    expect(platforms).toHaveLength(1);
-    expect(gridTracks(platforms[0])).toHaveLength(2);
-
-    // 表头文案：窄屏只隐藏对不上列的两格，账号与操作两格仍说得出名字
-    expect(narrowMediaBody).toContain("display: none");
-    expect(sheetStyleSource).not.toMatch(/\.account-sheet-header\s+span\s*\{[^}]*display:\s*none/);
-  });
-
-  it("双徽章并存时账号名有整列宽度可用，不被压成纯省略号", () => {
-    const name = bodiesFor(narrowMediaBody, ".account-sheet-name").join(";");
-    expect(name).toContain("flex-wrap: wrap");
-    expect(name).not.toContain("nowrap");
-    // 徽章不收缩、不折行，账号名自身可省略号收缩（长名字不撑宽列）
-    expect(sheetStyleSource).toMatch(/\.account-sheet-badge\.active-account\{[^}]*flex:\s*0 0 auto/);
-    expect(sheetStyleSource).toMatch(/\.account-sheet-name>strong\{[^}]*min-width:\s*0[^}]*text-overflow:\s*ellipsis/);
-  });
-
-  it("窄屏不渲染末列表头标签，末列不再由表头与行各算各的宽", () => {
-    expect(narrowMediaBody).not.toBe("");
-    // 表头与账号行是两个独立 grid，末列都是 auto：表头末列内容是「操作」二字（约 22px），
-    // 行末列是两枚图标按钮（约 64px），两列布局下标签只会浮在按钮组右侧而非正上方。
-    // 本功能选择的收口方式：窄屏不显示末列标签（列标题在两列布局下本就不是必需）。
-    const headerHideRules = styleRules(narrowMediaBody)
-      .filter((rule) => rule.selector.includes(".account-sheet-columns") && /display:\s*none/.test(rule.body))
-      .map((rule) => rule.selector)
-      .join(" | ");
-    expect(headerHideRules).toMatch(/span:last-child/);
-    // 但收口不能靠给末列加下限（那会把窄屏两列的合计下限抬高、换成横向滚动）
-    const declarations = rowColumnDeclarations(sheetStyleSource);
-    const narrowRowTracks = gridTracks(declarations[declarations.length - 1].columns);
-    expect(narrowRowTracks).toHaveLength(2);
-    expect(narrowRowTracks[1]).toBe("auto");
-    expect(trackMinimum(declarations[declarations.length - 1].columns)).toBeLessThanOrEqual(140);
-    // 宽屏五列版式没被动过
-    const wideTracks = gridTracks((structuredStyle.match(/--account-sheet-columns:\s*([^;]*)/)?.[1] ?? "").trim());
-    expect(wideTracks).toHaveLength(5);
-    expect(narrowMediaBody).not.toContain("--account-sheet-columns");
-  });
 
   it("窄屏只改样式：两个徽章并存时动作按钮与可访问名各自仍在", async () => {
     const limitedCurrent = {

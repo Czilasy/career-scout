@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sqlite3
+import time
 import uuid
+from contextlib import suppress
 from datetime import datetime, timedelta, timezone
 
 _CST = timezone(timedelta(hours=8))  # 东八区
@@ -178,3 +181,30 @@ def _candidate_profile_content_hash(summary, unknowns, facts) -> str:
 # ---------------------------------------------------------------------------
 # Store
 # ---------------------------------------------------------------------------
+
+
+def open_write_ready_connection(connect_fn, *, max_attempts: int = 6, base_delay: float = 0.002):
+    """返回已验证可写的连接：在交给调用方事务前先探测 BEGIN IMMEDIATE 并回滚。
+
+    Windows 日志模式下频繁“新开连接即关闭”偶发让新句柄共享内存为只读，之后每次写都报
+    ``attempt to write a readonly database``。重试全部发生在业务 ``yield`` 之前，
+    因此业务代码块最多执行一次；非只读错误立即原样抛出，不做重试。
+    """
+    last_exc: sqlite3.OperationalError | None = None
+    for attempt in range(1, max_attempts + 1):
+        connection = connect_fn()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.rollback()
+            return connection
+        except sqlite3.OperationalError as exc:
+            with suppress(sqlite3.Error):
+                connection.rollback()
+            with suppress(sqlite3.Error):
+                connection.close()
+            if "readonly database" not in str(exc).lower():
+                raise
+            last_exc = exc
+            if attempt < max_attempts:
+                time.sleep(base_delay * attempt)
+    raise last_exc if last_exc is not None else RuntimeError("无法建立可写数据库连接")

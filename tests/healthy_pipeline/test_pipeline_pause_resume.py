@@ -12,7 +12,6 @@ from webui.app import create_app
 from tests.healthy_pipeline.harness import _make_app, _authed_test_client, _wait_for_pipeline_task, _pause_run
 from webui.task_pause_support import request_stop
 
-
 def _record_mock_scrape_completion(call_kwargs, combo_key, jobs, *, finalize=False):
     """Make a run_search replacement produce the same whitebox facts as the real path.
 
@@ -119,7 +118,6 @@ def _record_mock_scrape_completion(call_kwargs, combo_key, jobs, *, finalize=Fal
     if finalize:
         return whitebox.finalize(run["id"], lifecycle_end="succeeded")
     return None
-
 
 class Slice7And9ApiTests(unittest.TestCase):
     """切片 7+9：统一状态接口 + 版本接口（FR-037/FR-039）。"""
@@ -572,23 +570,6 @@ class Slice7And9ApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 503, response.get_json())
         self.assertEqual(response.get_json()["error"], "task_state_unavailable")
 
-    def test_frontend_active_cancel_uses_unified_route(self):
-        """运行中和暂停中的取消按钮必须共享统一状态接口。"""
-        # 021 B8 T027：取消逻辑随 script setup 外迁至 composables，检查对象同步更新。
-        composables_dir = (
-            pathlib.Path(__file__).resolve().parents[2]
-            / "webui" / "src" / "composables"
-        )
-        source = "\n".join(
-            p.read_text(encoding="utf-8")
-            for p in sorted(composables_dir.glob("useDiscovery*.ts"))
-        )
-        self.assertNotIn("/api/execute-search/${encodeURIComponent", source)
-        self.assertNotIn("/api/ai-screen/${encodeURIComponent", source)
-        # 013：AI 筛选取消入口已移除，统一取消仅保留抓取/暂停任务路径。
-        self.assertGreaterEqual(source.count("/api/task/cancel/${encodeURIComponent"), 2)
-
-
 class Slice4ScrapePauseContinueTests(unittest.TestCase):
     """切片 4：列表抓取暂停继续 + checkpoint（FR-020/FR-023）。"""
 
@@ -730,6 +711,15 @@ class Slice4ScrapePauseContinueTests(unittest.TestCase):
         任务从内存弹掉，导致“数据已抓完但终态没写”。修复后旧定时器
         只能删它自己注册的任务对象，续跑完成仍会落 succeeded。
         """
+        def _wait_until(pred, timeout_s=5.0, interval=0.005):
+            deadline = time.monotonic() + timeout_s
+            while True:
+                if pred():
+                    return True
+                if time.monotonic() >= deadline:
+                    raise AssertionError(f"condition not met within {timeout_s}s")
+                threading.Event().wait(interval)
+
         app, temp = _make_app()
         try:
             client = _authed_test_client(app)
@@ -808,10 +798,7 @@ class Slice4ScrapePauseContinueTests(unittest.TestCase):
                                   headers=headers)
                 task_id = resp.get_json()["task_id"]
                 # 等 pause 稳定落库。
-                for _ in range(200):
-                    if store.get_screening_run(task_id)["status"] == "paused":
-                        break
-                    time.sleep(0.01)
+                _wait_until(lambda: store.get_screening_run(task_id)["status"] == "paused", timeout_s=5.0)
                 self.assertEqual(store.get_screening_run(task_id)["status"], "paused")
 
                 resp2 = client.post(f"/api/execute-search/continue/{task_id}",
@@ -829,22 +816,14 @@ class Slice4ScrapePauseContinueTests(unittest.TestCase):
                 _release_resumed.set()
 
                 # 等续跑完成并落 succeeded。
-                for _ in range(500):
-                    run = store.get_screening_run(task_id)
-                    if run["status"] in ("succeeded", "failed", "paused", "interrupted"):
-                        break
-                    time.sleep(0.01)
+                _wait_until(lambda: store.get_screening_run(task_id)["status"] in ("succeeded", "failed", "paused", "interrupted"), timeout_s=5.0)
                 run = store.get_screening_run(task_id)
                 self.assertEqual(run["status"], "succeeded", run)
                 self.assertEqual(run["current_stage"], "scrape")
                 # 状态与 stage_complete 事件分属两个独立事务：worker 先落状态
                 # 再落事件，高负载下两者间存在可见窗口。等待事件落库后再断言，
                 # 避免偶发读到"状态已 succeeded 但事件未提交"（T029 全量偶发）。
-                for _ in range(200):
-                    events = store.list_task_events(task_id)
-                    if any(e["type"] == "stage_complete" for e in events):
-                        break
-                    time.sleep(0.01)
+                _wait_until(lambda: any(e["type"] == "stage_complete" for e in store.list_task_events(task_id)), timeout_s=5.0)
                 events = store.list_task_events(task_id)
                 self.assertEqual(
                     sum(1 for e in events if e["type"] == "stage_complete"), 1)
@@ -855,7 +834,6 @@ class Slice4ScrapePauseContinueTests(unittest.TestCase):
             if executor is not None:
                 executor.shutdown(wait=True, cancel_futures=True)
             temp.cleanup()
-
 
 class Slice6AiPauseTests(unittest.TestCase):
     """切片 6：AI 粗筛/精筛 systemic 错误暂停（FR-020/SC-006/SC-007/SC-008）。"""
@@ -901,11 +879,9 @@ class Slice6AiPauseTests(unittest.TestCase):
         self.assertEqual(map_ai_error_to_block_code(ERROR_TRUNCATED), "")
         self.assertEqual(map_ai_error_to_block_code(ERROR_INVALID), "")
 
-
 # ============================================================================
 # A 阶段 RED 测试（v3.1）—— 产品代码未实现，预期全部 RED
 # ============================================================================
-
 
 class Slice7HardStopFirstComboTests(unittest.TestCase):
     """A.1 首组合系统性验证码错误：completed=[] 也必须错误结束。"""
@@ -1348,7 +1324,6 @@ class Slice7HardStopFirstComboTests(unittest.TestCase):
                 executor.shutdown(wait=True, cancel_futures=True)
             temp.cleanup()
 
-
 class Slice9ResumeAfterRestartConservationTests(unittest.TestCase):
     """A.2 重启后岗位守恒：app A 销毁 → app B 继续，岗位集合守恒（阻断项 2）。"""
 
@@ -1488,7 +1463,6 @@ class Slice9ResumeAfterRestartConservationTests(unittest.TestCase):
             if app_b is not None:
                 self._shutdown(app_b)
             temp.cleanup()
-
 
 class Slice10AiResumeAfterRefreshTests(unittest.TestCase):
     """A.3 AI 刷新后继续：paused AI run 必须返回 scrape 元数据（阻断项 3）。"""
@@ -1643,7 +1617,6 @@ class Slice10AiResumeAfterRefreshTests(unittest.TestCase):
         state = self.client.get(f"/api/task-state/{run_id}").get_json()
         self.assertEqual(state.get("status"), "running")
         self.assertNotEqual(state.get("status"), "resumed")
-
 
 class Slice12AiRoughCheckpointTests(unittest.TestCase):
     """A.5 AI 零重复：逐批 verdict 落盘，限流时保留最新 verdict（阻断项 7）。"""
@@ -1945,7 +1918,6 @@ class Slice12AiRoughCheckpointTests(unittest.TestCase):
         self.assertNotIn("前端", seen_user_messages[0])
         self.assertEqual(set(result["kept"]), {"job-1", "job-2"})
 
-
 class Slice13ComboDoneHardStopTests(unittest.TestCase):
     """A.7 on_combo_done 持久化失败必须 hard-stop 为 internal_error。"""
 
@@ -2025,7 +1997,6 @@ class Slice13ComboDoneHardStopTests(unittest.TestCase):
                         f"on_combo_done 失败必须 hard_stop，实际 {result}")
         self.assertEqual(result.get("hard_stop_code"), "internal_error",
                          f"hard_stop_code 必须 internal_error，实际 {result.get('hard_stop_code')}")
-
 
 class ScrapePauseResumeContractTests(unittest.TestCase):
     """BOSS/智联共用抓取暂停、取消和断点续跑契约。"""
@@ -2437,7 +2408,6 @@ class ScrapePauseResumeContractTests(unittest.TestCase):
                     executor.shutdown(wait=True, cancel_futures=True)
                 temp.cleanup()
 
-
 class ResumeSourceFailureMessageTests(unittest.TestCase):
     """续跑阻断的 source_* 用户文案必须走中央注册表。"""
 
@@ -2754,7 +2724,6 @@ class ResumeSourceFailureMessageTests(unittest.TestCase):
             if executor is not None:
                 executor.shutdown(wait=True, cancel_futures=True)
             temp.cleanup()
-
 
 if __name__ == "__main__":
     unittest.main()

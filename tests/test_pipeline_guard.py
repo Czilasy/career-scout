@@ -30,7 +30,6 @@ POLL = 0.03         # 监控扫描间隔（秒）
 FALLBACK = 0.2      # 兜底暂停延迟（秒）
 RETRY_RANGE = (0.01, 0.02)
 
-
 class _FakeStore:
     def __init__(self):
         self.events = []
@@ -44,7 +43,6 @@ class _FakeStore:
 
     def insert_pending_result(self, run_id, job_id, **kwargs):
         self.pending.append((run_id, job_id, kwargs))
-
 
 class _FakeCtx:
     def __init__(self):
@@ -64,14 +62,12 @@ class _FakeCtx:
     def release_worker_resume_claims(self, task):
         self.release_calls.append(task)
 
-
 class _FakeProcess:
     def __init__(self, poll_value=None):
         self._poll = poll_value
 
     def poll(self):
         return self._poll
-
 
 def _make_guard(ctx, **overrides):
     kwargs = dict(
@@ -89,6 +85,12 @@ def _make_guard(ctx, **overrides):
     kwargs.update(overrides)
     return PipelineGuard(**kwargs)
 
+def _guard_clock(guard, start=10_000.0):
+    """停掉后台线程并注入非零起点的虚拟时钟，返回 (clock列表, 上下文管理器)。"""
+    guard.close()
+    clock = [float(start)]
+    ctx = mock.patch("webui.pipeline_guard.time", SimpleNamespace(monotonic=lambda: clock[0]))
+    return clock, ctx
 
 class PipelineGuardCoreTests(unittest.TestCase):
     """guard 单例核心：生命周期 / 卡死判定 / 心跳 / kill / 重抓 / 分流 / 兜底。"""
@@ -112,101 +114,120 @@ class PipelineGuardCoreTests(unittest.TestCase):
         self.assertTrue(st["terminal"])
 
     def test_stall_detected_without_heartbeat(self):
-        self.guard.begin_batch("b1", task_id="t1", attempt=1)
-        time.sleep(STALL + 0.05)
-        self.guard.scan_once()
-        self.assertTrue(self.guard.is_stalled("b1"))
+        clock, _clock_patch = _guard_clock(self.guard)
+        with _clock_patch:
+            self.guard.begin_batch("b1", task_id="t1", attempt=1)
+            clock[0] += STALL + 0.05
+            self.guard.scan_once()
+            self.assertTrue(self.guard.is_stalled("b1"))
 
     def test_heartbeat_prevents_stall(self):
-        self.guard.begin_batch("b1", task_id="t1", attempt=1)
-        deadline = time.monotonic() + STALL * 2.0
-        while time.monotonic() < deadline:
-            self.guard.touch("b1")
-            time.sleep(STALL * 0.15)
-            self.guard.scan_once()
-        self.assertFalse(self.guard.is_stalled("b1"))
+        clock, _clock_patch = _guard_clock(self.guard)
+        with _clock_patch:
+            start_ts = clock[0]
+            self.guard.begin_batch("b1", task_id="t1", attempt=1)
+            for _ in range(15):
+                clock[0] += STALL * 0.15
+                self.guard.touch("b1")
+                self.guard.scan_once()
+            self.assertGreater(clock[0] - start_ts, STALL * 2.0)
+            self.assertFalse(self.guard.is_stalled("b1"))
 
     def test_stall_kills_registered_worker_process(self):
-        proc = _FakeProcess(poll_value=None)
-        self.guard.begin_batch("b1", task_id="t1", attempt=1)
-        self.guard.spawn_hook("b1")(proc)
-        with mock.patch(
-            "webui.pipeline_guard.ScraperExecutor._terminate_tree"
-        ) as kill:
-            time.sleep(STALL + 0.05)
-            self.guard.scan_once()
-        kill.assert_called_once()
-        self.assertTrue(self.guard.is_stalled("b1"))
+        clock, _clock_patch = _guard_clock(self.guard)
+        with _clock_patch:
+            proc = _FakeProcess(poll_value=None)
+            self.guard.begin_batch("b1", task_id="t1", attempt=1)
+            self.guard.spawn_hook("b1")(proc)
+            with mock.patch(
+                "webui.pipeline_guard.ScraperExecutor._terminate_tree"
+            ) as kill:
+                clock[0] += STALL + 0.05
+                self.guard.scan_once()
+            kill.assert_called_once()
+            self.assertTrue(self.guard.is_stalled("b1"))
 
     def test_retry_orchestration_attempt_increments_and_resets_stall(self):
-        self.guard.begin_batch("b1", task_id="t1", attempt=1)
-        time.sleep(STALL + 0.05)
-        self.guard.scan_once()
-        self.assertTrue(self.guard.is_stalled("b1"))
-        self.assertTrue(self.guard.should_retry("b1"))
-        self.assertFalse(self.guard.should_giveup("b1"))
-        delay = self.guard.next_retry_delay()
-        self.assertGreaterEqual(delay, RETRY_RANGE[0])
-        self.assertLessEqual(delay, RETRY_RANGE[1])
-        # 任务线程重抓：新 attempt 重置卡死标记与计时
-        self.guard.begin_batch("b1", task_id="t1", attempt=2)
-        self.assertFalse(self.guard.is_stalled("b1"))
-        self.assertFalse(self.guard.should_retry("b1"))
+        clock, _clock_patch = _guard_clock(self.guard)
+        with _clock_patch:
+            self.guard.begin_batch("b1", task_id="t1", attempt=1)
+            clock[0] += STALL + 0.05
+            self.guard.scan_once()
+            self.assertTrue(self.guard.is_stalled("b1"))
+            self.assertTrue(self.guard.should_retry("b1"))
+            self.assertFalse(self.guard.should_giveup("b1"))
+            delay = self.guard.next_retry_delay()
+            self.assertGreaterEqual(delay, RETRY_RANGE[0])
+            self.assertLessEqual(delay, RETRY_RANGE[1])
+            # 任务线程重抓：新 attempt 重置卡死标记与计时
+            self.guard.begin_batch("b1", task_id="t1", attempt=2)
+            self.assertFalse(self.guard.is_stalled("b1"))
+            self.assertFalse(self.guard.should_retry("b1"))
 
     def test_many_attempts_never_exceed_max(self):
-        self.guard.begin_batch("b1", task_id="t1", attempt=3)
-        time.sleep(STALL + 0.05)
-        self.guard.scan_once()
-        self.assertTrue(self.guard.is_stalled("b1"))
-        self.assertFalse(self.guard.should_retry("b1"))
-        self.assertTrue(self.guard.should_giveup("b1"))
+        clock, _clock_patch = _guard_clock(self.guard)
+        with _clock_patch:
+            self.guard.begin_batch("b1", task_id="t1", attempt=3)
+            clock[0] += STALL + 0.05
+            self.guard.scan_once()
+            self.assertTrue(self.guard.is_stalled("b1"))
+            self.assertFalse(self.guard.should_retry("b1"))
+            self.assertTrue(self.guard.should_giveup("b1"))
 
     # ---- US2 分流 ----
 
     def test_third_failure_env_probe_failed_diverts_environment(self):
-        def env_probe():
-            return (False, "source_cdp_unavailable", "调试浏览器未就绪")
+        clock, _clock_patch = _guard_clock(self.guard)
+        with _clock_patch:
+            def env_probe():
+                return (False, "source_cdp_unavailable", "调试浏览器未就绪")
 
-        self.guard.begin_batch("b1", task_id="t1", attempt=3, env_probe=env_probe)
-        time.sleep(STALL + 0.05)
-        self.guard.scan_once()
-        self.assertTrue(self.guard.should_giveup("b1"))
-        self.assertEqual(self.guard.divert_result("b1"), "environment")
-        self.assertEqual(self.guard.stall_code("b1"), "source_cdp_unavailable")
+            self.guard.begin_batch("b1", task_id="t1", attempt=3, env_probe=env_probe)
+            clock[0] += STALL + 0.05
+            self.guard.scan_once()
+            self.assertTrue(self.guard.should_giveup("b1"))
+            self.assertEqual(self.guard.divert_result("b1"), "environment")
+            self.assertEqual(self.guard.stall_code("b1"), "source_cdp_unavailable")
 
     def test_third_failure_env_probe_passed_diverts_sporadic(self):
-        def env_probe():
-            return (True, "", "")
+        clock, _clock_patch = _guard_clock(self.guard)
+        with _clock_patch:
+            def env_probe():
+                return (True, "", "")
 
-        self.guard.begin_batch("b1", task_id="t1", attempt=3, env_probe=env_probe)
-        time.sleep(STALL + 0.05)
-        self.guard.scan_once()
-        self.assertTrue(self.guard.should_giveup("b1"))
-        self.assertEqual(self.guard.divert_result("b1"), "sporadic")
+            self.guard.begin_batch("b1", task_id="t1", attempt=3, env_probe=env_probe)
+            clock[0] += STALL + 0.05
+            self.guard.scan_once()
+            self.assertTrue(self.guard.should_giveup("b1"))
+            self.assertEqual(self.guard.divert_result("b1"), "sporadic")
 
     def test_third_failure_env_probe_exception_diverts_environment(self):
-        def env_probe():
-            raise RuntimeError("probe boom")
+        clock, _clock_patch = _guard_clock(self.guard)
+        with _clock_patch:
+            def env_probe():
+                raise RuntimeError("probe boom")
 
-        self.guard.begin_batch("b1", task_id="t1", attempt=3, env_probe=env_probe)
-        time.sleep(STALL + 0.05)
-        self.guard.scan_once()
-        self.assertEqual(self.guard.divert_result("b1"), "environment")
+            self.guard.begin_batch("b1", task_id="t1", attempt=3, env_probe=env_probe)
+            clock[0] += STALL + 0.05
+            self.guard.scan_once()
+            self.assertEqual(self.guard.divert_result("b1"), "environment")
 
     def test_unresponsive_thread_fallback_pauses_task(self):
-        self.ctx.tasks["t1"] = {"status": "running"}
-        self.guard.begin_batch("b1", task_id="t1", attempt=1)
-        time.sleep(STALL + 0.05)
-        self.guard.scan_once()
-        self.assertTrue(self.guard.should_retry("b1"))
-        # 任务线程不来处理：不 complete、不 begin 新 attempt（真死锁）
-        time.sleep(FALLBACK + 0.1)
-        self.guard.scan_once()
-        paused = [c for c in self.ctx.write_run_calls
-                  if c[1].get("status") == "paused"]
-        self.assertTrue(paused, "兜底必须暂停任务")
-        self.assertIn("任务线程失去响应", paused[-1][1]["error_reason"])
-        self.assertEqual(self.ctx.tasks["t1"]["status"], "paused")
+        clock, _clock_patch = _guard_clock(self.guard)
+        with _clock_patch:
+            self.ctx.tasks["t1"] = {"status": "running"}
+            self.guard.begin_batch("b1", task_id="t1", attempt=1)
+            clock[0] += STALL + 0.05
+            self.guard.scan_once()
+            self.assertTrue(self.guard.should_retry("b1"))
+            # 任务线程不来处理：不 complete、不 begin 新 attempt（真死锁）
+            clock[0] += FALLBACK + 0.1
+            self.guard.scan_once()
+            paused = [c for c in self.ctx.write_run_calls
+                      if c[1].get("status") == "paused"]
+            self.assertTrue(paused, "兜底必须暂停任务")
+            self.assertIn("任务线程失去响应", paused[-1][1]["error_reason"])
+            self.assertEqual(self.ctx.tasks["t1"]["status"], "paused")
 
     # ---- US3 事件日志 ----
 
@@ -261,16 +282,18 @@ class PipelineGuardCoreTests(unittest.TestCase):
         from webui.logging_setup import configure_logging
         with tempfile.TemporaryDirectory() as tmp:
             configure_logging(tmp, force=True)
+            guard = _make_guard(self.ctx)
             try:
-                guard = _make_guard(self.ctx)
-                guard.begin_batch("b1", task_id="t1", attempt=1)
-                time.sleep(STALL + 0.05)
-                guard.scan_once()
-                guard.begin_batch("b1", task_id="t1", attempt=2)
-                time.sleep(STALL + 0.05)
-                guard.scan_once()
-                guard.close()
+                clock, _clock_patch = _guard_clock(guard)
+                with _clock_patch:
+                    guard.begin_batch("b1", task_id="t1", attempt=1)
+                    clock[0] += STALL + 0.05
+                    guard.scan_once()
+                    guard.begin_batch("b1", task_id="t1", attempt=2)
+                    clock[0] += STALL + 0.05
+                    guard.scan_once()
             finally:
+                guard.close()
                 for handler in list(logging.getLogger("career_scout").handlers):
                     logging.getLogger("career_scout").removeHandler(handler)
                     try:
@@ -301,10 +324,12 @@ class PipelineGuardCoreTests(unittest.TestCase):
             )
             guard = _make_guard(self.ctx, whitebox=service)
             try:
-                guard.begin_batch("detail-batch", task_id="task-1", attempt=1)
-                time.sleep(STALL + 0.05)
-                guard.scan_once()
-                guard.begin_batch("detail-batch", task_id="task-1", attempt=2)
+                clock, _clock_patch = _guard_clock(guard)
+                with _clock_patch:
+                    guard.begin_batch("detail-batch", task_id="task-1", attempt=1)
+                    clock[0] += STALL + 0.05
+                    guard.scan_once()
+                    guard.begin_batch("detail-batch", task_id="task-1", attempt=2)
             finally:
                 guard.close()
             run = store.get_whitebox_run("scrape", "task-1")
@@ -334,7 +359,6 @@ class PipelineGuardCoreTests(unittest.TestCase):
                 self.assertIn("original_event_type", payload)
                 self.assertTrue(str(payload.get("reason") or "").strip())
 
-
 class FetchJobDetailsGuardTests(unittest.TestCase):
     """fetch_job_details 接入 guard：注入假卡死 → 自动重抓 → 批次完成（US1 验收）。"""
 
@@ -346,6 +370,7 @@ class FetchJobDetailsGuardTests(unittest.TestCase):
         self.guard.close()
 
     def test_stalled_batch_is_retried_and_completes(self):
+        self_guard = self.guard
         from webui.pipeline_exec_details import fetch_job_details
 
         calls = {"n": 0}
@@ -361,7 +386,9 @@ class FetchJobDetailsGuardTests(unittest.TestCase):
                 calls["n"] += 1
                 if calls["n"] == 1:
                     # 第一次：失联（超过卡死阈值才返回，模拟被 kill 后返回空结果）
-                    time.sleep(STALL + 0.1)
+                    stall_deadline = time.monotonic() + 5.0
+                    while not self_guard.is_stalled("jd-t1-0:0") and time.monotonic() < stall_deadline:
+                        threading.Event().wait(0.01)
                     return {
                         str(job.get("job_id")): SourceOutcome.failure(
                             failed_code="source_timeout", safe_log="stalled",
@@ -447,7 +474,6 @@ class FetchJobDetailsGuardTests(unittest.TestCase):
         self.assertIsNotNone(st, "批次应已被 guard 登记")
         self.assertEqual(st["task_id"], run_id,
                          "guard 批次 task_id 必须是真 run_id，不得是 jd- 前缀的批次键")
-
 
 if __name__ == "__main__":
     unittest.main()

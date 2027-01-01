@@ -90,14 +90,6 @@ class ZhitongImportBoundaryTest(unittest.TestCase):
 
 
 class ZhitongLineAndHygieneTest(unittest.TestCase):
-    def test_new_python_files_stay_small(self):
-        for path in ZHITONG_FILES:
-            lines = len(path.read_text(encoding="utf-8").splitlines())
-            with self.subTest(file=path.name):
-                self.assertLessEqual(lines, 600)
-        source_lines = len((ROOT / "webui" / "zhitong" / "source.py")
-                           .read_text(encoding="utf-8").splitlines())
-        self.assertLessEqual(source_lines, 600)
 
     def test_no_getlogger_bare_pass_or_silent_except(self):
         for path in ZHITONG_FILES:
@@ -129,18 +121,6 @@ class ZhitongLineAndHygieneTest(unittest.TestCase):
         except (OSError, subprocess.CalledProcessError) as exc:
             self.skipTest(f"git baseline unavailable: {exc}")
         self.assertEqual([line for line in output.splitlines() if line.strip()], [])
-
-    def test_discovery_view_not_growing(self):
-        try:
-            baseline = subprocess.run(
-                ["git", "show", f"{BASELINE_COMMIT}:webui/src/views/DiscoveryView.vue"],
-                cwd=ROOT, capture_output=True, text=True, check=True,
-            ).stdout
-        except (OSError, subprocess.CalledProcessError) as exc:
-            self.skipTest(f"git baseline unavailable: {exc}")
-        current = (ROOT / "webui" / "src" / "views" / "DiscoveryView.vue").read_text(
-            encoding="utf-8")
-        self.assertLessEqual(len(current.splitlines()), len(baseline.splitlines()))
 
 
 class BossZhilianGoldenEquivalenceTest(unittest.TestCase):

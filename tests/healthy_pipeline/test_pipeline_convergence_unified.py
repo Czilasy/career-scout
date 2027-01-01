@@ -17,7 +17,6 @@ from webui.store import DiscoveryStoreConflictError
 
 from tests.healthy_pipeline.harness import _make_app, _authed_test_client, _wait_for_pipeline_task, _pause_run
 
-
 class ConvergenceUnifiedRecoveryTests(unittest.TestCase):
     """Phase 12 T002/T003/T005: task-based retry and unified continuation."""
 
@@ -219,34 +218,64 @@ class ConvergenceUnifiedRecoveryTests(unittest.TestCase):
         )
         self.store.update_screening_run(
             task_id, status="running", current_stage="scrape")
-        flush_lock = threading.Lock()
-        release_holder = threading.Event()
-        holder_done = threading.Event()
+        raw_lock = threading.Lock()
+        self.assertTrue(raw_lock.acquire(timeout=5))
+        finish_entered_acquire = threading.Event()
+        lock_released_at: list[float] = []
+        released = False
 
-        def hold_flush_lock():
-            flush_lock.acquire()
-            release_holder.wait(timeout=5)
-            flush_lock.release()
-            holder_done.set()
+        class _GateLock:
+            def acquire(self, blocking=True, timeout=-1):
+                finish_entered_acquire.set()
+                return raw_lock.acquire(blocking, timeout)
 
-        threading.Thread(target=hold_flush_lock, daemon=True).start()
-        threading.Timer(1.0, release_holder.set).start()
-        time.sleep(0.1)
+            def release(self):
+                raw_lock.release()
+
         self.app.config["PIPELINE_TASKS"][task_id] = {
             "kind": "scrape", "status": "running", "progress": {},
             "logs": [], "result": None, "error": "",
-            "stop_event": threading.Event(), "page_flush_lock": flush_lock,
+            "stop_event": threading.Event(), "page_flush_lock": _GateLock(),
             "page_persist_seq": 1, "last_page_snapshot_at": time.time(),
         }
-        started = time.monotonic()
-        with mock.patch(
-                "webui.pipeline_exec.close_debug_chrome", return_value=True):
-            finished = self.client.post(f"/api/task/finish/{task_id}", headers=self.headers)
-        elapsed = time.monotonic() - started
+        responses = []
+        completed_at: list[float] = []
 
+        def _post_finish():
+            responses.append(self.client.post(f"/api/task/finish/{task_id}", headers=self.headers))
+            completed_at.append(time.monotonic())
+
+        req_thread = threading.Thread(target=_post_finish, daemon=True)
+        try:
+            with mock.patch(
+                    "webui.pipeline_exec.close_debug_chrome", return_value=True):
+                req_thread.start()
+                self.assertTrue(
+                    finish_entered_acquire.wait(timeout=5),
+                    "finish must attempt to acquire page_flush_lock",
+                )
+                self.assertEqual(
+                    completed_at, [],
+                    "finish must block on in-flight page save flush_lock until lock is released",
+                )
+                self.assertTrue(req_thread.is_alive())
+                lock_released_at.append(time.monotonic())
+                raw_lock.release()
+                released = True
+                req_thread.join(timeout=10)
+                self.assertFalse(req_thread.is_alive(), "finish must not deadlock on flush_lock")
+        finally:
+            if not released:
+                raw_lock.release()
+
+        self.assertEqual(len(responses), 1)
+        finished = responses[0]
         self.assertEqual(finished.status_code, 200, finished.get_json())
-        self.assertLess(elapsed, 3.0, "重复 acquire 会导致结束保存额外阻塞超时")
-        self.assertTrue(holder_done.wait(timeout=5))
+        self.assertTrue(completed_at and lock_released_at)
+        self.assertGreaterEqual(
+            completed_at[0], lock_released_at[0],
+            "finish must complete after in-flight page save released flush_lock",
+        )
 
     def test_finish_running_then_worker_cannot_overwrite_user_finished(self):
         task_id = "running-finish-guard"
@@ -755,7 +784,6 @@ class ConvergenceUnifiedRecoveryTests(unittest.TestCase):
         self.assertEqual([event["type"] for event in events], ["cancel"])
         self.assertEqual(events[0]["payload"], {"by": "user"})
 
-
 class ConvergenceTaskEventSequenceTests(unittest.TestCase):
     """Phase 12 T006: real execution emits structured stage and job events."""
 
@@ -810,7 +838,6 @@ class ConvergenceTaskEventSequenceTests(unittest.TestCase):
             "011-ui-fixes",
         )
 
-
 class ConvergenceBuildIdentityTests(unittest.TestCase):
     """Phase 12 T007: mutating requests are bound to the running build."""
 
@@ -854,7 +881,6 @@ class ConvergenceBuildIdentityTests(unittest.TestCase):
             headers={"X-Boss-Token": self.token, "X-Boss-Build": self.build_hash},
         )
         self.assertEqual(response.status_code, 404)
-
 
 if __name__ == "__main__":
     unittest.main()

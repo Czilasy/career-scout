@@ -129,6 +129,8 @@ a = Analysis(
         (str(PROJECT_ROOT / "data" / "zhitong_filter_options.json"), "data"),
         (str(PROJECT_ROOT / "data" / "qiancheng_city_codes.json"), "data"),
         (str(PROJECT_ROOT / "data" / "qiancheng_filter_options.json"), "data"),
+        (str(PROJECT_ROOT / "data" / "zhilian_districts.json"), "data"),
+        (str(PROJECT_ROOT / "data" / "boss_business_districts.json"), "data"),
         # pyproject.toml 收集到 _MEIPASS 根，desktop.py.read_version 靠
         # _PROJECT_ROOT/pyproject.toml 定位（_PROJECT_ROOT=_MEIPASS）→ 窗口标题版本正确（FR-013）
         (str(PROJECT_ROOT / "pyproject.toml"), "."),

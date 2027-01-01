@@ -99,3 +99,15 @@ it("046: a delayed batch choice cannot finish a changed flow or run", async () =
   await pending.execute("immediate");
   expect(ctx.finish).not.toHaveBeenCalled();
 });
+
+it("track card operate/finish handlers delegate to unified instance path with exact run id (Spec 053)", async () => {
+  const ctx = setup();
+  await ctx.actions.operate("boss", "pause", "screen-a");
+  expect(ctx.parallel.operate).toHaveBeenCalledTimes(1);
+  expect(ctx.parallel.operate).toHaveBeenCalledWith("boss", "pause", { runId: "screen-a", mode: "graceful" });
+  await ctx.actions.finish("screen-a", "boss", "screen");
+  expect(ctx.round.requestInstanceAction).toHaveBeenNthCalledWith(1, "pause", expect.objectContaining({ runId: "screen-a" }));
+  expect(ctx.round.requestInstanceAction).toHaveBeenNthCalledWith(2, "finish", expect.objectContaining({ runId: "screen-a" }));
+  expect(ctx.finish).toHaveBeenCalledWith("screen-a", expect.objectContaining({ waitForBatch: true, instance: expect.any(Object) }));
+  expect(ctx.refreshResults).toHaveBeenCalledWith({ preservePresentation: true });
+});

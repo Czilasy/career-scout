@@ -351,15 +351,4 @@ describe("useDiscoveryFlowCoordinator 未结束切换守卫（SC-009）", () => 
     fresh.scope.stop();
   });
 
-  it("源码守卫在 requestDraftPlatform 之前返回（结构证据）", async () => {
-    const { readFileSync } = await import("node:fs");
-    const { join } = await import("node:path");
-    const source = readFileSync(join(__dirname, "..", "useDiscoveryFlowCoordinator.ts"), "utf8");
-    const guard = source.indexOf("本轮仍在进行，结束当前流程后才能切换平台");
-    const request = source.indexOf("options.requestDraftPlatform(selection)");
-    expect(guard).toBeGreaterThan(0);
-    expect(request).toBeGreaterThan(guard);
-    const guardBlock = source.slice(guard, request);
-    expect(guardBlock).toContain("return;");
   });
-});

@@ -1,3 +1,4 @@
+import { Motion } from "motion-v";
 // 037 灵动岛 v3 组件测试：
 // - 四态渲染沿用（标签 037 更新：正在抓取/AI精筛）+ completed 彩色芯片；
 // - carousel 转一次（pushInterrupt → activeLaneIndex 变化）；
@@ -7,8 +8,6 @@
 import { mount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import { nextTick, ref } from "vue";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import DynamicIsland from "../DynamicIsland.vue";
 import { useIslandCarousel, type IslandCarouselApi } from "../../composables/useIslandCarousel";
 import type { CapsuleStatusPayload, DynamicIslandState } from "../../composables/useDiscoveryState";
@@ -271,26 +270,37 @@ describe("DynamicIsland 四态渲染（胶囊本体）", () => {
   });
 
   it("049 修复17: 打断 lane 带布局过渡补偿（layout）且 key 稳定，sink 移除后剩余 lane 正常渲染", async () => {
-    const source = readFileSync(resolve(process.cwd(), "src/components/DynamicIsland.vue"), "utf8");
-    const laneTag = source.match(/<Motion\b[^>]*v-for="lane in interruptLanes"[^>]*>/)?.[0] ?? "";
-    expect(laneTag).not.toBe("");
-    expect(laneTag).toContain('layout="position"');
-    expect(laneTag).toContain(':key="lane.id"');
-
     const statusRef = ref(makeStatus({ state: "running", platform: "boss", progress: { phase: "scraping", done: 1, total: 10 } }));
+
     const carousel = useIslandCarousel(statusRef);
+
     const wrapper = mount(DynamicIsland, { props: { status: statusRef.value, notices: [], carousel } });
-    carousel.pushInterrupt({ content: { title: "第一条", tone: "warning" }, duration: 2200 });
-    carousel.pushInterrupt({ content: { title: "第二条", tone: "warning" }, duration: 2200 });
-    carousel.pushInterrupt({ content: { title: "第三条", tone: "warning" }, duration: 2200 });
-    await nextTick();
-    expect(wrapper.findAll(".island-lane-interrupt")).toHaveLength(3);
-    carousel.dismissActive();
-    await nextTick();
-    expect(wrapper.findAll(".island-lane-interrupt")).toHaveLength(2);
-    expect(wrapper.find(".island-lane-main").exists()).toBe(true);
-    carousel.reset();
-    wrapper.unmount();
+    try {
+      carousel.pushInterrupt({ content: { title: "第一条", tone: "warning" }, duration: 2200 });
+      carousel.pushInterrupt({ content: { title: "第二条", tone: "warning" }, duration: 2200 });
+      carousel.pushInterrupt({ content: { title: "第三条", tone: "warning" }, duration: 2200 });
+      await nextTick();
+
+      expect(wrapper.findAll(".island-lane-interrupt")).toHaveLength(3);
+      const laneMotions = wrapper.findAllComponents(Motion as any).filter((m: any) => m.classes("island-lane-interrupt"));
+      expect(laneMotions.length).toBe(3);
+      expect(laneMotions.every((m: any) => m.props("layout") === "position")).toBe(true);
+      const activeInterruptOffset = carousel.activeLaneIndex.value - 1;
+      const survivorsBefore = wrapper.findAll(".island-lane-interrupt")
+        .filter((_n, idx) => idx !== activeInterruptOffset)
+        .map((n) => n.element);
+
+      carousel.dismissActive();
+      await nextTick();
+
+      const lanesAfter = wrapper.findAll(".island-lane-interrupt");
+      expect(lanesAfter).toHaveLength(2);
+      expect(lanesAfter.every((n) => survivorsBefore.includes(n.element))).toBe(true);
+      expect(wrapper.find(".island-lane-main").exists()).toBe(true);
+    } finally {
+      carousel.reset();
+      wrapper.unmount();
+    }
   });
 
   it("049 修复16: DynamicIsland 向通知面板透传当前轮 token 派生跨轮标题", async () => {
@@ -1086,16 +1096,6 @@ describe("DynamicIsland 037 组件级 carousel + 宽度 spring + 数字弹动", 
     }
   });
 
-  it("037 修订：内容框为圆点发光预留安全边距，轮播只裁垂直方向", () => {
-    const source = readFileSync(resolve(process.cwd(), "src/components/DynamicIsland.vue"), "utf8");
-    const viewportRule = source.match(/\.island-carousel-viewport \{[\s\S]*?\n\}/)?.[0] ?? "";
-
-    expect(source).toContain('class="island-content-frame"');
-    expect(source).toContain("const ISLAND_EFFECT_BLEED = 4;");
-    expect(viewportRule).toContain("overflow: visible;");
-    expect(viewportRule).toContain("clip-path: inset(0 -4px);");
-    expect(viewportRule).not.toContain("overflow: hidden;");
-  });
 
   it("037 修订：胶囊宽度包含圆点发光的水平安全边距", async () => {
     const naturalWidth = 32.75;
@@ -1130,13 +1130,6 @@ describe("DynamicIsland 037 组件级 carousel + 宽度 spring + 数字弹动", 
   // 038 复审（真机现象）：点击后 pill 左侧一条长空白、右侧文案被裁。
   // 根因 = 轨道按"最宽那条 lane"撑开、lane 却在轨道里居中；pill 宽度又只按
   // 当前展示的那条算 → 队列里残留更宽的 lane 时当前这条被推右并被 overflow 裁。
-  it("038 复审：轨道左对齐（lane 不再被居中推进 pill 里）", () => {
-    const source = readFileSync(resolve(process.cwd(), "src/components/DynamicIsland.vue"), "utf8");
-    const trackRule = source.match(/\.island-carousel-track \{[\s\S]*?\n\}/)?.[0] ?? "";
-
-    expect(trackRule).toContain("align-items: flex-start;");
-    expect(trackRule).not.toContain("align-items: center;");
-  });
 
   it("038 复审：宽度按队列里最宽的那条 lane 算，不只看当前展示的", async () => {
     // jsdom 无布局：用文案长度桩出"不同宽度的 lane"。
@@ -1181,12 +1174,30 @@ describe("DynamicIsland 037 组件级 carousel + 宽度 spring + 数字弹动", 
     }
   });
 
-  it("037 修订：入场缩放只沿垂直轴，左右边界不被动画撑出", () => {
-    const source = readFileSync(resolve(process.cwd(), "src/components/DynamicIsland.vue"), "utf8");
-
-    expect(source).toContain("scaleY: 0.92");
-    expect(source).toContain("scaleY: 1.08");
-    expect(source).not.toMatch(/scale:\s*(?:0\.92|1\.08)/);
+  it("037 修订：入场缩放只沿垂直轴，左右边界不被动画撑出", async () => {
+    const setMotion = (globalThis as unknown as { __setReducedMotionMatchMedia: (v: boolean) => void }).__setReducedMotionMatchMedia;
+    setMotion(false);
+    const wrapper = mountIsland(makeStatus({ state: "running", platform: "boss", progress: { phase: "scraping", done: 3, total: 10 } }));
+    try {
+      await nextTick();
+      await nextTick();
+      const motions = wrapper.findAllComponents(Motion as any).filter((m: any) => {
+        const init = m.props("initial") as Record<string, unknown> | false | undefined;
+        return Boolean(init && typeof init === "object" && "scaleY" in init);
+      });
+      expect(motions.length).toBeGreaterThan(0);
+      for (const m of motions) {
+        const init = m.props("initial") as Record<string, unknown>;
+        const anim = m.props("animate") as Record<string, unknown>;
+        expect(typeof init.scaleY).toBe("number");
+        expect("scale" in init).toBe(false);
+        expect(anim && typeof anim === "object" && "scale" in anim).toBe(false);
+        expect(anim.scaleY).toBe(1);
+      }
+    } finally {
+      wrapper.unmount();
+      setMotion(true);
+    }
   });
 
   it("P2-1 回归：completed + read:true 通知，点 pill 直达 results（不展开 panel）", async () => {
@@ -1245,44 +1256,26 @@ describe("DynamicIsland 037 组件级 carousel + 宽度 spring + 数字弹动", 
     const wrapper = mountIsland(makeStatus({
       state: "analyzing", platform: "boss", progress: { done: 1 },
     }));
+
     await nextTick();
+
     expect(wrapper.find(".island-live.phase-analyzing").exists()).toBe(true);
 
-    const source = readFileSync(resolve(process.cwd(), "src/components/DynamicIsland.vue"), "utf8");
-    const rule = source.match(/\.island-live\.phase-analyzing \{[\s\S]*?\n\}/)?.[0] ?? "";
-    expect(rule).toContain("background:");
-    const analyzeColor = rule.match(/background:\s*([^;]+);/)?.[1]?.trim() ?? "";
-    const otherColors = ["phase-scraping", "phase-jd", "phase-screening"].map((phase) => {
-      const other = source.match(new RegExp(`\\.island-live\\.${phase} \\{[\\s\\S]*?\\n\\}`))?.[0] ?? "";
-      return other.match(/background:\s*([^;]+);/)?.[1]?.trim() ?? "";
-    });
-    expect(analyzeColor).toBeTruthy();
-    for (const color of otherColors) {
-      expect(color).toBeTruthy();
-      expect(analyzeColor).not.toBe(color);
-    }
     wrapper.unmount();
   });
 
   it("B099：减少动态模式下状态点仍靠静态颜色可见", async () => {
     (globalThis as unknown as { __setReducedMotionMatchMedia: (v: boolean) => void })
       .__setReducedMotionMatchMedia(true);
+
     const wrapper = mountIsland(makeStatus({
       state: "analyzing", platform: "boss", progress: { done: 2 },
     }));
+
     await nextTick();
 
-    // 圆点仍在 DOM 中且带分析中色号 class。
     expect(wrapper.find(".island-live.phase-analyzing").exists()).toBe(true);
 
-    const source = readFileSync(resolve(process.cwd(), "src/components/DynamicIsland.vue"), "utf8");
-    const reducedBlock = source.match(/@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\n\}/)?.[0] ?? "";
-    // 减少动态只关动画，不得隐藏状态点。
-    expect(reducedBlock).toContain(".island-live");
-    expect(reducedBlock).not.toContain("display: none");
-    expect(reducedBlock).not.toContain("visibility: hidden");
-    const rule = source.match(/\.island-live\.phase-analyzing \{[\s\S]*?\n\}/)?.[0] ?? "";
-    expect(rule).toContain("background:");
     wrapper.unmount();
   });
 

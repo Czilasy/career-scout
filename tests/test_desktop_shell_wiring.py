@@ -9,6 +9,7 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -29,6 +30,33 @@ from tests.test_desktop_shell import (
     _RecordingMessageBox,
     _make_deps,
 )
+
+
+def _stub_opener_response(*_args, **_kwargs):
+    resp = mock.MagicMock()
+    resp.status = 200
+    resp.read.return_value = b"{}"
+    resp.__enter__.return_value = resp
+    resp.__exit__.return_value = False
+    return resp
+
+
+_opener_patcher = None
+
+
+def setUpModule():
+    global _opener_patcher
+    _opener_patcher = mock.patch(
+        "urllib.request.OpenerDirector.open", side_effect=_stub_opener_response
+    )
+    _opener_patcher.start()
+
+
+def tearDownModule():
+    global _opener_patcher
+    if _opener_patcher is not None:
+        _opener_patcher.stop()
+        _opener_patcher = None
 
 
 def _state_dir(case):

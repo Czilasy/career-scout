@@ -20,7 +20,6 @@ import unittest.mock
 
 from webui.process_executor import ArtifactSpec, ScraperExecutor
 
-
 class ScraperExecutorTests(unittest.TestCase):
     def test_execute_closes_subprocess_output_pipe(self):
         with warnings.catch_warnings(record=True) as caught:
@@ -143,7 +142,6 @@ class ScraperExecutorTests(unittest.TestCase):
             )
         self.assertEqual(result.failure_code, "artifact_path_invalid")
 
-
 class CancelProcessTreeTests(unittest.TestCase):
     """T078 RED: cancel signal must terminate the active process tree quickly.
 
@@ -158,13 +156,10 @@ class CancelProcessTreeTests(unittest.TestCase):
         """cancel_event must kill the spawned process tree, not just the parent.
 
         Spawns a parent python that spawns a long-running child; after cancel
-        the child PID must no longer be alive. Wall clock bounded ≤ 30s to
-        satisfy SC-010.
+        the child PID must no longer be alive. 取消结果与进程树终止状态按不变量断言，不靠墙钟阈值。
         """
         import subprocess as _sp
         cancelled = threading.Event()
-        # Parent python spawns a child that writes its PID and sleeps.
-        # The child PID path is passed via env var to avoid shell-quoting issues.
         with tempfile.TemporaryDirectory() as tmp:
             child_pid_file = pathlib.Path(tmp) / "child.pid"
             program = (
@@ -176,43 +171,56 @@ class CancelProcessTreeTests(unittest.TestCase):
                 "time.sleep(60)\n"
             )
             env = {**os.environ, "BOSS_TEST_CHILD_PID": str(child_pid_file)}
-            timer = threading.Timer(0.5, cancelled.set)
-            timer.start()
-            try:
-                started = time.monotonic()
-                result = ScraperExecutor().execute(
+            executor = ScraperExecutor(poll_seconds=0.02)
+            results: list = []
+
+            def _run_execute():
+                results.append(executor.execute(
                     [sys.executable, "-c", program],
-                    timeout_seconds=30, cancel_event=cancelled, env=env,
-                )
-                elapsed = time.monotonic() - started
-            finally:
-                timer.cancel()
-            self.assertEqual(result.failure_code, "process_cancelled")
-            self.assertLessEqual(elapsed, 30.0, "cancel must terminate within 30s (SC-010)")
-            # Child PID file should exist; the child must be dead.
-            self.assertTrue(child_pid_file.exists(), "child should have written its pid")
-            child_pid = int(child_pid_file.read_text().strip())
-            # Give the OS a moment to reap; child should no longer be alive.
-            time.sleep(0.3)
-            child_alive = False
+                    timeout_seconds=15, cancel_event=cancelled, env=env,
+                ))
+
+            worker = threading.Thread(target=_run_execute, daemon=True)
+            worker.start()
+            pid_deadline = time.monotonic() + 10.0
+            while time.monotonic() < pid_deadline:
+                if child_pid_file.exists() and child_pid_file.read_text(encoding="utf-8").strip():
+                    break
+                threading.Event().wait(0.02)
             try:
-                if os.name == "nt":
-                    # os.kill on Windows with signal 0 doesn't work reliably; use tasklist.
-                    # 中文 Windows 的 tasklist 输出为 GBK，text=True 按 UTF-8
-                    # 解码会失败并把 stdout 变成 None；PID 数字是 ASCII，
-                    # 直接按字节比较对任意编码都成立。
-                    proc = _sp.run(
-                        ["tasklist", "/FI", f"PID eq {child_pid}", "/NH", "/FO", "CSV"],
-                        capture_output=True, timeout=2,
-                    )
-                    child_alive = str(child_pid).encode() in (proc.stdout or b"")
-                else:
-                    os.kill(child_pid, 0)
-                    child_alive = True
-            except (ProcessLookupError, OSError, _sp.TimeoutExpired):
-                child_alive = False
-            self.assertFalse(child_alive,
-                             f"child PID {child_pid} still alive after cancel — process tree not terminated")
+                self.assertTrue(child_pid_file.exists(), "child must write pid before cancel")
+                child_pid = int(child_pid_file.read_text(encoding="utf-8").strip())
+                cancelled.set()
+                worker.join(timeout=20)
+                self.assertFalse(worker.is_alive(), "execute must finish after cancellation")
+            finally:
+                cancelled.set()
+            self.assertEqual(len(results), 1)
+            result = results[0]
+            self.assertEqual(result.failure_code, "process_cancelled")
+            self.assertNotEqual(result.failure_code, "process_timeout")
+            self.assertIsNotNone(result.returncode)
+
+            def _pid_alive(pid: int) -> bool:
+                try:
+                    if os.name == "nt":
+                        proc = _sp.run(
+                            ["tasklist", "/FI", f"PID eq {pid}", "/NH", "/FO", "CSV"],
+                            capture_output=True, timeout=2,
+                        )
+                        return str(pid).encode() in (proc.stdout or b"")
+                    os.kill(pid, 0)
+                    return True
+                except (ProcessLookupError, OSError, _sp.TimeoutExpired):
+                    return False
+
+            reap_deadline = time.monotonic() + 5.0
+            while time.monotonic() < reap_deadline and _pid_alive(child_pid):
+                threading.Event().wait(0.02)
+            self.assertFalse(
+                _pid_alive(child_pid),
+                f"child PID {child_pid} still alive after cancel — process tree not terminated",
+            )
 
     def test_cancel_after_completion_does_not_raise(self):
         """Setting cancel_event after the process exits must not crash execute()."""
@@ -271,7 +279,6 @@ class CancelProcessTreeTests(unittest.TestCase):
         flags = int(run.call_args.kwargs.get("creationflags", 0))
         self.assertTrue(flags & _sp.CREATE_NO_WINDOW,
                         "taskkill 必须抑制控制台窗口（0x08000000）")
-
 
 if __name__ == "__main__":
     unittest.main()

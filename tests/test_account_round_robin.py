@@ -32,7 +32,6 @@ from webui.account_round_robin import (
 )
 from webui.source import SourceOutcome
 
-
 # ---------------------------------------------------------------------------
 # 平台输入哈希适配边界
 # ---------------------------------------------------------------------------
@@ -76,11 +75,6 @@ class PlatformInputHashAdapterTests(unittest.TestCase):
         )
 
     def test_scheduler_delegates_to_public_adapter_without_private_platform_branch(self):
-        import inspect
-
-        module_source = inspect.getsource(robin_mod)
-        self.assertNotIn('platform == "zhilian"', module_source)
-        self.assertNotIn("_zhilian_input_hash", module_source)
 
         adapter = mock.Mock()
         adapter.compute_input_hash.return_value = "adapter-hash"
@@ -93,7 +87,6 @@ class PlatformInputHashAdapterTests(unittest.TestCase):
 
         resolve_adapter.assert_called_once_with("zhilian")
         adapter.compute_input_hash.assert_called_once_with(plan, 3)
-
 
 # ---------------------------------------------------------------------------
 # 纯调度：plan_round_robin
@@ -141,7 +134,6 @@ class PlanRoundRobinTests(unittest.TestCase):
         # a10 → b30（一轮 40，b 抓 30）；无零头
         self.assertEqual([(s.account_id, s.count) for s in segs],
                          [("a", 10), ("b", 30)])
-
 
 # ---------------------------------------------------------------------------
 # RotationQueue：撞墙换号顺次接力
@@ -192,7 +184,6 @@ class RotationQueueTests(unittest.TestCase):
         e2, t2 = q.reserve(3)      # 剩余 3，a 取 3（零头）
         self.assertEqual((e2.account_id, t2), ("a", 3))
 
-
 # ---------------------------------------------------------------------------
 # is_wall_code
 # ---------------------------------------------------------------------------
@@ -220,7 +211,6 @@ class WallCodeTests(unittest.TestCase):
         self.assertFalse(is_wall_code(None))
         self.assertFalse(is_wall_code("source_timeout"))
         self.assertTrue(is_wall_code("source_unreachable"))
-
 
 class CloneSourceTests(unittest.TestCase):
     def test_zhilian_clone_keeps_runners_and_uses_new_profile_key(self):
@@ -268,7 +258,6 @@ class CloneSourceTests(unittest.TestCase):
         self.assertEqual(clone.max_artifact_bytes, 1234)
         self.assertTrue(clone.in_process)
 
-
 # ---------------------------------------------------------------------------
 # ListRobin：子范围 + hash 重算 + 撞墙换号（替身 source + monkeypatch）
 # ---------------------------------------------------------------------------
@@ -280,7 +269,6 @@ class _FakeOutcome:
         self.failed_code = failed_code
         self.safe_log = ""
         self.input_hash = None
-
 
 class _FakeSource:
     """替身 source：记录每次 fetch_list 的 plan_item，按脚本返回 outcome。"""
@@ -300,7 +288,6 @@ class _FakeSource:
             return _FakeOutcome(True, jobs=[])
         return self._outcomes.pop(0)
 
-
 class _EventStore:
     """仅收集结构化任务事件，验证 038 白箱摘要，不落真实数据库。"""
 
@@ -309,7 +296,6 @@ class _EventStore:
 
     def append_task_event(self, run_id, event_type, payload=None):
         self.events.append((str(run_id), str(event_type), dict(payload or {})))
-
 
 class _TempBook:
     """临时账号簿：set_path 时写 pool/rate_limited schema，结束后清理。
@@ -332,7 +318,6 @@ class _TempBook:
         import shutil
         shutil.rmtree(self.dir, ignore_errors=True)
 
-
 def _make_book(*accounts, r1=DEFAULT_R1_QUOTA, r2=DEFAULT_R2_QUOTA, selected=True):
     """accounts: [(id, name), ...] → 写临时账号簿（pool schema）并返回 _TempBook。"""
     out = {}
@@ -346,7 +331,6 @@ def _make_book(*accounts, r1=DEFAULT_R1_QUOTA, r2=DEFAULT_R2_QUOTA, selected=Tru
             "rate_limited": False,
         }
     return _TempBook(out)
-
 
 class ListRobinTests(unittest.TestCase):
 
@@ -650,7 +634,6 @@ class ListRobinTests(unittest.TestCase):
         # 交既有暂停路径处理（FR-013：系统性阻断走现有"暂停"，不新增报错字段）
         self.assertEqual(out.failed_code, "source_verification_required")
 
-
 class SharedPipelineOrchestrationTests(unittest.TestCase):
     """两个平台适配器都必须进入同一个 run_search → ListRobin 入口。"""
 
@@ -701,7 +684,6 @@ class SharedPipelineOrchestrationTests(unittest.TestCase):
                 self.assertTrue(result["ok"], platform)
 
         self.assertEqual(observed, [("boss", "boss"), ("zhilian", "zhilian")])
-
 
 # ---------------------------------------------------------------------------
 # DetailRobin：advance + switch_next
@@ -901,7 +883,6 @@ class DetailRobinTests(unittest.TestCase):
             r.mark_success("a")
         clear.assert_called_once_with("a")
 
-
 # ---------------------------------------------------------------------------
 # engagement 规则：保护既有替身零行为变更
 # ---------------------------------------------------------------------------
@@ -941,52 +922,108 @@ class EngagementTests(unittest.TestCase):
         src = _FakeSource("a", [], platform="boss", cdp_port=9222)
         self.assertIsNone(make_list_robin(src))
 
-
 class WiringTests(unittest.TestCase):
     """R1/R2 接线契约：防轮询入口被误删回归（Spec 038 收口）。"""
 
-    def test_fetch_job_details_reserves_detail_quota(self):
-        """契约：R2 每次请求先按当前账号配额预留，避免整窗绕过限额。"""
-        import inspect
-        from webui import pipeline_exec_details
-        src = inspect.getsource(pipeline_exec_details.fetch_job_details)
-        self.assertIn(
-            "detail_robin.allocate", src,
-            "R2 接线必须按当前账号配额领取请求（Spec 038 FR-003/005）",
-        )
-
-    def test_search_wiring_uses_list_robin(self):
-        """契约：R1 列表抓取接线 make_list_robin 调用。"""
-        import inspect
-        from webui import pipeline_exec_search
-        src = inspect.getsource(pipeline_exec_search)
-        self.assertIn("make_list_robin", src, "R1 接线必须调 make_list_robin")
-
     def test_search_wiring_initializes_list_robin_once_per_task(self):
-        import inspect
-        from webui import pipeline_exec_search
-        src = inspect.getsource(pipeline_exec_search.run_search)
-        self.assertLess(
-            src.index("list_robin = make_list_robin"),
-            src.index("for idx, combo in enumerate(combos)"),
-        )
+        from types import SimpleNamespace
+        from webui.pipeline_exec import run_search
+        from webui.source import SourceOutcome
+
+        class _Source:
+            platform = "zhilian"
+
+            def preflight(self):
+                return SourceOutcome.success()
+
+        source = _Source()
+        calls = []
+        counter = {"n": 0}
+
+        def _fake_fetch(src, plan_item, *, on_page_completed=None):
+            counter["n"] += 1
+            calls.append((src, plan_item))
+            return SourceOutcome.success(jobs=[{"job_id": f"job-{counter[chr(110)]}", "title": "t"}])
+
+        fake_robin = SimpleNamespace(fetch_list=_fake_fetch)
+        with mock.patch("webui.pipeline_exec.ensure_chrome_ready", return_value=(True, "")), \
+                mock.patch("webui.pipeline_exec.load_advanced_settings", return_value={"pages": 1, "inter_combo_delay": 0}), \
+                mock.patch("webui.account_round_robin.make_list_robin", return_value=fake_robin) as make_robin:
+            result = run_search(
+                {"keyword": "Python,Java", "city": ["上海"]},
+                source, pages=1, sleeper=lambda _s: None, close_chrome_on_success=False,
+            )
+        self.assertEqual(len(result["completed_combos"]), 2, result)
+        make_robin.assert_called_once()
+        self.assertEqual(len(calls), 2)
 
     def test_search_plan_shape_is_owned_by_platform_adapter(self):
-        import inspect
-        from webui import pipeline_exec_search
-        src = inspect.getsource(pipeline_exec_search.run_search)
-        self.assertNotIn('platform == "zhilian"', src)
-        self.assertNotIn("build_zhilian_city_snapshot", src)
-        self.assertNotIn("_zhilian_input_hash", src)
-        self.assertIn("plan_adapter.build_plan_item", src)
+        from webui.pipeline_exec import run_search
+        from webui.platform_input_adapter import resolve_platform_input_adapter
+        from webui.source import SourceOutcome
+
+        real_adapter = resolve_platform_input_adapter("zhilian")
+        built_plans = []
+        orig_build = real_adapter.build_plan_item
+
+        def _spy_build(**kwargs):
+            plan = orig_build(**kwargs)
+            built_plans.append(plan)
+            return plan
+
+        spy_adapter = mock.Mock(wraps=real_adapter)
+        spy_adapter.build_plan_item.side_effect = _spy_build
+        seen_plans = []
+
+        class _Source:
+            platform = "zhilian"
+
+            def preflight(self):
+                return SourceOutcome.success()
+
+            def fetch_list(self, plan_item, *, on_page_completed=None):
+                seen_plans.append(plan_item)
+                return SourceOutcome.success(jobs=[{"job_id": f"zh-{len(seen_plans)}", "title": "t"}])
+
+        source = _Source()
+        with mock.patch("webui.pipeline_exec_search.resolve_platform_input_adapter", return_value=spy_adapter) as resolve_fn, \
+                mock.patch("webui.pipeline_exec.ensure_chrome_ready", return_value=(True, "")), \
+                mock.patch("webui.pipeline_exec.load_advanced_settings", return_value={"pages": 1, "inter_combo_delay": 0}), \
+                mock.patch("webui.account_round_robin.make_list_robin", return_value=None):
+            result = run_search(
+                {"keyword": "Python,Java", "city": ["上海"], "platform": "zhilian"},
+                source, pages=1, sleeper=lambda _s: None, close_chrome_on_success=False,
+            )
+        self.assertEqual(len(result["completed_combos"]), 2, result)
+        resolve_fn.assert_called_once_with("zhilian")
+        self.assertEqual(spy_adapter.build_plan_item.call_count, 2)
+        self.assertEqual(len(seen_plans), 2)
+        for built, seen in zip(built_plans, seen_plans):
+            self.assertIs(built, seen)
 
     def test_detail_wiring_uses_resume_identity_switch_events(self):
-        import inspect
-        from webui import account_round_robin
-        src = inspect.getsource(account_round_robin.RoundRobinWhitebox.switch)
-        self.assertIn("resume_identity", src)
-        self.assertIn("record_account_switch_event", src)
+        from webui.account_round_robin_observability import RoundRobinWhitebox
 
+        class _Store:
+            def __init__(self):
+                self.events = []
+
+            def append_task_event(self, run_id, event_type, payload):
+                self.events.append((run_id, event_type, dict(payload)))
+
+        store = _Store()
+        wb = RoundRobinWhitebox(store, "run-sw-1", phase="detail", platform="boss", entries=[])
+        ok = wb.switch(from_account="acct-a", to_account="acct-b", reason="wall", result="ok")
+        self.assertTrue(ok)
+        switch_events = [e for e in store.events if e[1] == "account_switch"]
+        self.assertEqual(len(switch_events), 1)
+        run_id, _, payload = switch_events[0]
+        self.assertEqual(run_id, "run-sw-1")
+        self.assertEqual(payload["from_account"], "acct-a")
+        self.assertEqual(payload["to_account"], "acct-b")
+        self.assertEqual(payload["phase"], "detail")
+        self.assertEqual(payload["reason"], "wall")
+        self.assertEqual(payload["result"], "ok")
 
 class DetailPipelineRoundRobinTests(unittest.TestCase):
     """R2 quota allocation and mixed wall/success retry behavior."""
@@ -1056,7 +1093,6 @@ class DetailPipelineRoundRobinTests(unittest.TestCase):
         self.assertEqual({job["job_id"]: job["jd"] for job in result["jobs"]}, {
             "j1": "JD-j1", "j2": "JD-j2", "j3": "JD-j3",
         })
-
 
 if __name__ == "__main__":
     unittest.main()

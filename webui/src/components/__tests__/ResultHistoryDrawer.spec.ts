@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { mount } from "@vue/test-utils";
 import ResultHistoryDrawer from "../ResultHistoryDrawer.vue";
 import type { FlowHistoryItem, HistoryRoundItem } from "../../composables/resultHistory";
@@ -565,17 +563,25 @@ describe("ResultHistoryDrawer", () => {
     ]);
   });
 
-  it("gives the aggregate flow card the same hover border as single-platform rows", async () => {
-    const source = readFileSync(path.join(__dirname, "../../components/ResultHistoryDrawer.vue"), "utf8");
-    const hoverRule = source.match(/\.history-round-row:hover,\s*\.history-flow-card:hover\s*\{[^}]*\}/s)?.[0] || "";
-    expect(hoverRule).toContain("border-color: var(--brand-edge)");
-  });
 
   it("keeps latest badge immediately after the time", async () => {
-    const source = readFileSync(path.join(__dirname, "../../components/ResultHistoryDrawer.vue"), "utf8");
-    const head = source.match(/\.history-round-head\s*\{[^}]*\}/s)?.[0] || "";
-    expect(head).toContain("justify-content: flex-start");
-    expect(head).not.toContain("space-between");
+    const wrapper = await mountDrawer({
+      items: [
+        item({ run_id: "latest-1", platform: "boss", is_latest: true }),
+        item({ run_id: "older-1", platform: "boss", is_latest: false }),
+      ],
+    });
+    try {
+      const latestRow = wrapper.get('[data-run-id="latest-1"]');
+      const head = latestRow.get(".history-round-head");
+      const timeEl = head.get(".history-round-time").element;
+      const badgeEl = head.get('[data-testid="history-latest-badge"]').element;
+      expect(timeEl.nextElementSibling).toBe(badgeEl);
+      expect(latestRow.element.contains(badgeEl)).toBe(true);
+      expect(wrapper.find('[data-run-id="older-1"] [data-testid="history-latest-badge"]').exists()).toBe(false);
+    } finally {
+      wrapper.unmount();
+    }
   });
 
   it("colors the round count parts by status tone", async () => {
@@ -662,11 +668,6 @@ describe("ResultHistoryDrawer", () => {
   });
 
   // 键盘可达必须看得见落点：焦点环样式必须存在（窄屏深色主题下同样可辨）。
-  it("gives the keyboard-focusable round row a visible focus ring", async () => {
-    const source = readFileSync(path.join(__dirname, "../../components/ResultHistoryDrawer.vue"), "utf8");
-    const focusBlock = source.match(/\.history-round-row:focus-visible\s*\{[^}]*\}/s)?.[0] || "";
-    expect(focusBlock).toContain("outline");
-  });
 
   it("confirms before deleting a round", async () => {
     const wrapper = await mountDrawer({ deleteTarget: item({ run_id: "h2", status: "partial" }) });

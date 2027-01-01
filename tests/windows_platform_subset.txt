@@ -1,0 +1,16 @@
+# Windows 平台差异用例子集（Spec 053 FR-032 / T061）。
+# Windows 运行器不再重复跑后端全量，只跑本清单中的平台差异模块；
+# 每行一个已登记于 tests/tiers.py 的模块名，支持空行与 # 注释。
+# 运行方式：uv run python -m tests.run_tier --include-file tests/windows_platform_subset.txt
+tests.test_desktop_shell
+tests.test_desktop_window_state
+tests.test_desktop_close_bridge
+tests.test_desktop_shell_wiring
+tests.test_window_controls
+tests.test_browser_registry
+tests.test_env_check
+tests.test_start_bat
+tests.test_webui_browser
+tests.test_frozen_browser_identity
+tests.test_process_executor
+tests.test_platform_registry

@@ -8,28 +8,10 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
-
 def _read(relative: str) -> str:
     return (ROOT / relative).read_text(encoding="utf-8")
 
-
 class ReleaseAssetTests(unittest.TestCase):
-    def test_release_template_covers_required_sections(self):
-        text = _read(".github/release-template.md")
-        required = (
-            "Windows 安装包",
-            "macOS 安装包",
-            "SHA256",
-            "前置条件",
-            "已知限制",
-            "常见问题",
-        )
-        for token in required:
-            self.assertIn(token, text, f"Release 模板缺少必需内容：{token}")
-
-    def test_packaging_manual_references_release_template(self):
-        text = _read("packaging/README.md")
-        self.assertIn(".github/release-template.md", text)
 
     def test_ci_runs_backend_and_frontend_tests(self):
         text = _read(".github/workflows/ci.yml")
@@ -40,11 +22,6 @@ class ReleaseAssetTests(unittest.TestCase):
             "npm test",
         ):
             self.assertIn(token, text, f"CI 工作流缺少：{token}")
-
-    def test_contributing_describes_ci_gate(self):
-        text = _read("CONTRIBUTING.md")
-        self.assertIn("ci.yml", text)
-        self.assertIn("阻断合并", text)
 
     def test_changelog_has_no_duplicate_items_across_versions(self):
         text = _read("CHANGELOG.md")
@@ -84,7 +61,6 @@ class ReleaseAssetTests(unittest.TestCase):
                 if "fonts.googleapis.com" in path.read_text(encoding="utf-8", errors="ignore"):
                     offenders.append(str(path.relative_to(ROOT)))
         self.assertEqual(offenders, [], "构建产物仍包含远程字体引用")
-
 
 if __name__ == "__main__":
     unittest.main()

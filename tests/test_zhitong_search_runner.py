@@ -239,9 +239,10 @@ class ZhitongRunnerPageReadinessTest(unittest.TestCase):
         session = FakeSession()
         with mock.patch(
             "scripts.zhitong.cdp.open_page_session", return_value=session,
-        ):
+        ), mock.patch("time.sleep") as sleep_mock:
             result = runner.run_search_plan(_plan(target_pages=1))
 
+        self.assertEqual([c.args[0] for c in sleep_mock.call_args_list], [0.5])
         self.assertEqual(session.navigated, ["https://www.job5156.com/"])
         self.assertEqual(session.fetch_calls, 1)
         self.assertEqual(result["signal"], "ok")

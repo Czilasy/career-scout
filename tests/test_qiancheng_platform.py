@@ -64,26 +64,24 @@ class QianchengPlatformTests(unittest.TestCase):
         self.assertEqual(reg.normalize_job_url("https://www.zhipin.com/job_detail/1.html"), "")
 
     def test_packaging_registers_snapshots(self):
-        pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn("data/qiancheng_city_codes.json", pyproject)
-        self.assertIn("data/qiancheng_filter_options.json", pyproject)
-        for name in ("career_scout.spec", "career_scout_macos.spec"):
-            text = (ROOT / "packaging" / name).read_text(encoding="utf-8")
-            self.assertIn("qiancheng_city_codes.json", text, name)
-            self.assertIn("qiancheng_filter_options.json", text, name)
-            # 注册表用字符串路径懒加载适配器，打包必须显式收集。
-            for module in (
-                "webui.zhitong.ai_adapter",
-                "webui.zhitong.input_adapter",
-                "webui.zhitong.source",
-                "webui.zhitong_migration",
-                "webui.qiancheng.ai_adapter",
-                "webui.qiancheng.input_adapter",
-                "webui.qiancheng.source",
-                "webui.qiancheng_migration",
-            ):
-                self.assertIn(module, text, name)
+        from tests.test_platform_coverage_matrix import missing_packaging_entries
 
+        specs = tuple(platform_specs.PLATFORM_SPECS)
+        pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        spec_texts = {
+            name: (ROOT / "packaging" / name).read_text(encoding="utf-8")
+            for name in ("career_scout.spec", "career_scout_macos.spec")
+        }
+        self.assertEqual(missing_packaging_entries(specs, pyproject, spec_texts), [])
+        fake = platform_specs.PlatformSpec(
+            key="fakepkg", display_name="假包", short_label="包", default_cdp_port=19396,
+            profile_suffix=".fakepkg", registration_module="webui.platforms_fakepkg",
+            source_factory="webui.fakepkg.source:make_fake_source",
+        )
+        full_spec = "fakepkg_city_codes.json\nwebui.fakepkg.source\n"
+        self.assertEqual(missing_packaging_entries((fake,), pyproject, {"spec": full_spec}), [])
+        lack = missing_packaging_entries((fake,), pyproject, {"spec": "webui.fakepkg.source\n"})
+        self.assertTrue(any("fakepkg_city_codes.json" in item for item in lack), lack)
 
 if __name__ == "__main__":
     unittest.main()

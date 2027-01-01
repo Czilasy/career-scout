@@ -6,6 +6,7 @@ from __future__ import annotations
 import ast
 import json
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -72,7 +73,9 @@ FRONTEND_EXTRA_TRUNK_FILES = (
     "webui/src/App.vue",
 )
 
-NEW_PLATFORM_TOKENS = ("zhitong", "qiancheng", "智通", "前程")
+from tests.coverage_manifests.baselines import NEW_PLATFORM_TOKENS as _FROZEN_NEW_PLATFORM_TOKENS
+
+NEW_PLATFORM_TOKENS = _FROZEN_NEW_PLATFORM_TOKENS  # 纳入 T040 冻结基线，不做注册表派生
 
 
 def _imports(path: Path) -> list[str]:
@@ -118,6 +121,14 @@ class QianchengBoundaryTests(unittest.TestCase):
             text = (ROOT / relative).read_text(encoding="utf-8")
             for token in NEW_PLATFORM_TOKENS:
                 self.assertNotIn(token, text, f"{relative} contains {token}")
+
+    def test_new_platform_tokens_frozen_not_registry_derived(self):
+        from tests.coverage_manifests import baselines
+        from webui import platform_specs
+
+        with mock.patch.object(platform_specs, "PLATFORM_SPECS", ()):
+            self.assertEqual(tuple(NEW_PLATFORM_TOKENS), ("zhitong", "qiancheng", "智通", "前程"))
+        self.assertEqual(tuple(baselines.NEW_PLATFORM_TOKENS), ("zhitong", "qiancheng", "智通", "前程"))
 
     def test_qiancheng_city_codes_are_not_other_platform_codes(self):
         payload = json.loads(

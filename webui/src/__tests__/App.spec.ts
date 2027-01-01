@@ -1416,4 +1416,31 @@ describe("App", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("A-b-072: App 各通知入口经统一工厂补齐 kind/target/round 字段", async () => {
+    vi.useFakeTimers();
+    try {
+      const wrapper = mount(App);
+      await flushPromises();
+      const view = wrapper.findComponent(DiscoveryView);
+      view.vm.$emit("island-notice", { id: "n072-a", title: "未收尾流程提醒", detail: "可继续", target: "results" });
+      view.vm.$emit("island-notice", { id: "n072-b", title: "纯提示不跳转", target: "none" } as never);
+      emitAttentionTransition(view);
+      view.vm.$emit("notify", { message: "窗口内提示", kind: "notice", tone: "info", target: "none" });
+      await vi.advanceTimersByTimeAsync(2300);
+      await flushPromises();
+
+      const notices = wrapper.findComponent(DynamicIsland).props("notices") as unknown as Array<Record<string, unknown>>;
+      expect(notices.length).toBeGreaterThanOrEqual(3);
+      for (const n of notices) {
+        expect(typeof n.kind).toBe("string");
+        expect(String(n.kind).length).toBeGreaterThan(0);
+        expect(["task", "results", "attention", "reminders", "none"]).toContain(n.target);
+        expect("round" in n && n.round !== undefined).toBe(true);
+      }
+      expect(wrapper.find('[data-testid="reminder-drawer"]').exists()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -1443,6 +1443,14 @@ class ZhilianScrapeDetailsBatchTests(unittest.TestCase):
     域模块——门面只做读取代理，域内互调不看门面命名空间（同 boss B5）。
     """
 
+    def setUp(self):
+        super().setUp()
+        # 池收尾会调 _close_background_tab 直连 CDP HTTP 端口；本类只注入假 target_id，
+        # 不测关标签网络请求，统一打桩避免连接真实 127.0.0.1:9223。
+        closer = mock.patch("scripts.zhilian.detail._close_background_tab", return_value=None)
+        closer.start()
+        self.addCleanup(closer.stop)
+
     def _make_waits(self):
         waits = []
 

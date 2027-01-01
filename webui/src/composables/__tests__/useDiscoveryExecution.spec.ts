@@ -7,6 +7,7 @@ import { flushPromises } from "@vue/test-utils";
 import { ApiError, apiRequest } from "../../api";
 import type { FrozenSearchScope } from "../../types";
 import { useDiscoveryExecution } from "../useDiscoveryExecution";
+import { crossPlatformDedupeEnabled } from "../../components/OneClickScreenDialog.vue";
 import { useDiscoveryState } from "../useDiscoveryState";
 import type { DiscoveryState } from "../useDiscoveryState";
 import type { ExecutionNeeds } from "../discoveryDeps";
@@ -996,4 +997,37 @@ describe("抓取终止后的结果收口", () => {
     expect(state.scrapeSnapshot.value?.status).toBe("cancelled");
     expect(state.activeStep.value).toBe("results");
   });
+});
+
+
+it("A-b-073: 单平台 /api/ai-screen 请求体 cross_platform_dedupe 跟随同一开关真值", async () => {
+  apiRequestMock.mockReset();
+  try {
+    for (const enabled of [true, false]) {
+      window.localStorage.setItem("cross_platform_dedupe_enabled", String(enabled));
+      expect(crossPlatformDedupeEnabled()).toBe(enabled);
+      apiRequestMock.mockResolvedValue({ task_id: `screen-dedupe-${enabled}` });
+      const state = makeState({
+        scrapeCompleted: ref(true),
+        scrapeTaskId: ref("scrape-dedupe-1"),
+        scrapeBusy: ref(false),
+      });
+      const execution = useDiscoveryExecution(state, makeDeps());
+      await execution.startAiScreen({ profile: "三年Python后端经验", fields: { salary: ["406"] } });
+      expect(apiRequestMock).toHaveBeenCalledWith(
+        "/api/ai-screen",
+        expect.objectContaining({
+          method: "POST",
+          json: expect.objectContaining({
+            cross_platform_dedupe: enabled,
+            profile_summary: "三年Python后端经验",
+          }),
+        }),
+      );
+    }
+  } finally {
+    window.localStorage.removeItem("cross_platform_dedupe_enabled");
+    apiRequestMock.mockReset();
+  }
+  expect(crossPlatformDedupeEnabled()).toBe(true);
 });

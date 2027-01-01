@@ -27,7 +27,6 @@ _TERMINAL = {
 }
 _TIMEOUT_SECONDS = 60.0
 
-
 def _fake_list_runner(plan: dict, *, on_page_completed=None, cancel_check=None,
                       sleeper=None, page_interval=None, **_) -> dict:
     """浏览器边界替身：回放一页 51job 列表响应，解析与过滤走真实代码。
@@ -60,7 +59,6 @@ def _fake_list_runner(plan: dict, *, on_page_completed=None, cancel_check=None,
     if callback is not None:
         callback(event)
     return {"signal": "ok", "jobs": jobs, "quality_counts": counts}
-
 
 class QianchengUserShortPathE2ETests(unittest.TestCase):
     def setUp(self):
@@ -152,16 +150,17 @@ class QianchengUserShortPathE2ETests(unittest.TestCase):
             task_id = started.get_json()["task_id"]
 
             # 5. 前端视角只靠公开进度接口推进
-            deadline = time.time() + _TIMEOUT_SECONDS
+            import threading
+            deadline = time.monotonic() + _TIMEOUT_SECONDS
             snapshot = {}
-            while time.time() < deadline:
+            while time.monotonic() < deadline:
                 polling = self.client.get(f"/api/search-progress/{task_id}")
                 self.assertEqual(polling.status_code, 200,
                                  polling.get_data(as_text=True))
                 snapshot = polling.get_json()
                 if snapshot.get("status") in _TERMINAL:
                     break
-                time.sleep(0.05)
+                threading.Event().wait(0.01)
             self.assertIn(snapshot.get("status"), _TERMINAL, snapshot)
             self.assertEqual(snapshot["status"], "completed", snapshot)
             self.assertEqual(snapshot.get("platform"), "qiancheng")
@@ -190,7 +189,6 @@ class QianchengUserShortPathE2ETests(unittest.TestCase):
 
             # 浏览器清理只走替身，不碰真实 9225 窗口
             self.assertTrue(close_chrome.called)
-
 
 if __name__ == "__main__":
     unittest.main()

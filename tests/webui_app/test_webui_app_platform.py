@@ -13,7 +13,6 @@ from unittest import mock
 from webui.app import create_app
 from webui.task_runners import _iso_epoch_ms
 
-
 class PlatformAwareSearchScopeTests(unittest.TestCase):
     """tasks005 T401: 平台感知搜索预览/创建 API 测试。
 
@@ -553,6 +552,7 @@ class PlatformAwareSearchScopeTests(unittest.TestCase):
         20s 给慢速 CI 留余量：5s 在负载高的共享 runner 上过紧。
         """
         import time as _time
+        import threading as _threading
         deadline = _time.monotonic() + timeout
         last = None
         while _time.monotonic() < deadline:
@@ -561,7 +561,7 @@ class PlatformAwareSearchScopeTests(unittest.TestCase):
                 last = resp.get_json()
                 if last.get("status") not in ("queued", "running"):
                     return last
-            _time.sleep(0.02)
+            _threading.Event().wait(0.01)
         raise AssertionError(f"task {task_id} did not finish within {timeout}s; last={last}")
 
     def test_boss_source_receives_frozen_cdp_port(self):
@@ -974,11 +974,9 @@ class PlatformAwareSearchScopeTests(unittest.TestCase):
         data = resp.get_json()
         self.assertEqual(data.get("error"), "run_identity_conflict")
 
-
 # ======================================================================
 # 门禁B: T406-T409 — AI run 平台继承 + 结果身份
 # ======================================================================
-
 
 class AiScreenPlatformInheritanceTests(unittest.TestCase):
     """T406-T407: ai_screen 平台继承与筛选快照测试。"""
@@ -1220,11 +1218,9 @@ class AiScreenPlatformInheritanceTests(unittest.TestCase):
         self.assertEqual(params.get("platform"), "boss")
         self.assertEqual(params.get("scrape_task_id"), scrape_id)
 
-
 # ======================================================================
 # 门禁D: T414-T419 — 平台敏感外围入口
 # ======================================================================
-
 
 class PlatformAwareTaskStateTests(unittest.TestCase):
     """T414: task state/progress 返回平台和 source outcomes。"""
@@ -1337,7 +1333,6 @@ class PlatformAwareTaskStateTests(unittest.TestCase):
 
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.get_json()["error"], raw_diagnostic)
-
 
 class PlatformAwareCancelTests(unittest.TestCase):
     """T415: 取消的平台感知。"""
@@ -1489,7 +1484,6 @@ class PlatformAwareCancelTests(unittest.TestCase):
         history = self.client.get("/api/result-history").get_json()
         self.assertEqual(history["items"], [])
 
-
 class PlatformAwareFinishTests(unittest.TestCase):
     """T416: 提前结束的平台感知。"""
 
@@ -1582,7 +1576,6 @@ class PlatformAwareFinishTests(unittest.TestCase):
             self.assertIn(data.get("error", ""),
                           ["missing_scrape_snapshot", "not_paused"])
 
-
 class PlatformAwareJobDetailTests(unittest.TestCase):
     """T417: 单 JD 抓取平台继承。"""
 
@@ -1616,7 +1609,6 @@ class PlatformAwareJobDetailTests(unittest.TestCase):
             "source_url": "",
         })
         self.assertEqual(resp.status_code, 400)
-
 
 class DraftSwitchTargetRunConservationTests(unittest.TestCase):
     """T712: 创建目标 run 后把草稿切到另一平台，外围操作仍作用于原 run。
@@ -1694,7 +1686,6 @@ class DraftSwitchTargetRunConservationTests(unittest.TestCase):
         archive = self.client.post("/api/result-history/archive-latest")
         self.assertEqual(archive.status_code, 422)
         self.assertEqual(archive.get_json()["error"], "flow_scope_required")
-
 
 class CrossPlatformBrowserConservationTests(unittest.TestCase):
     """T714: cancel/finish zhilian run 不得关闭 boss 浏览器，反之亦然。
@@ -1810,7 +1801,6 @@ class CrossPlatformBrowserConservationTests(unittest.TestCase):
         self.assertFalse(payload["cleanup"]["ok"])
         self.assertEqual(self.store.get_screening_run(run_id)["status"], "interrupted")
 
-
 class PlatformAwareResetResultTests(unittest.TestCase):
     """T418: 结果重置平台感知。"""
 
@@ -1866,7 +1856,6 @@ class PlatformAwareResetResultTests(unittest.TestCase):
         self.assertEqual(deleted.status_code, 200)
         self.assertEqual(deleted.get_json()["deleted"], True)
 
-
 class PlatformAwareBrowserAccountTests(unittest.TestCase):
     """T419: 浏览器账号的平台语义。"""
 
@@ -1910,7 +1899,6 @@ class PlatformAwareBrowserAccountTests(unittest.TestCase):
         # 至少返回 ok 和平台信息
         self.assertIn("ok", data)
 
-
 # ======================================================================
 # T207 补丁：HTTP 端点暴露（/api/platforms、/api/options?platform、/api/filter-labels?platform）
 # ======================================================================
@@ -1918,7 +1906,6 @@ class PlatformAwareBrowserAccountTests(unittest.TestCase):
 # tasks003 已测（见 tests/test_platforms.py T207），但 app.py 从未将其暴露
 # 为 HTTP 端点——tasks003 允许文件范围不含 app.py。本类补 HTTP 端点测试，
 # 与 test_platforms.py 的函数投影测试互补。详见 plan.md 切片 3 末尾。
-
 
 class PlatformAwareEndpointsTests(unittest.TestCase):
     """T207 补丁：三平台感知端点的 HTTP 行为。"""
@@ -2125,13 +2112,13 @@ class PlatformAwareEndpointsTests(unittest.TestCase):
             self.assertEqual(live["kind"], "resume_analysis")
             self.assertEqual(live["profile_id"], "profile-41")
             release.set()
-            deadline = time.time() + 2
+            deadline = time.monotonic() + 2
             state = {}
-            while time.time() < deadline:
+            while time.monotonic() < deadline:
                 state = self.client.get(f"/api/task-state/{task_id}").get_json()
                 if state.get("status") == "done":
                     break
-                time.sleep(0.01)
+                threading.Event().wait(0.01)
             self.assertEqual(state.get("status"), "done")
             self.assertEqual(state["result"]["fields"]["profile_summary"], "画像")
 
@@ -2240,7 +2227,6 @@ class PlatformAwareEndpointsTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 400)
         data = resp.get_json()
         self.assertEqual(data.get("error_code"), "platform_validation_failed")
-
 
 if __name__ == "__main__":
     unittest.main()

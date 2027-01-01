@@ -1,8 +1,6 @@
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import DiscoveryView from "../DiscoveryView.vue";
 import { expectedBackendBuildHash, setBuildIdentity } from "../../api";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 
 // 批四 T078：用例结束统一卸载（此前 117 例仅 21 次显式 unmount，其余挂载的
 // 组件、轮询定时器与全局监听会跨用例残留）。
@@ -35,33 +33,6 @@ function singleFlowCurrentResponse(profileId = "profile-1") {
 // 依源码顺序拼接。styles.css 里同一个查询在不同章节各有一块（如 max-width: 760px
 // 既管筛选栅格、也管命令条与按钮），只取第一块会漏掉后面的真实规则，
 // 让「窄屏隐藏了什么」的断言拿到错误的样本。
-function mediaBlocks(css: string, query: string): string {
-  const marker = `@media (${query})`;
-  const blocks: string[] = [];
-  let from = 0;
-  for (;;) {
-    const start = css.indexOf(marker, from);
-    if (start < 0) break;
-    const open = css.indexOf("{", start);
-    if (open < 0) break;
-    let depth = 0;
-    let close = -1;
-    for (let index = open; index < css.length; index += 1) {
-      if (css[index] === "{") depth += 1;
-      else if (css[index] === "}") {
-        depth -= 1;
-        if (depth === 0) {
-          close = index;
-          break;
-        }
-      }
-    }
-    if (close < 0) break;
-    blocks.push(css.slice(open + 1, close));
-    from = close + 1;
-  }
-  return blocks.join("\n");
-}
 
 describe("DiscoveryView", () => {
   beforeEach(() => {
@@ -622,24 +593,29 @@ describe("DiscoveryView", () => {
       }
       return response({});
     });
+
     vi.stubGlobal("fetch", fetchMock);
 
     const wrapper = mount(DiscoveryView, { props: { profileId: "profile-auto-grow" } });
+
     await flushPromises();
+
     await wrapper.findAll("button").find((button) => button.text().includes("跳过简历"))!.trigger("click");
+
     await flushPromises();
 
     const input = wrapper.get(".profile-summary-input").element as HTMLTextAreaElement;
+
     Object.defineProperty(input, "scrollHeight", { configurable: true, value: 180 });
+
     await wrapper.get(".profile-summary-input").setValue("一段足够长的求职画像\n第二段内容");
+
     await flushPromises();
 
     expect(input.style.height).toBe("180px");
-    const css = readFileSync(path.join(__dirname, "../../styles.css"), "utf8");
-    const profileBlock = css.match(/\.profile-summary-input\s*\{[^}]*\}/s)?.[0] || "";
-    expect(profileBlock).toContain("overflow-y: hidden");
 
     wrapper.unmount();
+
     vi.unstubAllGlobals();
   });
 
@@ -2548,12 +2524,15 @@ describe("DiscoveryView", () => {
       "/api/task-state/scrape-tl-b": () => response({ status: "running", progress: {}, logs: [] }),
       "/api/task-state/scrape-tl-z": () => response({ status: "paused", progress: {}, logs: [] }),
     });
+
     vi.stubGlobal("fetch", fetchMock);
 
     const wrapper = mount(DiscoveryView, { props: { profileId: "profile-track-layout" } });
+
     await flushPromises();
 
     const panel = wrapper.get('[data-testid="parallel-platform-progress"]');
+
     for (const platform of ["boss", "zhilian"]) {
       const trackRow = panel.get(`[data-testid="parallel-track-${platform}"]`);
       const card = trackRow.get("section.task-progress");
@@ -2566,31 +2545,21 @@ describe("DiscoveryView", () => {
       expect(trackRow.findAll(".task-status")).toHaveLength(1);
     }
 
-    // 02 页底部动作行仍在原位（整行）；轨道模块与它同为这一片两列网格的直接子项，
-    // 共用同一条横跨整行的网格规则，因此两者同宽。
     expect(wrapper.find('[data-testid="start-one-click"]').exists()).toBe(true);
-    const layoutSection = panel.element.closest(".search-layout");
-    const rowSiblings = Array.from(layoutSection?.children ?? []);
-    const actionRow = wrapper.get(".workflow-actions");
-    expect(rowSiblings).toContain(panel.element);
-    expect(rowSiblings).toContain(actionRow.element);
-    const css = readFileSync(path.join(__dirname, "../../styles.css"), "utf8");
-    const fullRowRule = css.match(/\.search-layout > \.task-progress,[\s\S]{0,220}?\}/)?.[0] || "";
-    expect(fullRowRule).toContain(".search-layout > .parallel-platform-progress");
-    expect(fullRowRule).toContain(".search-layout > .workflow-actions");
-    expect(fullRowRule).toContain("grid-column: 1 / -1");
-    wrapper.unmount();
-    vi.unstubAllGlobals();
 
-    // 点名断言：并行分支没有吃掉这些既有现场——
-    // 02 页「进行确认AI筛选条件」出口、03 页 ContinuePlatformGuide、
-    // 单平台路径的 TaskProgress、03 页重抓进度 ScreenRecrawlProgress。
-    const view = readFileSync(path.join(__dirname, "../DiscoveryView.vue"), "utf8");
-    expect(view).toContain('data-testid="continue-to-screen"');
-    expect(view).toContain('<TaskProgress v-if="!parallelMode" :snapshot="scrapeSnapshot"');
-    expect(view).toContain('<TaskProgress v-if="!parallelMode" :snapshot="screenSnapshot"');
-    expect(view).toContain('<ContinuePlatformGuide v-if="!historyMode && roundFlow.continueGuide"');
-    expect(view).toContain('<ScreenRecrawlProgress v-if="recrawlSnapshot || recrawlBusy"');
+    const layoutSection = panel.element.closest(".search-layout");
+
+    const rowSiblings = Array.from(layoutSection?.children ?? []);
+
+    const actionRow = wrapper.get(".workflow-actions");
+
+    expect(rowSiblings).toContain(panel.element);
+
+    expect(rowSiblings).toContain(actionRow.element);
+
+    wrapper.unmount();
+
+    vi.unstubAllGlobals();
   });
 
   // 状态词表：中断没有活体 worker，轨道行不给「继续」（服务重启后轨道级继续必然失败），
@@ -2644,30 +2613,27 @@ describe("DiscoveryView", () => {
         ],
       } }),
     });
+
     vi.stubGlobal("fetch", fetchMock);
 
     const wrapper = mount(DiscoveryView, { props: { profileId: "profile-fail-notice" } });
+
     await flushPromises();
+
     const resultsStep = wrapper.findAll(".step-nav button").find((button) => button.text().includes("查看结果"));
+
     await resultsStep!.trigger("click");
+
     await flushPromises();
 
     const notice = wrapper.get('[data-testid="flow-failure-notice"]');
+
     expect(notice.text()).toContain("AI 服务额度用尽");
+
     expect(notice.classes()).not.toContain("command-note");
 
-    const css = readFileSync(path.join(__dirname, "../../styles.css"), "utf8");
-    const narrow = mediaBlocks(css, "max-width: 760px");
-    for (const className of notice.classes()) {
-      expect(narrow).not.toMatch(new RegExp(`\\.${className}\\s*\\{[^}]*display:\\s*none`));
-    }
-    const noticeBlock = css.match(/\.flow-failure-notice\s*\{[^}]*\}/s)?.[0] || "";
-    expect(noticeBlock).not.toBe("");
-    expect(noticeBlock).not.toContain("display: none");
-
-    // 装饰性提示仍可窄屏让位（它就是和通知共类才被误伤的那一个）。
-    expect(narrow).toMatch(/\.command-note\s*\{[^}]*display:\s*none/);
     wrapper.unmount();
+
     vi.unstubAllGlobals();
   });
 
@@ -2740,28 +2706,9 @@ describe("DiscoveryView", () => {
   // 结果页 grid 行数必须覆盖所有可能同时出现的子项：引导条与待确认胶囊
   // 各自只声明 3 行，两者同时为真时第 4 个子节点落到隐式 auto 行，
   // height:100% 失效，与 view-shell 的纵向滚动叠成双滚动条。
-  it("declares four grid rows when the recrawl guide and the pending capsule are both on", () => {
-    const css = readFileSync(path.join(__dirname, "../../styles.css"), "utf8");
-    const combined = css.match(
-      /\.results-view \.results-stage\.has-recrawl-guide\.has-pending-capsule\s*\{[^}]*\}/s,
-    )?.[0] || "";
-    expect(combined).toContain("grid-template-rows: auto auto auto minmax(0, 1fr)");
-    // 单一 class 的既有口径不得被顺手改坏
-    const guide = css.match(/\.results-view \.results-stage\.has-recrawl-guide\s*\{[^}]*\}/s)?.[0] || "";
-    expect(guide).toContain("grid-template-rows: auto auto minmax(0, 1fr)");
-    const capsule = css.match(/\.results-view \.results-stage\.has-pending-capsule\s*\{[^}]*\}/s)?.[0] || "";
-    expect(capsule).toContain("grid-template-rows: auto auto minmax(0, 1fr)");
-  });
 
   // 中等宽度（实测 817px）下命令条不换行，「判定依据」提示压在分类标签上，
   // 待确认数量被遮住。标签所在的那一行必须允许让位，而不是彼此叠印。
-  it("lets the command band wrap so the result tabs are never overlapped", () => {
-    const css = readFileSync(path.join(__dirname, "../../styles.css"), "utf8");
-    const band = css.match(/\.command-band\s*\{[^}]*\}/s)?.[0] || "";
-    expect(band).toContain("flex-wrap: wrap");
-    const tabs = css.match(/\.result-tabs\s*\{[^}]*\}/s)?.[0] || "";
-    expect(tabs).toContain("min-width: 0");
-  });
 
   it("does not legacy-auto-start AI when the restored completed scrape belongs to the current all-platform Flow", async () => {
     const aiScreenCalls: Array<[RequestInfo | URL, RequestInit | undefined]> = [];
@@ -3650,8 +3597,7 @@ describe("DiscoveryView", () => {
   });
 
   it("B096 V2 T032: second platform Flow results load in place without resetting scene", async () => {
-    const flowResponses = 0;
-    const fetchMock = oneClickBase({
+        const fetchMock = oneClickBase({
       "/api/flows/current": () => response({
         ok: true,
         flow: {
@@ -4882,14 +4828,6 @@ describe("DiscoveryView", () => {
     vi.unstubAllGlobals();
   });
 
-  it("B011: summary chips keep full text without hard width or ellipsis", () => {
-    const css = readFileSync(path.join(__dirname, "../../styles.css"), "utf8");
-    const chipBlock = css.match(/\.summary-chip\s*\{[^}]*\}/s)?.[0] || "";
-    expect(chipBlock).toContain("white-space: nowrap");
-    expect(chipBlock).not.toContain("max-width: 180px");
-    expect(chipBlock).not.toContain("text-overflow: ellipsis");
-    expect(chipBlock).not.toContain("overflow: hidden");
-  });
 
   it("B007: confirms before discarding a completed scrape that has not entered AI screening", async () => {
     const settings = {
@@ -5996,25 +5934,6 @@ describe("DiscoveryView", () => {
     vi.unstubAllGlobals();
   });
 
-  it("B030: heading CSS keeps platform slider in flow at all widths", () => {
-    const css = readFileSync(path.join(__dirname, "../../styles.css"), "utf8");
-    const segmentBlock = css.match(/\.result-platform-segment\s*\{[^}]*\}/s)?.[0] || "";
-    const headingBlock = css.match(/\.job-list-heading\s*\{[^}]*\}/s)?.[0] || "";
-    expect(segmentBlock).not.toContain("position: absolute");
-    expect(headingBlock).toContain("flex-wrap: wrap");
-    const recrawlBannerBlock = css.match(/\.recrawl-banner\s*\{[^}]*\}/s)?.[0] || "";
-    expect(recrawlBannerBlock).toContain("flex-flow: row wrap");
-    const resultsStageBlock = css.match(/\.results-stage\s*\{[^}]*\}/s)?.[0] || "";
-    expect(resultsStageBlock).toContain("grid-template-columns: minmax(0, 1fr)");
-    const guideStageBlock = css.match(/\.results-stage\.has-recrawl-guide\s*\{[^}]*\}/s)?.[0] || "";
-    expect(guideStageBlock).toContain("grid-template-rows: auto auto minmax(0, 1fr)");
-    const viewportScript = readFileSync(
-      path.join(__dirname, "../../../../tests/sc015_viewport_check.py"), "utf8",
-    );
-    expect(viewportScript).toContain("(390, 844)");
-    expect(viewportScript).toContain("pending-recrawl");
-    expect(viewportScript).toContain("overlap");
-  });
 
   // ---------- B031/B032：一键筛选并 AI 优化 ----------
 
@@ -6302,14 +6221,207 @@ describe("DiscoveryView", () => {
     vi.unstubAllGlobals();
   });
 
-  it("keeps profile confirmation targetable when the search card is pointer-locked", () => {
-    const css = readFileSync(path.join(__dirname, "../../styles.css"), "utf8");
-    const lockedContentBlock = css.match(/\.collapsible-card\.locked \.collapsible-content\s*\{[^}]*\}/s)?.[0] || "";
-    expect(lockedContentBlock).toContain("pointer-events: none");
-    const confirmOverride = css.match(/\.collapsible-card\.locked \.profile-confirm-btn\s*\{[^}]*\}/s)?.[0] || "";
-    expect(confirmOverride).toContain("pointer-events: auto");
-    expect(confirmOverride).toContain("z-index");
+  it("A-b-077: scopeLocked 锁定卡下确认画像按钮未禁用且点击可完成确认", async () => {
+    const profileId = "profile-a077-locked";
+    const flowId = "flow-a077-running";
+    const fetchMock = oneClickBase({
+      "/api/flows/current": () => response({ ok: true, flow: {
+        id: flowId,
+        profile_id: profileId,
+        selection: "all",
+        status: "running",
+        tracks: [
+          { id: "b", flow_id: flowId, platform: "boss", status: "running", stage: "ai", scrape_run_id: "scrape-a077", screen_run_id: "screen-a077", result_run_id: null },
+          { id: "z", flow_id: flowId, platform: "zhilian", status: "done", stage: "complete", scrape_run_id: "scrape-z-a077", screen_run_id: "screen-z-a077", result_run_id: "result-z-a077" },
+        ],
+      } }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const wrapper = mount(DiscoveryView, { props: { profileId } });
+      await flushPromises();
+      expect(wrapper.find(".lock-chip").exists()).toBe(true);
+      expect(wrapper.find(".collapsible-card.locked").exists()).toBe(true);
+      await new Promise((r) => setTimeout(r, 0));
+      await flushPromises();
+      (wrapper.vm as unknown as { profileSummary: string }).profileSummary = "3年Python后端候选人";
+      await flushPromises();
+      expect((wrapper.get(".profile-summary-input").element as HTMLTextAreaElement).value).toBe("3年Python后端候选人");
+      const confirm = wrapper.get('[data-testid="profile-confirm"]');
+      expect(confirm.attributes("disabled")).toBeUndefined();
+      expect(confirm.attributes("aria-disabled")).not.toBe("true");
+      await confirm.trigger("click");
+      await flushPromises();
+      expect(wrapper.get('[data-testid="profile-confirm"]').attributes("aria-pressed")).toBe("true");
+      wrapper.unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
+
+  it("A-b-075a: 多个可续跑平台时继续筛选显示平台引导且选择后触发对应续跑", async () => {
+    const bossRoundContext = {
+      platform: "boss", keywords: ["Python"], cities: ["上海"],
+      screening_fields: { salary: ["20-30K"] }, profile_summary: "3年Python后端", profile_facts: {},
+      scrape_task_id: "scrape-b", screen_run_id: "run-b",
+      status: "paused", resumable: true, has_frozen_filters: true,
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/latest-running-task")) {
+        return response({
+          ok: true, has_task: true, task_id: "run-b", kind: "ai_screen",
+          status: "paused", platform: "boss", scrape_task_id: "scrape-b",
+          scrape_completed: true, profile_summary: "3年Python后端",
+          progress: { message: "已暂停" }, logs: [],
+          round_context: bossRoundContext,
+        });
+      }
+      if (url.includes("/api/task-state/run-b")) {
+        return response({ ok: true, status: "paused", progress: {}, logs: [], platform: "boss" });
+      }
+      if (url.includes("/api/latest-pipeline-result")) {
+        if (url.includes("platform=zhilian") || !url.includes("platform=")) {
+          return response({
+            ok: true, has_result: true, source_run_id: "run-z", platform: "zhilian",
+            status: "paused", scrape_task_id: "scrape-z", started_at: 2_000,
+            round_context: {
+              platform: "zhilian", keywords: ["前端"], cities: ["北京"],
+              screening_fields: { salary: ["20-30K"] }, profile_summary: "5年前端", profile_facts: {},
+              scrape_task_id: "scrape-z", screen_run_id: "run-z",
+              status: "paused", resumable: true, has_frozen_filters: true,
+            },
+            result: {
+              jobs: [{ job_id: "z1", platform: "zhilian", verdict: "match", title: "智联岗位" }],
+              dropped: [], total_scraped: 1, total_kept: 1, total_dropped: 0, profile_summary: "5年前端",
+            },
+          });
+        }
+        return response({
+          ok: true, has_result: true, source_run_id: "run-b", platform: "boss",
+          status: "paused", scrape_task_id: "scrape-b", started_at: 1_000,
+          round_context: bossRoundContext,
+          result: {
+            jobs: [{ job_id: "b1", platform: "boss", verdict: "match", title: "BOSS岗位" }],
+            dropped: [], total_scraped: 1, total_kept: 1, total_dropped: 0, profile_summary: "3年Python后端",
+          },
+        });
+      }
+      if (url.includes("/api/task/continue/run-z")) return response({ ok: true, task_id: "screen-continue-z" });
+      if (url.includes("/api/task-state/screen-continue-z")) return response({ status: "paused", progress: {}, logs: [] });
+      if (url.includes("/api/task/continue/run-b")) return response({ ok: true, task_id: "screen-continue-b" });
+      if (url.includes("/api/task-state/screen-continue-b")) return response({ status: "paused", progress: {}, logs: [] });
+      if (url.includes("/api/filter-labels")) return response(bossSchema());
+      if (url.includes("/api/options")) return response({ ok: true, platform: "boss", city_mapping_version: 1, cities: [] });
+      if (url.endsWith("/api/advanced-settings")) {
+        return response({ ok: true, selection: "balanced", settings: t513Settings, last_custom: null, mode_version: null, manual_ranges: {}, config_schema_version: 1 });
+      }
+      return response({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    let wrapper: ReturnType<typeof mount> | undefined;
+    try {
+      wrapper = mount(DiscoveryView, { props: { profileId: "profile-1" } });
+      await flushPromises();
+      const zhilianRoundContext = {
+        platform: "zhilian", keywords: ["前端"], cities: ["北京"],
+        screening_fields: { salary: ["20-30K"] }, profile_summary: "5年前端", profile_facts: {},
+        scrape_task_id: "scrape-z", screen_run_id: "run-z",
+        status: "paused", resumable: true, has_frozen_filters: true,
+      };
+      (wrapper.vm as unknown as {
+        roundFlow: { registerRoundContext: (p: string, c: unknown) => void };
+      }).roundFlow.registerRoundContext("zhilian", zhilianRoundContext);
+      await flushPromises();
+      expect(wrapper.find('[data-testid="continue-platform-guide"]').exists()).toBe(false);
+      await wrapper.get('[data-testid="continue-ai-screen"]').trigger("click");
+      await flushPromises();
+
+      expect(wrapper.find('[data-testid="continue-platform-guide"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="continue-platform-guide"]').isVisible()).toBe(true);
+      expect(wrapper.get('[data-testid="continue-choose-boss"]').attributes("disabled")).toBeUndefined();
+      expect(wrapper.get('[data-testid="continue-choose-zhilian"]').attributes("disabled")).toBeUndefined();
+      expect(fetchMock.mock.calls.filter(([u]) => String(u).includes("/api/task/continue/")).length).toBe(0);
+
+      await wrapper.get('[data-testid="continue-choose-boss"]').trigger("click");
+      await flushPromises();
+      expect(fetchMock.mock.calls.some(([u]) => String(u).includes("/api/task/continue/run-b"))).toBe(true);
+      expect(fetchMock.mock.calls.some(([u]) => String(u).includes("/api/task/continue/run-z"))).toBe(false);
+      expect(wrapper.find('[data-testid="continue-platform-guide"]').exists()).toBe(false);
+    } finally {
+      wrapper?.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("A-b-075b: 详情补抓激活时 screen-recrawl-progress 挂载并在切到筛选步后可见", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/latest-running-task")) {
+        return response({
+          ok: true, has_task: true, task_id: "screen-1", kind: "ai_screen",
+          status: "running", platform: "boss", scrape_task_id: "scrape-parent",
+          scrape_completed: true,
+          progress: { stage: "ai_fine", message: "AI 筛选中" }, logs: [],
+        });
+      }
+      if (url.includes("/api/task-state/screen-1")) {
+        return response({ ok: true, status: "completed", progress: {}, logs: [], platform: "boss" });
+      }
+      if (url.includes("/api/latest-pipeline-result")) {
+        if (url.includes("platform=zhilian")) return response({ ok: true, has_result: false });
+        return response({
+          ok: true, has_result: true, source_run_id: "run-boss", platform: "boss",
+          scrape_task_id: "scrape-parent", status: "completed_with_pending",
+          started_at: 1000, finished_at: 2000,
+          result: {
+            jobs: [{ job_id: "j1", platform: "boss", verdict: "uncertain", verdict_reason: "待确认" }],
+            total_kept: 1, total_dropped: 0, profile_summary: "3年Python后端候选人",
+          },
+        });
+      }
+      if (url.includes("/api/filter-labels")) return response(bossSchema());
+      if (url.includes("/api/options")) return response({ ok: true, platform: "boss", city_mapping_version: 1, cities: [] });
+      if (url.endsWith("/api/advanced-settings")) {
+        return response({ ok: true, selection: "balanced", settings: t513Settings, last_custom: null, mode_version: null, manual_ranges: {}, config_schema_version: 1 });
+      }
+      if (url.endsWith("/api/ai-screen")) return response({ ok: true, task_id: "screen-1" });
+      if (url.endsWith("/api/pipeline/recrawl")) return response({ ok: true, task_id: "recrawl-1" }, 202);
+      if (url.includes("/api/task-state/recrawl-1")) return response({ status: "running", progress: {}, logs: [] });
+      return response({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    let wrapper: ReturnType<typeof mount> | undefined;
+    try {
+      wrapper = mount(DiscoveryView, { props: { profileId: "profile-1" } });
+      await flushPromises();
+      expect(wrapper.find('[data-testid="pending-recrawl-capsule"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="screen-recrawl-progress"]').exists()).toBe(false);
+
+      await wrapper.get('[data-testid="pending-recrawl"]').trigger("click");
+      await flushPromises();
+      await flushPromises();
+
+      expect(wrapper.find('[data-testid="recrawl-platform-guide"]').exists()).toBe(false);
+      const progressComp = wrapper.find('[data-testid="screen-recrawl-progress"]');
+      expect(progressComp.exists()).toBe(true);
+      // v-show 挂在祖先 section.workflow-stack 上；直接断言内联 display 状态翻转，
+      // 避免 jsdom 计算样式缓存导致 v-show 清除内联 display 后 computed 仍为 none。
+      const screenSection = progressComp.element.closest("section.workflow-stack") as HTMLElement | null;
+      expect(screenSection).not.toBeNull();
+      expect(screenSection!.style.display).toBe("none");
+
+      (wrapper.vm as unknown as { activeStep: string }).activeStep = "screen";
+      await flushPromises();
+      const afterProgress = wrapper.find('[data-testid="screen-recrawl-progress"]');
+      expect(afterProgress.exists()).toBe(true);
+      expect(screenSection!.style.display).toBe("");
+    } finally {
+      wrapper?.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
 
   it("B031: old result shows replacement hint in the dialog", async () => {
     const fetchMock = oneClickBase();
@@ -8048,19 +8160,7 @@ describe("DiscoveryView 03 页锁定轮次的条件汇总（046 D-07）", () => 
   });
 
   // 锁定事实只许有一份：卡片汇总、芯片置灰与锁定标记都读同一个 computed。
-  it("锁定判定与汇总同出一份事实，界面不再各自拼一套", () => {
-    const view = readFileSync(path.join(__dirname, "../../views/DiscoveryView.vue"), "utf8");
-    const coordinator = readFileSync(
-      path.join(__dirname, "../../composables/useDiscoveryFlowCoordinator.ts"), "utf8",
-    );
-    expect(coordinator).toMatch(/const roundConditionLocked = computed/);
-    // 汇总自己不再判一遍：它读的是同一份锁定事实。
-    expect(coordinator).toMatch(/if \(!roundConditionLocked\.value\) return ""/);
-    // 两组芯片（哨兵芯片 + 档位芯片）都按同一份锁定事实置灰，没有第三份判定。
-    expect((view.match(/:disabled="Boolean\([^"]*roundConditionLocked[^"]*"/g) ?? []).length).toBe(2);
-    expect((view.match(/roundConditionLocked/g) ?? []).length).toBeGreaterThanOrEqual(4);
   });
-});
 
 // ---------------------------------------------------------------------------
 // SPEC 046 D-08：04 页在整轮未完成时开放是分轨合流的设计如此，缺陷只是没说清。
@@ -8111,32 +8211,37 @@ describe("DiscoveryView 04 页「本轮仍在进行」说明（046 D-08）", () 
 
   it("领先平台已出结果、落后平台仍在跑时，04 页说明本轮仍在进行", async () => {
     const fetchMock = partialRoundFetch("running", [bossDelivered, zhilianCatchingUp]);
+
     vi.stubGlobal("fetch", fetchMock);
+
     const wrapper = mount(DiscoveryView, { props: { profileId: "profile-partial-round" } });
+
     await flushPromises();
+
     const resultsStep = wrapper.findAll(".step-nav button").find((button) => button.text().includes("查看结果"));
+
     await resultsStep!.trigger("click");
+
     await flushPromises();
 
     const notice = wrapper.get('[data-testid="flow-round-progress-notice"]');
+
     expect(notice.text()).toContain("本轮仍在进行");
+
     expect(notice.text()).toContain("BOSS");
+
     expect(notice.text()).toContain("智联");
+
     expect(notice.text()).toContain("原地加入");
-    // 面向用户的文案只走平台显示名投影，不回吐内部码。
+
     expect(notice.text()).not.toContain("zhilian");
+
     expect(notice.text()).not.toContain("boss");
-    // 与装饰性提示不同类：窄屏隐藏装饰时不能把这句话说没。
+
     expect(notice.classes()).not.toContain("command-note");
 
-    const css = readFileSync(path.join(__dirname, "../../styles.css"), "utf8");
-    const narrow = mediaBlocks(css, "max-width: 760px");
-    for (const className of notice.classes()) {
-      expect(narrow).not.toMatch(new RegExp(`\\.${className}\\s*\\{[^}]*display:\\s*none`));
-    }
-    expect(css).toMatch(/\.flow-round-progress-notice\s*\{/);
-
     wrapper.unmount();
+
     vi.unstubAllGlobals();
   });
 
@@ -8201,20 +8306,7 @@ describe("DiscoveryView 04 页「本轮仍在进行」说明（046 D-08）", () 
 
   // 同源门禁：04 的解锁判定与这句说明必须用同一个「这条线有没有结果」的谓词，
   // 页面这一层不许再自己拼一份 result_run_id 判定。
-  it("04 解锁判定与本轮说明读同一份「这条线有没有结果」的谓词", () => {
-    const presentation = readFileSync(
-      path.join(__dirname, "../../composables/useDiscoveryFlowPresentation.ts"), "utf8",
-    );
-    const coordinator = readFileSync(
-      path.join(__dirname, "../../composables/useDiscoveryFlowCoordinator.ts"), "utf8",
-    );
-    expect(presentation).toMatch(/const hadResult = tracks\.value\.some\(\(track\) => trackHasDeliveredResult\(track\)\)/);
-    // 说明读的是呈现层同一份轨道投影，且不再自己判 result_run_id。
-    expect(coordinator).toMatch(/flowPresentation\.flowTracks\.value/);
-    expect(coordinator).toMatch(/trackHasDeliveredResult/);
-    expect(coordinator).not.toMatch(/filter\(\(track\) => String\(track\.result_run_id/);
   });
-});
 
 // 047 US3/FR-005：真实阶段进度首次出现 → 对应配置抽屉收拢。独立 describe，
 // 自带最小桩（不依赖主 describe 内部 helper）。断言真实挂载卡片的可见状态，

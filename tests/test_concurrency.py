@@ -13,9 +13,13 @@
 
 from __future__ import annotations
 
+from contextlib import closing
+
+import sqlite3
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 from webui.store import TaskStore
 
@@ -181,6 +185,137 @@ class LinkProfileJobConcurrentTests(_ConcurrentStoreFixture):
                 (self.profile["id"], job["id"]),
             ).fetchall()
         self.assertEqual(len(rows), 1, f"应只有 1 行 profile_jobs，实际 {len(rows)}")
+
+
+class _WriteProbeProxyConn:
+    """包装真实 sqlite3 连接：模拟 WAL 下开出来即为只读的坏连接。"""
+
+    def __init__(self, real, *, fail_write: bool, state: dict):
+        self._real = real
+        self._fail_write = fail_write
+        self._state = state
+        self.row_factory = real.row_factory
+        self.closed = False
+
+    def execute(self, sql, *args, **kwargs):
+        stripped = sql.strip().upper()
+        if self._state.get("nonreadonly_probe") and stripped == "BEGIN IMMEDIATE":
+            raise sqlite3.OperationalError("disk I/O error")
+        if self._fail_write and (stripped == "BEGIN IMMEDIATE" or stripped.startswith("INSERT")):
+            raise sqlite3.OperationalError("attempt to write a readonly database")
+        return self._real.execute(sql, *args, **kwargs)
+
+    def rollback(self):
+        self._real.rollback()
+
+    def commit(self):
+        self._real.commit()
+
+    def close(self):
+        self.closed = True
+        self._real.close()
+
+    def __enter__(self):
+        self._real.__enter__()
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return self._real.__exit__(exc_type, exc, tb)
+
+
+class StoreWriteReadyConnectionTests(unittest.TestCase):
+    """TaskStore._connection 写前就绪探测：只重开连接，绝不重跑业务代码块。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = TaskStore(f"{self.tmp.name}/write_ready.db")
+        with closing(sqlite3.connect(self.store.db_path)) as raw, raw:
+            raw.execute("CREATE TABLE IF NOT EXISTS write_probe (v TEXT)")
+
+    def tearDown(self):
+        if hasattr(self.store, "_close"):
+            self.store._close()
+        self.tmp.cleanup()
+
+    def _patch_connect(self, *, fail_count: int = 0, all_readonly: bool = False, nonreadonly_probe: bool = False):
+        real_connect = self.store._connect
+        state = {"fail_left": fail_count, "nonreadonly_probe": nonreadonly_probe}
+        created = []
+
+        def factory():
+            fail = all_readonly or state["fail_left"] > 0
+            if state["fail_left"] > 0:
+                state["fail_left"] -= 1
+            proxy = _WriteProbeProxyConn(real_connect(), fail_write=fail, state=state)
+            created.append(proxy)
+            return proxy
+
+        patcher = mock.patch.object(self.store, "_connect", side_effect=factory)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return created
+
+    def test_connection_recovers_from_transient_readonly_and_runs_body_once(self):
+        created = self._patch_connect(fail_count=2)
+        body_runs = []
+
+        def caller():
+            body_runs.append(1)
+            with self.store._connection() as conn:
+                conn.execute("INSERT INTO write_probe (v) VALUES ('ok')")
+
+        caller()
+        self.assertEqual(len(body_runs), 1, "业务代码块不得在重试中重复执行")
+        self.assertEqual(len(created), 3, "前两条坏连接应被关闭重开，第 3 条成功")
+        self.assertTrue(all(c.closed for c in created), "所有连接（含失败重试）都必须关闭")
+        with self.store._connection() as conn:
+            rows = conn.execute("SELECT v FROM write_probe").fetchall()
+        self.assertEqual([r[0] for r in rows], ["ok"], "业务写入应恰好提交一次")
+
+    def test_connection_does_not_retry_non_readonly_probe_error(self):
+        created = self._patch_connect(nonreadonly_probe=True)
+        with self.assertRaises(sqlite3.OperationalError) as ctx:
+            with self.store._connection() as conn:
+                conn.execute("INSERT INTO write_probe (v) VALUES ('no')")
+        self.assertIn("disk I/O error", str(ctx.exception))
+        self.assertEqual(len(created), 1, "非只读错误不得重试")
+
+    def test_connection_exhausts_bounded_retries_and_closes_all_connections(self):
+        created = self._patch_connect(all_readonly=True)
+        with self.assertRaises(sqlite3.OperationalError) as ctx:
+            with self.store._connection() as conn:
+                conn.execute("INSERT INTO write_probe (v) VALUES ('never')")
+        self.assertIn("readonly database", str(ctx.exception))
+        self.assertEqual(len(created), 6, "重试必须有上限（默认最多 6 次）")
+        self.assertTrue(all(c.closed for c in created), "全部失败连接必须关闭")
+        with closing(sqlite3.connect(self.store.db_path)) as raw:
+            cnt = raw.execute("SELECT COUNT(*) FROM write_probe").fetchone()[0]
+        self.assertEqual(cnt, 0, "从未进入业务块，不得有任何写入")
+
+    def test_connection_does_not_retry_caller_business_exception(self):
+        created = self._patch_connect(fail_count=0)
+        body_runs = []
+
+        def caller():
+            body_runs.append(1)
+            with self.store._connection() as conn:
+                conn.execute("INSERT INTO write_probe (v) VALUES ('rolled')")
+                raise ValueError("caller business error")
+
+        with self.assertRaises(ValueError):
+            caller()
+        self.assertEqual(body_runs, [1], "业务异常不得重跑调用方代码块")
+        self.assertEqual(len(created), 1, "业务异常不得触发重连")
+        with self.store._connection() as conn:
+            cnt = conn.execute("SELECT COUNT(*) FROM write_probe").fetchone()[0]
+        self.assertEqual(cnt, 0, "调用方抛错时事务应回滚")
+
+    def test_real_connection_probe_keeps_commit_rollback_and_release(self):
+        with self.store._connection() as conn:
+            conn.execute("INSERT INTO write_probe (v) VALUES ('commit1')")
+        with self.store._connection() as conn:
+            again = conn.execute("SELECT COUNT(*) FROM write_probe WHERE v = 'commit1'").fetchone()[0]
+        self.assertEqual(again, 1, "探测回滚后紧跟的写事务仍须正常提交")
 
 
 if __name__ == "__main__":
