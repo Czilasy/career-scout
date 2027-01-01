@@ -4,8 +4,8 @@
 只调公开 HTTP 接口（/api/platforms、/api/options、/api/filter-labels、
 /api/search-scope/preview、/api/execute-search、/api/search-progress、
 /api/latest-pipeline-result），不直接写库、不直接调用流水线内部函数。
-唯一替身是浏览器边界：51job 页内同源请求由 fixture 回放，列表解析仍走
-真实 ``filter_page_items``；任务线程、入库与结果接口全部真实执行。
+唯一替身是浏览器边界：调试浏览器启停、51job 页内同源请求由替身与 fixture 承担，
+列表解析仍走真实 ``filter_page_items``；任务线程、入库与结果接口全部真实执行。
 """
 
 from __future__ import annotations
@@ -132,6 +132,9 @@ class QianchengUserShortPathE2ETests(unittest.TestCase):
                 ), mock.patch(
                     "scripts.qiancheng.search.run_search_plan",
                     side_effect=_fake_list_runner,
+                ), mock.patch(
+                    "webui.pipeline_exec.ensure_chrome_ready",
+                    return_value=(True, ""),
                 ), mock.patch(
                     "webui.pipeline_exec.close_debug_chrome",
                     return_value=True,

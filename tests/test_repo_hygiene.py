@@ -226,7 +226,8 @@ class RepoHygieneTests(unittest.TestCase):
         self.assertEqual(bad, [])
 
     def test_commit_identity_email_is_gmail(self):
-        ident = _git("log", "-1", "--format=%ae|%ce").strip()
+        # 跳过 CI 合并请求与网页合并产生的自动合并提交（提交者为 GitHub 机器人），检查最近的项目提交。
+        ident = _git("log", "--no-merges", "-1", "--format=%ae|%ce").strip()
         author, committer = ident.split("|", 1)
         self.assertEqual(author, "czyooutzilas@gmail.com")
         self.assertEqual(committer, "czyooutzilas@gmail.com")
