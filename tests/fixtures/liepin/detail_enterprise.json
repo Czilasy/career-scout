@@ -1,0 +1,34 @@
+{
+ "source": "登录态真机详情页 DOM（2027-01-02，脱敏）",
+ "verified_at": "2027-01-02",
+ "template": "enterprise",
+ "url": "https://www.liepin.com/job/1986597955.shtml",
+ "selectors": {
+  "job_title": ".job-apply-container .job-title",
+  "salary": ".job-apply-container .salary",
+  "properties": ".job-apply-container .job-properties",
+  "jd": ".job-intro-container [data-selector=\"job-intro-content\"]",
+  "recruiter_container": ".recruiter-container",
+  "company_intro_container": ".company-intro-container",
+  "warning": ".job-detail-box / .job-detail-header-box / .job-salary 属于推荐岗位列表，不能作为当前岗位字段选择器"
+ },
+ "fields": {
+  "job_title": "Java全栈开发工程师",
+  "salary": "10-15k",
+  "properties": "广州-白云区  4-7年  本科  招2人  12月31日更新",
+  "jd_text": "岗位职责：\n1.负责公司核心业务系统的前后端架构设计与开发，独立完成模块从设计、编码到部署上线的全流程；\n2.负责后端服务的设计与开发，基于 Java 技术栈构建高性能、高可用的服务端应用；\n3.负责前端页面与交互功能的开发，基于 JavaScript 生态（如 Vue / React）实现优质的界面体验；\n4.负责数据库的设计、优化与维护，熟练使用 MySQL 进行数据建模、SQL 调优及性能优化；\n5.负责 Agent应用和平台的全栈设计、开发与落地，覆盖前端产品界面、交互流程、后端服务、工作流编排、工具调用和插件化能力；\n6.负责视觉大模型样本收集、数据清洗、模型训练、模型微调等工作；\n7.参与技术方案评审、代码 Review，编写规范的技术文档，保障代码质量与系统稳定性；\n\n任职要求：\n（一）必备技能\n1.Java：精通 Java 语言，深入理解 JVM、多线程、集合框架、IO 与并发编程；熟悉 Spring Boot、Spring Cloud、MyBatis 等主流框架及微服务架构；\n2.JavaScript：精通 JavaScript（含 ES6+），熟练掌握 Vue.js 或 React 等主流前端框架，熟悉 HTML5、CSS3 及前端工程化（Webpack / Vite）；\n3.MySQL：精通 MySQL 数据库，掌握数据库设计、索引优化、事务处理、存储过程及性能调优，熟悉主从复制与高可用方案；\n4.后端基础：熟悉 RESTful API 设计、分布式架构、缓存（Redis）、消息队列（MQ）等中间件；\n5.工程化能力：熟悉 Git 版本控制、Maven / Gradle 构建工具，了解 CI/CD 流程与容器化部署（Docker / K8s）；\n（二） 加分方向\n1.Python：熟悉 Python 语言，能编写脚本、数据处理及调用 AI 相关库；\n2.AI 编程：熟悉 AI 辅助编程工具（如 Claude Code、Codex等）的使用，具备 AI 驱动研发的实践经验；\n3.智能体开发：了解智能体（Agent）架构，熟悉 LangChain / LlamaIndex 等框架，有 Agent 开发或应用落地经验者优先；\n4.视觉多模态应用开发：了解多模态大模型（如 GPT-4V、视觉模型），具备图像识别、图文理解、视觉问答等场景的开发经验；\n（三）学历与经验要求\n1.统招本科及以上学历，计算机、软件工程、人工智能等相关专业优先；\n2.3-7 年 Java 全栈开发经验，有大型系统或互联网产品开发经验者优先；\n3.有 AI 应用、多模态项目落地经验者优先；\n（四）素质要求\n1.具备良好的编码习惯与代码规范意识，重视代码质量与可维护性；\n2.具备较强的学习能力与探索精神，能快速跟进前沿技术（尤其 AI 领域）；\n3.具备良好的沟通协作能力与团队意识；\n4.具备较强的问题定位与解决能力，能独立应对技术挑战；\n5.具备一定的系统设计与架构能力，能够独立承担中小型模块的技术选型与方案设计；\n（五）加分项\n1.有微服务治理、高并发系统设计实战经验；\n2.有开源项目贡献或技术博客；\n3.有智能体 / RAG 应用 / 多模态 AI 产品落地案例；\n4.熟悉 Elasticsearch、NoSQL 等数据库技术。\n\n福利待遇：\n上班时间：周一到周五8：30—12：00，13:30—18:00，周末双休，节假日按国家规定正常休息。公司办公环境优越，福利待遇良好，入职即买五险一金，正式员工享有年度体检，平时各种团建活动，零食等。",
+  "jd_len": 1492
+ },
+ "dom_facts": {
+  "introPresent": true,
+  "recruiterPresent": true,
+  "companyIntroPresent": true,
+  "jsonLdJobPosting": {
+   "title": "Java全栈开发工程师",
+   "descriptionLen": 1492,
+   "employmentType": "",
+   "datePosted": "2026-12-08T14:25:52+08:00"
+  },
+  "hasLoginWall": false
+ }
+}

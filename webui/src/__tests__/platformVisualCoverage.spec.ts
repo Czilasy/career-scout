@@ -20,7 +20,7 @@ describe("platform visual coverage", () => {
   });
 
 
-  it.each(["zhitong", "qiancheng"] as const)(
+  it.each(["zhitong", "qiancheng", "liepin"] as const)(
     "defines accent tokens for %s in every theme",
     (platform) => {
       const kaleido = readFileSync(path.join(root, "themes/kaleido/theme.css"), "utf8");

@@ -122,6 +122,9 @@ class LatestRoundTests(unittest.TestCase):
         self.store.update_flow_track(
             failed["id"], "qiancheng", profile_id=self.profile_id, status="failed", stage="screen"
         )
+        self.store.update_flow_track(
+            failed["id"], "liepin", profile_id=self.profile_id, status="failed", stage="screen"
+        )
         set_created_at(self.store, "flows", failed["id"], "2026-12-02T00:00:00Z")
         descriptor = resolve_latest_round(self.store, self.profile_id)
         self.assertEqual(descriptor["state"], "active")

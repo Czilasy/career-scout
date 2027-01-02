@@ -51,12 +51,13 @@ class ZhitongTrunkRegistrationTest(unittest.TestCase):
         finally:
             default_capacity.shutdown()
         with self.assertRaises(ValueError):
-            PlatformExecutionCapacity(platforms=("boss", "liepin"))
+            PlatformExecutionCapacity(platforms=("boss", "mystery"))
 
     def test_execution_config_platform_validation(self) -> None:
         self.assertEqual(_validate_platform("zhitong"), "zhitong")
+        self.assertEqual(_validate_platform("liepin"), "liepin")
         with self.assertRaises(ValueError):
-            _validate_platform("liepin")
+            _validate_platform("mystery")
 
     def test_latest_round_keeps_zhitong(self) -> None:
         self.assertEqual(normalize_latest_platform("zhitong"), "zhitong")
@@ -185,7 +186,7 @@ class ZhitongFlowStoreTest(unittest.TestCase):
         )
         self.assertEqual(
             [track["platform"] for track in flow["tracks"]],
-            ["boss", "zhilian", "zhitong", "qiancheng"],
+            ["boss", "zhilian", "zhitong", "qiancheng", "liepin"],
         )
 
 

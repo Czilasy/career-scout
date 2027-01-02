@@ -878,14 +878,14 @@ describe("BrowserAccountsDialog 当前账号标识（SPEC 046 第五轮）", () 
   });
 
   it("未登记平台按唯一权威显示其它平台，不显示空白也不默认成智联", async () => {
-    const odd = { id: "c", name: "账号 C", platforms: { liepin: { cdp_port: 9224 } } };
+    const odd = { id: "c", name: "账号 C", platforms: { mystery: { cdp_port: 9224 } } };
     const zhilianOnly = { id: "d", name: "账号 D", platforms: { zhilian: { cdp_port: 9225 } } };
     const wrapper = await mountOpen(accountFetchMock("a", [accA, odd, zhilianOnly]));
     const platforms = wrapper.get('[data-testid="account-platforms-c"]');
 
     expect(platforms.text()).toContain("其它平台");
     expect(platforms.text()).not.toContain("智联");
-    expect(wrapper.get('[data-testid="open-liepin-c"]').attributes("aria-label")).toBe("打开「账号 C」的其它平台浏览器");
+    expect(wrapper.get('[data-testid="open-mystery-c"]').attributes("aria-label")).toBe("打开「账号 C」的其它平台浏览器");
     // 已登记平台名字不变
     expect(wrapper.get('[data-testid="account-platforms-a"]').text()).toContain("BOSS");
     expect(wrapper.get('[data-testid="account-platforms-d"]').text()).toContain("智联");

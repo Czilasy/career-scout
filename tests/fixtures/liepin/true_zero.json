@@ -1,0 +1,24 @@
+{
+  "flag": 1,
+  "data": {
+    "data": {
+      "jobCardList": [],
+      "jobSubscribeInfo": [],
+      "compList": []
+    },
+    "passThroughData": {
+      "ckId": "ctx-0000000000000000000000000000000",
+      "scene": "input",
+      "skId": "ctx-0000000000000000000000000000000",
+      "fkId": "ctx-0000000000000000000000000000000",
+      "sfrom": "search_job_pc"
+    },
+    "pagination": {
+      "currentPage": 0,
+      "pageSize": 40,
+      "hasNext": false,
+      "totalPage": 0,
+      "totalCounts": 0
+    }
+  }
+}

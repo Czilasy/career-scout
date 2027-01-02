@@ -1,0 +1,37 @@
+{
+  "flag": 1,
+  "data": {
+    "data": {
+      "jobCardList": [
+        {
+          "job": {
+            "jobId": "",
+            "link": ""
+          }
+        },
+        {
+          "job": {
+            "jobId": "80000001",
+            "link": "https://www.liepin.com/job/1980000001.shtml"
+          }
+        },
+        {
+          "job": {
+            "jobId": "80000002",
+            "link": "https://www.liepin.com/job/1980000002.shtml"
+          },
+          "comp": {}
+        }
+      ],
+      "compList": []
+    },
+    "pagination": {
+      "currentPage": 0,
+      "pageSize": 40,
+      "hasNext": false,
+      "totalPage": 1,
+      "totalCounts": 3
+    },
+    "passThroughData": {}
+  }
+}

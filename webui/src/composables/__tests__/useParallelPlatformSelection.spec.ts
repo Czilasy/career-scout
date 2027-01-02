@@ -33,9 +33,9 @@ describe("useParallelPlatformSelection", () => {
     first.toggle("zhitong");
 
     expect(first.isAll.value).toBe(false);
-    expect(first.selected.value).toEqual(["boss", "zhilian", "qiancheng"]);
+    expect(first.selected.value).toEqual(["boss", "zhilian", "qiancheng", "liepin"]);
     const second = useParallelPlatformSelection(storage);
-    expect(second.selected.value).toEqual(["boss", "zhilian", "qiancheng"]);
+    expect(second.selected.value).toEqual(["boss", "zhilian", "qiancheng", "liepin"]);
   });
 
   it("全选存哨兵，以后新增平台会自动进入全选", () => {

@@ -341,6 +341,28 @@ Python 业务文件不超过 800 行，Vue 单文件组件不超过 1200 行。�
 - `webui/src/qiancheng/filterMapping.ts` — 052 前程无忧统一条件映射、专属键与字段级不限制码
 - `tests/fixtures/qiancheng/` — 052 脱敏列表/空列表/平台上限/验证/推广过期 fixture
 - `tests/test_qiancheng_*.py` — 052 前程无忧注册、筛选、计划、解析、分页、Source、迁移、去重、接线、边界与集成测试
+- `webui/platforms_liepin.py` — 054 猎聘平台注册：8 字段筛选 schema、城市目录、URL 归一、`.liepin` profile 派生与登录空间解析
+- `webui/liepin/__init__.py` — 054 猎聘私有树枝包说明，不导入子模块避免副作用
+- `webui/liepin/filters.py` — 054 猎聘字典快照、远端参数映射、城市查询、行业叶子/大类与标签查询
+- `webui/liepin/input_adapter.py` — 054 猎聘计划项构造、输入哈希、断点字段与白名单校验
+- `webui/liepin/list_parser.py` — 054 猎聘卡片字段映射、URL 归一、重复/非法卡片计数与页内计数
+- `webui/liepin/detail_parser.py` — 054 猎聘两类详情载荷 → JD 与标准字段，风控信号优先
+- `webui/liepin/ai_adapter.py` — 054 猎聘 AI 筛选字段/薪资/行业适配；独占键返回空集
+- `webui/liepin/source.py` — 054 猎聘 CDP Source 主类与工厂
+- `webui/liepin/source_support.py` — 054 猎聘 Source 常量、信号映射、脱敏日志与默认依赖装配
+- `webui/liepin/migration.py` — 054 迁移 043：Flow/Track CHECK 放宽、存量预检与表重建
+- `webui/store_migrations_v11.py` — 054 迁移 043 薄壳（树干平台无关薄壳，委托平台迁移登记表；树枝缺失不落版本）
+- `scripts/liepin/__init__.py` — 054 猎聘抓取脚本包说明
+- `scripts/liepin/cdp.py` — 054 猎聘最小 CDP 客户端：直接新建标签、页面会话、求值与后台详情标签
+- `scripts/liepin/search.py` — 054 猎聘列表预检、页内同源请求、分页 runner、平台上限归因与信号分类
+- `scripts/liepin/detail.py` — 054 猎聘详情预检、后台标签直开读取与批量详情 runner
+- `scripts/liepin/urls.py` — 054 猎聘官方域名 allowlist、企业/猎头职位 URL 归一与计划输入 hash
+- `data/liepin_city_codes.json` — 054 猎聘城市码快照（城市级，370 城市，不存区县）
+- `data/liepin_filter_options.json` — 054 猎聘筛选字典与行业叶子快照
+- `webui/src/liepin/filterMapping.ts` — 054 猎聘统一条件映射、专属键与字段级不限制码
+- `webui/src/liepin/url.ts` — 054 猎聘官方职位链接归一（`/job/` 与 `/a/`）
+- `tests/fixtures/liepin/` — 054 登录态核实脱敏证据与边界/异常 fixture
+- `tests/test_liepin_*.py` — 054 猎聘注册、筛选、计划、解析、分页、Source、迁移、去重、接线、边界与集成测试
 - `tests/test_platform_registry.py` — 052 平台唯一注册点、懒加载、迁移登记与删树枝验收测试
 - `tests/test_migration_backup.py` — 052 迁移备份判定通用化测试
 

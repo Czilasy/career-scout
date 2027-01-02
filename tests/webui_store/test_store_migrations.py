@@ -1156,6 +1156,7 @@ class Migration38FlowSchemaTests(unittest.TestCase):
             conn.execute("DELETE FROM schema_migrations WHERE version = 40")
             conn.execute("DELETE FROM schema_migrations WHERE version = 41")
             conn.execute("DELETE FROM schema_migrations WHERE version = 42")
+            conn.execute("DELETE FROM schema_migrations WHERE version = 43")
 
     def test_migration_038_creates_flow_and_track_schema(self):
         store = TaskStore(self.db_path)
@@ -1178,7 +1179,7 @@ class Migration38FlowSchemaTests(unittest.TestCase):
                 "SELECT COUNT(*) AS count FROM schema_migrations WHERE version = 38"
             ).fetchone()["count"]
 
-        self.assertEqual(store.schema_version(), 42)
+        self.assertEqual(store.schema_version(), 43)
         self.assertTrue({"flows", "flow_tracks"} <= tables)
         self.assertEqual(
             flow_columns,
@@ -1231,8 +1232,8 @@ class Migration38FlowSchemaTests(unittest.TestCase):
             flow = conn.execute(
                 "SELECT id FROM search_runs WHERE id = 'legacy-run'"
             ).fetchone()
-        self.assertEqual(upgraded.schema_version(), 42)
-        self.assertEqual(reopened.schema_version(), 42)
+        self.assertEqual(upgraded.schema_version(), 43)
+        self.assertEqual(reopened.schema_version(), 43)
         self.assertEqual(migrations, 1)
         self.assertIsNotNone(flow)
         self.assertEqual(dict(flow), {"id": "legacy-run"})

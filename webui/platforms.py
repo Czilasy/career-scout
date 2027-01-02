@@ -164,6 +164,27 @@ except ImportError as exc:  # pragma: no cover - 删树枝验收路径
     ):
         raise
 
+try:
+    from webui.platforms_liepin import (
+        LIEPIN_AVAILABILITY_REASON,
+        LIEPIN_CITY_MAPPING_VERSION,
+        LIEPIN_DEFAULT_CDP_PORT,
+        LIEPIN_FILTER_SCHEMA_VERSION,
+        LIEPIN_NATIONWIDE_CODE,
+        LIEPIN_NATIONWIDE_NAME,
+        _register_liepin,
+        build_liepin_city_catalog,
+        build_liepin_filter_schema,
+        build_liepin_job_url,
+        derive_liepin_profile_dir,
+        resolve_liepin_login_space,
+    )
+except ImportError as exc:  # pragma: no cover - 删树枝验收路径
+    if not str(getattr(exc, "name", "")).startswith(
+        ("webui.liepin", "webui.platforms_liepin")
+    ):
+        raise
+
 
 __all__ = [
     "BOSS_CITY_MAPPING_VERSION",
@@ -191,6 +212,15 @@ __all__ = [
     "build_qiancheng_job_url",
     "derive_qiancheng_profile_dir",
     "resolve_qiancheng_login_space",
+    "LIEPIN_AVAILABILITY_REASON",
+    "LIEPIN_CITY_MAPPING_VERSION",
+    "LIEPIN_DEFAULT_CDP_PORT",
+    "LIEPIN_FILTER_SCHEMA_VERSION",
+    "LIEPIN_NATIONWIDE_CODE",
+    "LIEPIN_NATIONWIDE_NAME",
+    "build_liepin_job_url",
+    "derive_liepin_profile_dir",
+    "resolve_liepin_login_space",
     "CityEntry",
     "FilterField",
     "FilterOption",

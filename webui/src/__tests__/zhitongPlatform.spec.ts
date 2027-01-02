@@ -117,8 +117,8 @@ function schemas() {
 }
 
 describe("智通平台基础契约", () => {
-  it("PLATFORMS 按 BOSS、智联、智通、前程顺序登记", () => {
-    expect([...PLATFORMS]).toEqual(["boss", "zhilian", "zhitong", "qiancheng"]);
+  it("PLATFORMS 按 BOSS、智联、智通、前程、猎聘顺序登记", () => {
+    expect([...PLATFORMS]).toEqual(["boss", "zhilian", "zhitong", "qiancheng", "liepin"]);
   });
 
   it("平台短标签与轮次范围标签为智通，BOSS/智联文案不变", () => {

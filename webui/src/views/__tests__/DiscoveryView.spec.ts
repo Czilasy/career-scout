@@ -2102,8 +2102,8 @@ describe("DiscoveryView", () => {
     await flushPromises();
 
     expect(wrapper.get(".platform-segment").text()).not.toContain("新任务目标");
-    expect(wrapper.findAll(".platform-segment [data-testid^='platform-segment-']")).toHaveLength(5);
-    for (const id of ["all", "boss", "zhilian", "zhitong", "qiancheng"]) {
+    expect(wrapper.findAll(".platform-segment [data-testid^='platform-segment-']")).toHaveLength(6);
+    for (const id of ["all", "boss", "zhilian", "zhitong", "qiancheng", "liepin"]) {
       const btn = wrapper.get(`[data-testid="platform-segment-${id}"]`);
       expect(btn.attributes("aria-label")).toContain("新任务目标");
       expect(btn.attributes("disabled")).toBeUndefined();
@@ -3045,7 +3045,7 @@ describe("DiscoveryView", () => {
     await flushPromises();
 
     expect(createdFlows[0]?.profile_id).toBe("profile-new");
-    expect(executedSearches).toHaveLength(4);
+    expect(executedSearches).toHaveLength(5);
     expect(executedSearches.every((payload) => payload.profile_id === "profile-new")).toBe(true);
     wrapper.unmount();
     vi.unstubAllGlobals();
@@ -3267,7 +3267,7 @@ describe("DiscoveryView", () => {
     await flushPromises();
     await flushPromises();
 
-    expect(executeBodies.length).toBe(4);
+    expect(executeBodies.length).toBe(5);
     expect(executeBodies.every((body) => String((body.script_params as Record<string, unknown>).keyword).includes("新关键词"))).toBe(true);
     expect(executeBodies.every((body) => String((body.script_params as Record<string, unknown>).keyword).includes("旧关键词") === false)).toBe(true);
     wrapper.unmount();
@@ -3526,7 +3526,7 @@ describe("DiscoveryView", () => {
       await wrapper.get('[data-testid="parallel-platform-picker-trigger"]').trigger("click");
       await wrapper.get('[data-testid="parallel-platform-option-qiancheng"]').trigger("click");
       await wrapper.get('[data-testid="parallel-platform-confirm"]').trigger("click");
-      expect(wrapper.get('[data-testid="parallel-platform-picker-trigger"]').text()).toContain("选择平台 · 3");
+      expect(wrapper.get('[data-testid="parallel-platform-picker-trigger"]').text()).toContain("选择平台 · 4");
 
       await oneClickSearch(wrapper);
       await confirmProfile(wrapper, "3年Python后端候选人");
@@ -3535,6 +3535,7 @@ describe("DiscoveryView", () => {
 
       expect(wrapper.find('[data-testid="one-click-platform-tabs"]').exists()).toBe(true);
       expect(wrapper.find('[data-testid="one-click-platform-tab-boss"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="one-click-platform-tab-liepin"]').exists()).toBe(true);
       expect(wrapper.find('[data-testid="one-click-platform-tab-qiancheng"]').exists()).toBe(false);
     } finally {
       wrapper.unmount();

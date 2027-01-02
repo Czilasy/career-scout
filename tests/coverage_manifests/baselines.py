@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 #: 树干平台名棘轮扫描的冻结 token 名单（独立冻结，绝不从 PLATFORM_SPECS 派生）。
-TRUNK_PLATFORM_TOKENS: tuple[str, ...] = ('boss', 'zhilian', 'zhitong', 'qiancheng')
+TRUNK_PLATFORM_TOKENS: tuple[str, ...] = ('boss', 'zhilian', 'zhitong', 'qiancheng', 'liepin')
 
 #: 合法承载平台名的装配注册点/平台注册叶子模块，不计入树干扫描。
 TRUNK_RATCHET_EXCLUDED_FILES: tuple[str, ...] = (
@@ -16,6 +16,7 @@ TRUNK_RATCHET_EXCLUDED_FILES: tuple[str, ...] = (
     "webui/platforms_zhilian.py",
     "webui/platforms_zhitong.py",
     "webui/platforms_qiancheng.py",
+    "webui/platforms_liepin.py",
 )
 
 #: 树干逐文件平台名命中基线（key 为仓库相对 posix 路径，value 为命中次数）。
@@ -35,7 +36,7 @@ TRUNK_PLATFORM_TOKEN_COUNTS: dict[str, int] = {
     "webui/pipeline_context.py": 2, "webui/pipeline_exec.py": 2, "webui/pipeline_exec_accounts.py": 3,
     "webui/pipeline_exec_chrome.py": 27, "webui/pipeline_exec_filters.py": 12,
     "webui/pipeline_exec_search.py": 2, "webui/pipeline_job_identity.py": 1,
-    "webui/pipeline_jobs_api.py": 10, "webui/platform_input_adapter.py": 26, "webui/platforms.py": 54,
+    "webui/pipeline_jobs_api.py": 10, "webui/platform_input_adapter.py": 26, "webui/platforms.py": 66,
     "webui/platforms_checks.py": 30, "webui/platforms_filters.py": 2, "webui/platforms_schema.py": 5,
     "webui/platforms_urls.py": 22, "webui/qiancheng_migration.py": 4, "webui/r2_rotation_session.py": 4,
     "webui/recruiter_activity.py": 8, "webui/result_rounds.py": 2, "webui/results_api.py": 4,
@@ -45,7 +46,8 @@ TRUNK_PLATFORM_TOKEN_COUNTS: dict[str, int] = {
     "webui/source_boss_helpers.py": 11, "webui/source_breaker.py": 2, "webui/source_factories.py": 4,
     "webui/source_fake.py": 2, "webui/source_zhilian_cdp.py": 78, "webui/source_zhilian_defaults.py": 16,
     "webui/source_zhilian_runtime_adapter.py": 5, "webui/store_flow_legacy.py": 2,
-    "webui/store_job_catalog.py": 2, "webui/store_migrations_v1.py": 3, "webui/store_migrations_v10.py": 3,
+    "webui/store_job_catalog.py": 2, "webui/store_migrations_v1.py": 4, "webui/store_migrations_v10.py": 3,
+    "webui/store_migrations_v11.py": 3,
     "webui/store_migrations_v4.py": 11, "webui/store_migrations_v7.py": 4, "webui/store_migrations_v9.py": 2,
     "webui/store_pipeline_results.py": 4, "webui/store_runs.py": 3, "webui/store_scrape_only_mixin.py": 4,
     "webui/store_scrape_runs.py": 1, "webui/store_tuning_experiments.py": 3, "webui/task_continue_api.py": 1,
@@ -57,7 +59,7 @@ TRUNK_PLATFORM_TOKEN_COUNTS: dict[str, int] = {
 }
 
 #: test_qiancheng_boundaries 冻结的「新平台 token」名单（纳入基线，不做注册表派生）。
-NEW_PLATFORM_TOKENS: tuple[str, ...] = ("zhitong", "qiancheng", "智通", "前程")
+NEW_PLATFORM_TOKENS: tuple[str, ...] = ("zhitong", "qiancheng", "智通", "前程", "liepin", "猎聘")
 
 #: Python 800 / Vue 1200 红线实测确实超线的文件与当前行数（只降不升；排除 tests/**）。
 OVERSIZED_FILES: dict[str, int] = {
@@ -137,6 +139,7 @@ TRUNK_PRIVATE_CODE_TOKENS: dict[str, tuple[str, ...]] = {
     "zhilian": ("zhaopin.com",),
     "zhitong": ("zhitong", "jobDescribe"),
     "qiancheng": ("51job", "jobDescribe", "isPromotion"),
+    "liepin": ("liepin.com", "jobCardList", "compStage"),
 }
 PRIVATE_CODE_WHITELIST: tuple[str, ...] = (
     "platform_specs.py",

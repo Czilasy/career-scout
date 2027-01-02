@@ -118,6 +118,22 @@ PLATFORM_SPECS: tuple[PlatformSpec, ...] = (
         snapshot_key="qiancheng",
         exclusive_keys=("company_type",),
     ),
+    PlatformSpec(
+        key="liepin",
+        display_name="猎聘",
+        short_label="猎聘",
+        default_cdp_port=9226,
+        profile_suffix=".liepin",
+        registration_module="webui.platforms_liepin",
+        input_adapter_factory="webui.liepin.input_adapter:LIEPIN_INPUT_ADAPTER",
+        ai_adapter_factory="webui.liepin.ai_adapter:LiepinAiAdapter",
+        source_factory="webui.liepin.source:make_liepin_cdp_source",
+        migration_module="webui.liepin.migration",
+        migration_version=43,
+        dedupe_peers=("boss", "zhilian", "zhitong", "qiancheng"),
+        snapshot_key="liepin",
+        exclusive_keys=("finance_stage", "publish_time"),
+    ),
 )
 
 

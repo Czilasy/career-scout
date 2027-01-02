@@ -31,7 +31,7 @@ class QianchengIntegrationTests(unittest.TestCase):
     def test_platforms_endpoint_lists_qiancheng(self):
         payload = self.client.get("/api/platforms").get_json()
         keys = [item["key"] for item in payload["platforms"]]
-        self.assertEqual(keys, ["boss", "zhilian", "zhitong", "qiancheng"])
+        self.assertEqual(keys, ["boss", "zhilian", "zhitong", "qiancheng", "liepin"])
         entry = next(item for item in payload["platforms"] if item["key"] == "qiancheng")
         self.assertEqual(entry["display_name"], "前程无忧")
         self.assertTrue(entry["enabled_for_new_tasks"])

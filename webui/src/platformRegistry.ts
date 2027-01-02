@@ -4,10 +4,12 @@
 
 import { ZHITONG_FILTER_BRANCH } from "./zhitong/filterMapping";
 import { QIANCHENG_FILTER_BRANCH } from "./qiancheng/filterMapping";
+import { LIEPIN_FILTER_BRANCH } from "./liepin/filterMapping";
 import { normalizeZhitongUrl } from "./zhitong/url";
 import { normalizeQianchengUrl } from "./qiancheng/url";
+import { normalizeLiepinUrl } from "./liepin/url";
 
-export const PLATFORM_KEYS = ["boss", "zhilian", "zhitong", "qiancheng"] as const;
+export const PLATFORM_KEYS = ["boss", "zhilian", "zhitong", "qiancheng", "liepin"] as const;
 
 export type Platform = (typeof PLATFORM_KEYS)[number];
 
@@ -31,18 +33,21 @@ export const PLATFORM_BADGE_STYLES: Record<Platform, PlatformBadgeStyle> = {
   zhilian: { ink: "#e6efff", background: "#1e40af", bar: "transparent" },
   zhitong: { ink: "#0041cc", background: "#dbe7ff", bar: "#f6ab00" },
   qiancheng: { ink: "#8a3b00", background: "#ffe8d6", bar: "#fe6903" },
+  liepin: { ink: "#0f5132", background: "#d1fae5", bar: "#10b981" },
 };
 
 /** 平台筛选树枝注册表；未登记的旧平台由树干内置历史映射兜底。 */
 export const PLATFORM_FILTER_BRANCHES: Partial<Record<Platform, PlatformFilterBranch>> = {
   zhitong: ZHITONG_FILTER_BRANCH,
   qiancheng: QIANCHENG_FILTER_BRANCH,
+  liepin: LIEPIN_FILTER_BRANCH,
 };
 
 /** 平台链接归一器；注册后由 safeCanonicalUrl 统一调用，树干不再写平台分支。 */
 export const PLATFORM_URL_NORMALIZERS: Partial<Record<Platform, (parsed: URL) => string | null>> = {
   zhitong: normalizeZhitongUrl,
   qiancheng: normalizeQianchengUrl,
+  liepin: normalizeLiepinUrl,
 };
 
 /** 界面平台顺序（与后端 platform_specs.PLATFORM_KEYS 保持一致）。 */
@@ -56,6 +61,7 @@ export const PLATFORM_LABELS: Record<Platform, string> = {
   zhilian: "智联招聘",
   zhitong: "智通直聘",
   qiancheng: "前程无忧",
+  liepin: "猎聘",
 };
 
 /** 短标签（徽标、紧凑列表）。 */
@@ -64,6 +70,7 @@ export const PLATFORM_SHORT_LABELS: Record<Platform, string> = {
   zhilian: "智联",
   zhitong: "智通",
   qiancheng: "前程",
+  liepin: "猎聘",
 };
 
 const UNKNOWN_PLATFORM_LABEL = "其它平台";

@@ -51,6 +51,10 @@
   --qiancheng-accent: #fe6903;
   --qiancheng-accent-wash: #fff1e6;
   --qiancheng-accent-edge: #ffd0ad;
+  --liepin-accent-ink: #063b37;
+  --liepin-accent: #0f766e;
+  --liepin-accent-wash: #e6f5f3;
+  --liepin-accent-edge: #b5dfda;
 
   --match: #12905f;
   --match-deep: #0c6b46;
@@ -231,6 +235,31 @@
 }
 
 /* ===========================================================================
+ * 猎聘浅色
+ * ========================================================================= */
+:root[data-theme="light"][data-platform="liepin"] {
+  --brand: #0f766e;
+  --brand-strong: #0b5f58;
+  --brand-ink: #063b37;
+  --brand-wash: #e6f5f3;
+
+  --logo-north: #0f766e;
+
+  --brand-edge: #b5dfda;
+  --liepin-accent: #0f766e;
+  --liepin-accent-ink: #063b37;
+  --liepin-accent-wash: #e6f5f3;
+  --liepin-accent-edge: #b5dfda;
+  --canvas-tint: #e8efed;
+  --dot-rgba: rgba(20, 40, 36, 0.045);
+
+  --ai-wash: #e6f5f3;
+  --ai-wash-deep: #0b5f58;
+
+  color-scheme: light;
+}
+
+/* ===========================================================================
  * 暗色共用中性基座：平台只负责品牌强调色，不再给整页套绿/蓝底。
  * =========================================================================== */
 :root[data-theme="dark"] {
@@ -344,6 +373,10 @@
   --qiancheng-accent-ink: #ffe2cc;
   --qiancheng-accent-wash: rgba(255, 138, 60, 0.14);
   --qiancheng-accent-edge: rgba(255, 138, 60, 0.35);
+  --liepin-accent: #2dd4bf;
+  --liepin-accent-ink: #ccfbf1;
+  --liepin-accent-wash: rgba(45, 212, 191, 0.14);
+  --liepin-accent-edge: rgba(45, 212, 191, 0.35);
   --ai-wash: rgba(209, 213, 219, 0.14);
   --ai-wash-deep: #f9fafb;
   color-scheme: dark;
@@ -477,6 +510,47 @@
 }
 
 /* ===========================================================================
+ * 猎聘暗色
+ * ========================================================================= */
+:root[data-theme="dark"][data-platform="liepin"] {
+  --brand: #2dd4bf;
+  --brand-strong: #14b8a6;
+  --brand-ink: #ccfbf1;
+  --brand-wash: rgba(45, 212, 191, 0.14);
+  --liepin-accent: #2dd4bf;
+  --liepin-accent-ink: #ccfbf1;
+  --liepin-accent-wash: rgba(45, 212, 191, 0.14);
+  --liepin-accent-edge: rgba(45, 212, 191, 0.35);
+
+  --canvas: #111716;
+  --panel: #18211f;
+  --panel-2: #202b28;
+  --panel-3: #141b1a;
+  --hover-row: #26332f;
+  --ink-1: #effaf7;
+  --ink-2: #b7cfc8;
+  --ink-3: #89a29b;
+  --hair: #345049;
+  --hair-2: #263a35;
+
+  --brand-edge: rgba(45, 212, 191, 0.35);
+
+  --canvas-tint: #15201d;
+  --dot-rgba: rgba(255, 255, 255, 0.045);
+
+  --on-bright-bg: #063a35;
+
+  --logo-a: #d7fff7;
+  --logo-b: #5c8a81;
+  --logo-north: #2dd4bf;
+
+  --ai-wash: rgba(45, 212, 191, 0.14);
+  --ai-wash-deep: #ccfbf1;
+
+  color-scheme: dark;
+}
+
+/* ===========================================================================
  * 暗色反转：主按钮与数字徽标改「亮品牌底 + 深墨字」（brand-spec 规则 2）
  * ========================================================================= */
 :root[data-theme="dark"] {
@@ -534,6 +608,12 @@ body.dialog-open {
   --insight-wash: var(--qiancheng-accent-wash);
   --insight-marker: var(--qiancheng-accent);
 }
+.ai-insight[data-platform="liepin"] {
+  --insight-ink: var(--liepin-accent-ink);
+  --insight-edge: var(--liepin-accent-edge);
+  --insight-wash: var(--liepin-accent-wash);
+  --insight-marker: var(--liepin-accent);
+}
 .jd-content[data-platform="zhilian"] {
   --divider-accent: var(--zhilian-accent);
 }
@@ -542,4 +622,7 @@ body.dialog-open {
 }
 .jd-content[data-platform="qiancheng"] {
   --divider-accent: var(--qiancheng-accent);
+}
+.jd-content[data-platform="liepin"] {
+  --divider-accent: var(--liepin-accent);
 }

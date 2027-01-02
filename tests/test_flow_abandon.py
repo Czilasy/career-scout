@@ -146,7 +146,7 @@ class FlowAbandonTests(unittest.TestCase):
         self.assertIsNotNone(self.store.get_screening_run(run_id))
 
     def test_done_and_stopped_are_idempotent(self):
-        for platform in ("boss", "zhilian", "zhitong", "qiancheng"):
+        for platform in ("boss", "zhilian", "zhitong", "qiancheng", "liepin"):
             self.store.update_flow_track(
                 self.flow["id"], platform, profile_id=self.profile_id,
                 status="done", stage="complete",

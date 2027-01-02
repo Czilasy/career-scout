@@ -30,6 +30,10 @@ const URL_CASES: Record<Platform, { raw: string; expected: string }> = {
     raw: "https://jobs.51job.com/shanghai/123456.html?from=x#top",
     expected: "https://jobs.51job.com/shanghai/123456.html",
   },
+  liepin: {
+    raw: "https://www.liepin.com/job/1986597955.shtml?from=x#top",
+    expected: "https://www.liepin.com/job/1986597955.shtml",
+  },
 };
 
 describe("frontend platform registry consistency and URL normalizers (Spec 053 T056)", () => {
@@ -66,7 +70,7 @@ describe("frontend platform registry consistency and URL normalizers (Spec 053 T
   it("zhitong and qiancheng register branch URL normalizers explicitly", () => {
     // 若从 PLATFORM_URL_NORMALIZERS 删除任一树枝归一器，上一用例的 canonical URL 断言会同时变红；
     // 此处再直接校验注册项存在且为函数，确保两处同时守护注册动作。
-    for (const key of ["zhitong", "qiancheng"] as const) {
+    for (const key of ["zhitong", "qiancheng", "liepin"] as const) {
       expect(typeof PLATFORM_URL_NORMALIZERS[key]).toBe("function");
     }
   });

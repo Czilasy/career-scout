@@ -592,8 +592,9 @@ describe("platformLabel（平台显示名唯一权威）", () => {
   it("已知平台给登记名，未知身份给中性中文且不默认成智联", () => {
     expect(platformLabel("boss")).toBe("BOSS");
     expect(platformLabel("zhilian")).toBe("智联");
-    expect(platformLabel("liepin")).toBe("其它平台");
-    expect(platformLabel("LIEPIN ")).toBe("其它平台");
+    expect(platformLabel("liepin")).toBe("猎聘");
+    expect(platformLabel("mystery")).toBe("其它平台");
+    expect(platformLabel("MYSTERY ")).toBe("其它平台");
     expect(platformLabel("")).toBe("");
     expect(platformLabel(null)).toBe("");
     expect(platformLabel(undefined)).toBe("");

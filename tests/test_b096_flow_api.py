@@ -32,7 +32,7 @@ class B096FlowApiTests(unittest.TestCase):
                     (profile_id, profile_id),
                 )
         self.store = store
-        self.enabled = {"boss": True, "zhilian": True, "zhitong": True, "qiancheng": True}
+        self.enabled = {"boss": True, "zhilian": True, "zhitong": True, "qiancheng": True, "liepin": True}
         self.service = FlowService(
             store,
             platform_enabled=lambda platform: self.enabled[platform],
@@ -68,7 +68,7 @@ class B096FlowApiTests(unittest.TestCase):
         self.assertEqual(payload["flow"]["selection"], "all")
         self.assertEqual(
             {track["platform"] for track in payload["flow"]["tracks"]},
-            {"boss", "zhilian", "zhitong", "qiancheng"},
+            {"boss", "zhilian", "zhitong", "qiancheng", "liepin"},
         )
 
     def test_all_accepts_an_explicit_platform_subset(self):
@@ -355,6 +355,11 @@ class B096FlowApiTests(unittest.TestCase):
         )
         self.store.update_flow_track(
             flow["id"], "qiancheng",
+            profile_id=self.profile_id, status="failed", stage="scrape",
+            error_code="source_cdp_unavailable", reason="浏览器未就绪",
+        )
+        self.store.update_flow_track(
+            flow["id"], "liepin",
             profile_id=self.profile_id, status="failed", stage="scrape",
             error_code="source_cdp_unavailable", reason="浏览器未就绪",
         )
@@ -720,7 +725,7 @@ class B096FlowApiTests(unittest.TestCase):
             profile_id=self.profile_id,
             selection="all",
             start_key="api-finish-flow",
-            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}, "qiancheng": {}},
+            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}, "qiancheng": {}, "liepin": {}},
         )
         boss = next(item for item in flow["tracks"] if item["platform"] == "boss")
         self.store.update_flow_track(
@@ -735,6 +740,11 @@ class B096FlowApiTests(unittest.TestCase):
         )
         self.store.update_flow_track(
             flow["id"], "qiancheng", profile_id=self.profile_id,
+            status="failed", stage="scrape", error_code="source_login_required",
+            reason="登录已失效",
+        )
+        self.store.update_flow_track(
+            flow["id"], "liepin", profile_id=self.profile_id,
             status="failed", stage="scrape", error_code="source_login_required",
             reason="登录已失效",
         )
@@ -2302,7 +2312,7 @@ class B096V2FlowApiContractTests(unittest.TestCase):
                 (self.profile_id, self.profile_id),
             )
         self.store = store
-        self.enabled = {"boss": True, "zhilian": True, "zhitong": True, "qiancheng": True}
+        self.enabled = {"boss": True, "zhilian": True, "zhitong": True, "qiancheng": True, "liepin": True}
         self.service = FlowService(
             store,
             platform_enabled=lambda platform: self.enabled[platform],
@@ -2338,7 +2348,7 @@ class B096V2FlowApiContractTests(unittest.TestCase):
         tracks = payload["flow"]["tracks"]
         self.assertEqual(
             {track["platform"] for track in tracks},
-            {"boss", "zhilian", "zhitong", "qiancheng"},
+            {"boss", "zhilian", "zhitong", "qiancheng", "liepin"},
         )
 
     def test_profile_selection_and_platform_availability_are_still_checked(self):
