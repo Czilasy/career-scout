@@ -53,6 +53,16 @@ def _local_env_paths() -> list[str]:
     return paths
 
 
+def _project_commit_identity(raw: str) -> tuple[str, str]:
+    """跳过 GitHub 自动生成的提交（提交者为 noreply@github.com），返回最近一条项目提交的邮箱。"""
+    for row in raw.splitlines():
+        _author_name, author, _committer_name, committer = row.split("|", 3)
+        if committer == "noreply@github.com":
+            continue
+        return author, committer
+    raise AssertionError("未找到可校验的项目提交")
+
+
 class RepoHygieneTests(unittest.TestCase):
     def test_no_untracked_non_ignored_files(self):
         raw = _git("ls-files", "--others", "--exclude-standard", "-z")
@@ -227,10 +237,8 @@ class RepoHygieneTests(unittest.TestCase):
 
     def test_commit_identity_email_is_gmail(self):
         # 跳过 CI 合并请求与网页合并/squash 产生的自动提交（提交者为 GitHub 机器人），检查最近的项目提交。
-        rows = _git("log", "--no-merges", "-50", "--format=%an|%ae|%cn|%ce").splitlines()
-        project_rows = [row for row in rows if row.split("|", 3)[3] != "noreply@github.com"]
-        self.assertTrue(project_rows, "未找到可校验的项目提交")
-        _author_name, author, _committer_name, committer = project_rows[0].split("|", 3)
+        raw = _git("log", "--no-merges", "-50", "--format=%an|%ae|%cn|%ce")
+        author, committer = _project_commit_identity(raw)
         self.assertEqual(author, "czyooutzilas@gmail.com")
         self.assertEqual(committer, "czyooutzilas@gmail.com")
 
@@ -239,8 +247,9 @@ class RepoHygieneTests(unittest.TestCase):
             "Zilas|czyooutzilas@gmail.com|GitHub|noreply@github.com\n"
             "Czilasy|czyooutzilas@gmail.com|Czilasy|czyooutzilas@gmail.com\n"
         )
-        with mock.patch("tests.test_repo_hygiene._git", return_value=log):
-            self.test_commit_identity_email_is_gmail()
+        author, committer = _project_commit_identity(log)
+        self.assertEqual(author, "czyooutzilas@gmail.com")
+        self.assertEqual(committer, "czyooutzilas@gmail.com")
 
     def test_commit_messages_follow_conventional_commits(self):
         raw = _git("log", "--no-merges", "-3", "--format=%s")
