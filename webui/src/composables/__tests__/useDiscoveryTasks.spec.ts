@@ -1180,7 +1180,7 @@ describe("useDiscoveryTasks recrawl source identity", () => {
     ];
     const state = makeState();
     state.pipelineResult.value = { jobs, dropped: [] } as never;
-    state.resultRunIds.value = { boss: "rb", zhilian: "rz", zhitong: "", qiancheng: "" };
+    state.resultRunIds.value = { boss: "rb", zhilian: "rz", zhitong: "", qiancheng: "", liepin: "" };
     state.currentRoundStatus.value = "screened";
     const deps = makeDeps({ jobId: vi.fn((job) => String(job.job_id || "")) });
     apiRequestMock.mockImplementation(async (url: string) => {
@@ -1190,9 +1190,9 @@ describe("useDiscoveryTasks recrawl source identity", () => {
     const tasks = useDiscoveryTasks(state, deps);
 
     expect(state.recrawlableUncertainCount.value).toBe(2);
-    expect(state.uncertainByPlatform.value).toEqual({ boss: 1, zhilian: 1, zhitong: 0, qiancheng: 0 });
+    expect(state.uncertainByPlatform.value).toEqual({ boss: 1, zhilian: 1, zhitong: 0, qiancheng: 0, liepin: 0 });
     await tasks.recrawlUncertain();
-    expect(state.recrawlPlatformGuide.value).toEqual({ boss: 1, zhilian: 1, zhitong: 0, qiancheng: 0 });
+    expect(state.recrawlPlatformGuide.value).toEqual({ boss: 1, zhilian: 1, zhitong: 0, qiancheng: 0, liepin: 0 });
     expect(apiRequestMock.mock.calls.some(([url]) => url === "/api/pipeline/recrawl")).toBe(false);
 
     (deps.roundFlow.startRecrawl as ReturnType<typeof vi.fn>).mockClear();
@@ -1212,7 +1212,7 @@ describe("useDiscoveryTasks recrawl source identity", () => {
       pipelineResultRunId: ref("global-run"),
     });
     // 共享 isRecrawlableJob 读取 state 内部真实 ref，夹具直接写内部 ref 而非替换返回对象属性。
-    state.resultRunIds.value = { boss: "boss-run", zhilian: "zhilian-run", zhitong: "", qiancheng: "" };
+    state.resultRunIds.value = { boss: "boss-run", zhilian: "zhilian-run", zhitong: "", qiancheng: "", liepin: "" };
     state.pipelineResult.value = {
       jobs: [{ platform: "boss", job_id: "boss-job", verdict: "uncertain", _result_run_id: "boss-run" }],
       dropped: [],

@@ -201,7 +201,7 @@ describe("isRecrawlableJob 与可重抓计数（049 FR-003）", () => {
       ],
     };
     state.pipelineResult.value = payload as never;
-    state.resultRunIds.value = { boss: "r-b", zhilian: "r-z-so", zhitong: "", qiancheng: "" };
+    state.resultRunIds.value = { boss: "r-b", zhilian: "r-z-so", zhitong: "", qiancheng: "", liepin: "" };
     state.currentRoundStatus.value = "screened";
 
     const helper = (state as unknown as { isRecrawlableJob?: (job: never) => boolean }).isRecrawlableJob;
@@ -211,7 +211,7 @@ describe("isRecrawlableJob 与可重抓计数（049 FR-003）", () => {
     expect(helper!(payload.jobs[2] as never)).toBe(false);
     expect(helper!(payload.jobs[3] as never)).toBe(false);
     expect(state.recrawlableUncertainCount.value).toBe(1);
-    expect(state.uncertainByPlatform.value).toEqual({ boss: 1, zhilian: 0, zhitong: 0, qiancheng: 0 });
+    expect(state.uncertainByPlatform.value).toEqual({ boss: 1, zhilian: 0, zhitong: 0, qiancheng: 0, liepin: 0 });
   });
 });
 
@@ -691,7 +691,7 @@ describe("useDiscoveryState 画像切换清理", () => {
     }]);
     state.resultLoaded.value = true;
     state.pipelineResult.value = { ok: true, jobs: [{ job_id: "old-job" }] } as never;
-    state.filterValues.value = { boss: { salary: ["old"] }, zhilian: {}, zhitong: {}, qiancheng: {} };
+    state.filterValues.value = { boss: { salary: ["old"] }, zhilian: {}, zhitong: {}, qiancheng: {}, liepin: {} };
     state.workflowStateRestored.value = true;
 
     props.profileId = "profile-new";
@@ -708,7 +708,7 @@ describe("useDiscoveryState 画像切换清理", () => {
     expect(state.locationDraft.getLocations("boss", "旧城市")).toHaveLength(1);
     expect(state.resultLoaded.value).toBe(false);
     expect(state.pipelineResult.value).toBeNull();
-    expect(state.filterValues.value).toEqual({ boss: {}, zhilian: {}, zhitong: {}, qiancheng: {} });
+    expect(state.filterValues.value).toEqual({ boss: {}, zhilian: {}, zhitong: {}, qiancheng: {}, liepin: {} });
     expect(state.workflowStateRestored.value).toBe(false);
   });
 });

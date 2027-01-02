@@ -1,0 +1,977 @@
+{
+  "version": 1,
+  "source": "liepin pc-search-job-cond-init（登录态真机采集，2027-01-02）",
+  "verified_at": "2027-01-02",
+  "dictionaries": {
+    "salary": {
+      "source": "cond-init.salaries",
+      "verified_at": "2027-01-02",
+      "options": [
+        {
+          "code": "0$3",
+          "label": "3K以下"
+        },
+        {
+          "code": "3$5",
+          "label": "3K-5k"
+        },
+        {
+          "code": "5$10",
+          "label": "5K-10k"
+        },
+        {
+          "code": "10$20",
+          "label": "10K-20k"
+        },
+        {
+          "code": "20$40",
+          "label": "20K-40k"
+        },
+        {
+          "code": "40$60",
+          "label": "40K-60k"
+        },
+        {
+          "code": "60$999",
+          "label": "60K以上"
+        }
+      ]
+    },
+    "experience": {
+      "source": "cond-init.workExperiences",
+      "verified_at": "2027-01-02",
+      "options": [
+        {
+          "code": "1",
+          "label": "应届生"
+        },
+        {
+          "code": "2",
+          "label": "实习生"
+        },
+        {
+          "code": "0$1",
+          "label": "1年以内"
+        },
+        {
+          "code": "1$3",
+          "label": "1-3年"
+        },
+        {
+          "code": "3$5",
+          "label": "3-5年"
+        },
+        {
+          "code": "5$10",
+          "label": "5-10年"
+        },
+        {
+          "code": "10$999",
+          "label": "10年以上"
+        }
+      ]
+    },
+    "degree": {
+      "source": "cond-init.educations",
+      "verified_at": "2027-01-02",
+      "options": [
+        {
+          "code": "010",
+          "label": "博士"
+        },
+        {
+          "code": "030",
+          "label": "硕士"
+        },
+        {
+          "code": "040",
+          "label": "本科"
+        },
+        {
+          "code": "050",
+          "label": "大专"
+        },
+        {
+          "code": "060",
+          "label": "中专/中技"
+        },
+        {
+          "code": "080",
+          "label": "高中"
+        },
+        {
+          "code": "090",
+          "label": "初中及以下"
+        }
+      ]
+    },
+    "scale": {
+      "source": "cond-init.compScales",
+      "verified_at": "2027-01-02",
+      "options": [
+        {
+          "code": "010",
+          "label": "1-49人"
+        },
+        {
+          "code": "020",
+          "label": "50-99人"
+        },
+        {
+          "code": "030",
+          "label": "100-499人"
+        },
+        {
+          "code": "040",
+          "label": "500-999人"
+        },
+        {
+          "code": "050",
+          "label": "1000-2000人"
+        },
+        {
+          "code": "060",
+          "label": "2000-5000人"
+        },
+        {
+          "code": "070",
+          "label": "5000-10000人"
+        },
+        {
+          "code": "080",
+          "label": "10000人以上"
+        }
+      ]
+    },
+    "company_nature": {
+      "source": "cond-init.compNatures",
+      "verified_at": "2027-01-02",
+      "options": [
+        {
+          "code": "010",
+          "label": "外商独资·外企办事处"
+        },
+        {
+          "code": "020",
+          "label": "中外合营(合资·合作)"
+        },
+        {
+          "code": "030",
+          "label": "私营·民营企业"
+        },
+        {
+          "code": "040",
+          "label": "国有企业"
+        },
+        {
+          "code": "050",
+          "label": "国内上市公司"
+        },
+        {
+          "code": "060",
+          "label": "政府机关/非盈利机构"
+        },
+        {
+          "code": "070",
+          "label": "事业单位"
+        },
+        {
+          "code": "999",
+          "label": "其他"
+        }
+      ]
+    },
+    "finance_stage": {
+      "source": "cond-init.financeStages",
+      "verified_at": "2027-01-02",
+      "options": [
+        {
+          "code": "01",
+          "label": "天使轮"
+        },
+        {
+          "code": "02",
+          "label": "A轮"
+        },
+        {
+          "code": "03",
+          "label": "B轮"
+        },
+        {
+          "code": "04",
+          "label": "C轮"
+        },
+        {
+          "code": "05",
+          "label": "D轮及以上"
+        },
+        {
+          "code": "06",
+          "label": "已上市"
+        },
+        {
+          "code": "07",
+          "label": "战略融资"
+        },
+        {
+          "code": "08",
+          "label": "融资未公开"
+        },
+        {
+          "code": "99",
+          "label": "其他"
+        }
+      ]
+    },
+    "publish_time": {
+      "source": "cond-init.pubTimes",
+      "verified_at": "2027-01-02",
+      "options": [
+        {
+          "code": "1",
+          "label": "一天以内"
+        },
+        {
+          "code": "3",
+          "label": "三天以内"
+        },
+        {
+          "code": "7",
+          "label": "一周以内"
+        },
+        {
+          "code": "30",
+          "label": "一个月以内"
+        }
+      ]
+    },
+    "job_kind": {
+      "source": "cond-init.jobKinds",
+      "verified_at": "2027-01-02",
+      "options": [
+        {
+          "code": "1",
+          "label": "猎头职位"
+        },
+        {
+          "code": "2",
+          "label": "企业职位"
+        }
+      ]
+    },
+    "year_salary": {
+      "source": "cond-init.yearSalaries",
+      "verified_at": "2027-01-02",
+      "options": [
+        {
+          "code": "1",
+          "label": "10万以下"
+        },
+        {
+          "code": "2",
+          "label": "10-15万"
+        },
+        {
+          "code": "3",
+          "label": "16-20万"
+        },
+        {
+          "code": "4",
+          "label": "21-30万"
+        },
+        {
+          "code": "5",
+          "label": "31-50万"
+        },
+        {
+          "code": "6",
+          "label": "51-100万"
+        },
+        {
+          "code": "7",
+          "label": "100万以上"
+        }
+      ]
+    },
+    "famous_comp": {
+      "source": "cond-init.famousComps",
+      "verified_at": "2027-01-02",
+      "options": [
+        {
+          "code": "qua_0004",
+          "label": "财富中国500强"
+        },
+        {
+          "code": "qua_0009",
+          "label": "创新企业100强"
+        },
+        {
+          "code": "qua_0005",
+          "label": "制造业500强"
+        },
+        {
+          "code": "qua_0003",
+          "label": "专精特新企业"
+        },
+        {
+          "code": "qua_0001",
+          "label": "高新技术企业"
+        },
+        {
+          "code": "qua_0008",
+          "label": "独角兽"
+        }
+      ]
+    }
+  },
+  "industry": {
+    "source": "cond-init.industries",
+    "verified_at": "2027-01-02",
+    "roots": [
+      {
+        "code": "H01",
+        "label": "AI/互联网/IT",
+        "leaves": [
+          {
+            "code": "H0001",
+            "label": "游戏"
+          },
+          {
+            "code": "H0002",
+            "label": "电子商务"
+          },
+          {
+            "code": "H0003",
+            "label": "新零售"
+          },
+          {
+            "code": "H0004",
+            "label": "在线社交/媒体"
+          },
+          {
+            "code": "H0005",
+            "label": "生活服务O2O"
+          },
+          {
+            "code": "H0006",
+            "label": "在线教育"
+          },
+          {
+            "code": "H0007",
+            "label": "互联网医疗"
+          },
+          {
+            "code": "H0008",
+            "label": "云计算/大数据"
+          },
+          {
+            "code": "H0009",
+            "label": "人工智能"
+          },
+          {
+            "code": "H0010",
+            "label": "物联网"
+          },
+          {
+            "code": "H0011",
+            "label": "区块链"
+          },
+          {
+            "code": "H0012",
+            "label": "网络/信息安全"
+          },
+          {
+            "code": "H0013",
+            "label": "计算机软件"
+          },
+          {
+            "code": "H0014",
+            "label": "计算机硬件"
+          },
+          {
+            "code": "H0015",
+            "label": "智能硬件/消费电子"
+          },
+          {
+            "code": "H0016",
+            "label": "IT服务"
+          },
+          {
+            "code": "H0017",
+            "label": "互联网"
+          },
+          {
+            "code": "H0123",
+            "label": "自动驾驶"
+          },
+          {
+            "code": "H0124",
+            "label": "具身智能与机器人"
+          }
+        ]
+      },
+      {
+        "code": "H02",
+        "label": "电子/通信/半导体",
+        "leaves": [
+          {
+            "code": "H0018",
+            "label": "电子/半导体/集成电路"
+          },
+          {
+            "code": "H0019",
+            "label": "智能硬件/消费电子"
+          },
+          {
+            "code": "H0020",
+            "label": "运营商/增值服务"
+          },
+          {
+            "code": "H0021",
+            "label": "通信设备"
+          }
+        ]
+      },
+      {
+        "code": "H03",
+        "label": "房地产/建筑",
+        "leaves": [
+          {
+            "code": "H0022",
+            "label": "房地产开发经营"
+          },
+          {
+            "code": "H0023",
+            "label": "房地产租赁/中介"
+          },
+          {
+            "code": "H0024",
+            "label": "物业/商业管理"
+          },
+          {
+            "code": "H0025",
+            "label": "建材"
+          },
+          {
+            "code": "H0026",
+            "label": "工程管理/勘察/监理"
+          },
+          {
+            "code": "H0027",
+            "label": "建筑/工程设计"
+          },
+          {
+            "code": "H0028",
+            "label": "工程施工"
+          },
+          {
+            "code": "H0029",
+            "label": "装饰装修"
+          }
+        ]
+      },
+      {
+        "code": "H04",
+        "label": "金融",
+        "leaves": [
+          {
+            "code": "H0030",
+            "label": "银行"
+          },
+          {
+            "code": "H0031",
+            "label": "保险"
+          },
+          {
+            "code": "H0032",
+            "label": "基金/证券/期货"
+          },
+          {
+            "code": "H0033",
+            "label": "资产管理"
+          },
+          {
+            "code": "H0034",
+            "label": "担保/拍卖/典当"
+          },
+          {
+            "code": "H0035",
+            "label": "信托"
+          },
+          {
+            "code": "H0036",
+            "label": "科技金融"
+          },
+          {
+            "code": "H0037",
+            "label": "融资租赁/保理"
+          },
+          {
+            "code": "H0038",
+            "label": "其他金融"
+          }
+        ]
+      },
+      {
+        "code": "H05",
+        "label": "消费品",
+        "leaves": [
+          {
+            "code": "H0039",
+            "label": "食品/饮料/酒水"
+          },
+          {
+            "code": "H0040",
+            "label": "日化"
+          },
+          {
+            "code": "H0041",
+            "label": "烟草"
+          },
+          {
+            "code": "H0042",
+            "label": "服装/纺织/皮革"
+          },
+          {
+            "code": "H0043",
+            "label": "家具/家居"
+          },
+          {
+            "code": "H0044",
+            "label": "家电"
+          },
+          {
+            "code": "H0045",
+            "label": "办公用品/设备"
+          },
+          {
+            "code": "H0046",
+            "label": "工艺品"
+          },
+          {
+            "code": "H0047",
+            "label": "珠宝/首饰"
+          },
+          {
+            "code": "H0048",
+            "label": "文娱用品/器材"
+          },
+          {
+            "code": "H0049",
+            "label": "日用杂品"
+          }
+        ]
+      },
+      {
+        "code": "H06",
+        "label": "医疗健康",
+        "leaves": [
+          {
+            "code": "H0050",
+            "label": "制药"
+          },
+          {
+            "code": "H0051",
+            "label": "生物技术"
+          },
+          {
+            "code": "H0052",
+            "label": "医疗器械"
+          },
+          {
+            "code": "H0053",
+            "label": "医疗机构"
+          },
+          {
+            "code": "H0054",
+            "label": "医药流通"
+          },
+          {
+            "code": "H0055",
+            "label": "医药外包"
+          }
+        ]
+      },
+      {
+        "code": "H07",
+        "label": "汽车",
+        "leaves": [
+          {
+            "code": "H0056",
+            "label": "汽车零部件及配件"
+          },
+          {
+            "code": "H0057",
+            "label": "整车制造"
+          },
+          {
+            "code": "H0058",
+            "label": "新能源汽车"
+          },
+          {
+            "code": "H0059",
+            "label": "汽车交易/后市场"
+          },
+          {
+            "code": "H0122",
+            "label": "自动驾驶"
+          }
+        ]
+      },
+      {
+        "code": "H08",
+        "label": "机械/制造",
+        "leaves": [
+          {
+            "code": "H0060",
+            "label": "机械/设备"
+          },
+          {
+            "code": "H0061",
+            "label": "电气机械/器材"
+          },
+          {
+            "code": "H0062",
+            "label": "仪器仪表"
+          },
+          {
+            "code": "H0063",
+            "label": "轨道交通/船舶设备"
+          },
+          {
+            "code": "H0064",
+            "label": "航空/航天设备"
+          },
+          {
+            "code": "H0065",
+            "label": "新材料"
+          },
+          {
+            "code": "H0066",
+            "label": "金属制品"
+          },
+          {
+            "code": "H0067",
+            "label": "非金属矿物制品"
+          },
+          {
+            "code": "H0068",
+            "label": "橡胶/塑料制品"
+          },
+          {
+            "code": "H0069",
+            "label": "印刷/包装/造纸"
+          },
+          {
+            "code": "H0070",
+            "label": "工业自动化"
+          },
+          {
+            "code": "H0071",
+            "label": "家电"
+          },
+          {
+            "code": "H0072",
+            "label": "家具/家居"
+          },
+          {
+            "code": "H0073",
+            "label": "其他制造业"
+          },
+          {
+            "code": "H0125",
+            "label": "低空经济"
+          }
+        ]
+      },
+      {
+        "code": "H09",
+        "label": "教育培训/科研",
+        "leaves": [
+          {
+            "code": "H0074",
+            "label": "学前教育"
+          },
+          {
+            "code": "H0075",
+            "label": "学校教育"
+          },
+          {
+            "code": "H0076",
+            "label": "培训服务"
+          },
+          {
+            "code": "H0077",
+            "label": "其他教育培训"
+          },
+          {
+            "code": "H0086",
+            "label": "学术/科研"
+          }
+        ]
+      },
+      {
+        "code": "H10",
+        "label": "专业服务",
+        "leaves": [
+          {
+            "code": "H0078",
+            "label": "法律服务"
+          },
+          {
+            "code": "H0079",
+            "label": "人力资源服务"
+          },
+          {
+            "code": "H0080",
+            "label": "财务/审计/税务"
+          },
+          {
+            "code": "H0081",
+            "label": "知识产权服务"
+          },
+          {
+            "code": "H0082",
+            "label": "翻译服务"
+          },
+          {
+            "code": "H0083",
+            "label": "咨询服务"
+          },
+          {
+            "code": "H0084",
+            "label": "租赁业"
+          },
+          {
+            "code": "H0085",
+            "label": "检测/认证"
+          },
+          {
+            "code": "H0087",
+            "label": "专业技术服务"
+          },
+          {
+            "code": "H0088",
+            "label": "科技推广服务"
+          },
+          {
+            "code": "H0089",
+            "label": "其他商务服务业"
+          }
+        ]
+      },
+      {
+        "code": "H11",
+        "label": "广告/传媒/文化/体育",
+        "leaves": [
+          {
+            "code": "H0090",
+            "label": "广告/公关/会展"
+          },
+          {
+            "code": "H0091",
+            "label": "广播/影视/录音"
+          },
+          {
+            "code": "H0092",
+            "label": "新闻和出版业"
+          },
+          {
+            "code": "H0093",
+            "label": "文化艺术业"
+          },
+          {
+            "code": "H0094",
+            "label": "体育"
+          }
+        ]
+      },
+      {
+        "code": "H12",
+        "label": "生活服务",
+        "leaves": [
+          {
+            "code": "H0095",
+            "label": "餐饮业"
+          },
+          {
+            "code": "H0096",
+            "label": "酒店/民宿"
+          },
+          {
+            "code": "H0097",
+            "label": "旅游"
+          },
+          {
+            "code": "H0098",
+            "label": "室内娱乐"
+          },
+          {
+            "code": "H0099",
+            "label": "家政服务"
+          },
+          {
+            "code": "H0100",
+            "label": "养老服务"
+          },
+          {
+            "code": "H0101",
+            "label": "美容/美发/保健"
+          },
+          {
+            "code": "H0102",
+            "label": "婚嫁/摄影"
+          },
+          {
+            "code": "H0103",
+            "label": "宠物服务"
+          },
+          {
+            "code": "H0104",
+            "label": "其他生活服务"
+          }
+        ]
+      },
+      {
+        "code": "H13",
+        "label": "交通/物流/贸易/零售",
+        "leaves": [
+          {
+            "code": "H0105",
+            "label": "民航/铁路/公路/水路客运"
+          },
+          {
+            "code": "H0106",
+            "label": "货运/物流/仓储"
+          },
+          {
+            "code": "H0107",
+            "label": "邮政/快递"
+          },
+          {
+            "code": "H0108",
+            "label": "贸易/进出口"
+          },
+          {
+            "code": "H0109",
+            "label": "批发/零售"
+          }
+        ]
+      },
+      {
+        "code": "H14",
+        "label": "能源/化工/环保",
+        "leaves": [
+          {
+            "code": "H0110",
+            "label": "矿产开采"
+          },
+          {
+            "code": "H0111",
+            "label": "金属冶炼"
+          },
+          {
+            "code": "H0112",
+            "label": "煤炭/燃料加工"
+          },
+          {
+            "code": "H0113",
+            "label": "电力/热力/燃气/水务"
+          },
+          {
+            "code": "H0114",
+            "label": "新能源"
+          },
+          {
+            "code": "H0115",
+            "label": "石化"
+          },
+          {
+            "code": "H0116",
+            "label": "化工"
+          },
+          {
+            "code": "H0117",
+            "label": "环保"
+          }
+        ]
+      },
+      {
+        "code": "H15",
+        "label": "政府/非营利组织/其他",
+        "leaves": [
+          {
+            "code": "H0118",
+            "label": "政府/公共事业"
+          },
+          {
+            "code": "H0119",
+            "label": "非营利组织"
+          },
+          {
+            "code": "H0120",
+            "label": "农/林/牧/渔"
+          },
+          {
+            "code": "H0121",
+            "label": "其他行业"
+          }
+        ]
+      }
+    ]
+  },
+  "hot_cities": [
+    {
+      "code": "010",
+      "label": "北京"
+    },
+    {
+      "code": "020",
+      "label": "上海"
+    },
+    {
+      "code": "030",
+      "label": "天津"
+    },
+    {
+      "code": "040",
+      "label": "重庆"
+    },
+    {
+      "code": "050020",
+      "label": "广州"
+    },
+    {
+      "code": "050090",
+      "label": "深圳"
+    },
+    {
+      "code": "060080",
+      "label": "苏州"
+    },
+    {
+      "code": "060020",
+      "label": "南京"
+    },
+    {
+      "code": "070020",
+      "label": "杭州"
+    },
+    {
+      "code": "210040",
+      "label": "大连"
+    },
+    {
+      "code": "280020",
+      "label": "成都"
+    },
+    {
+      "code": "170020",
+      "label": "武汉"
+    },
+    {
+      "code": "270020",
+      "label": "西安"
+    }
+  ]
+}

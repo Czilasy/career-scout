@@ -1,0 +1,7 @@
+{
+  "url": "https://wow.liepin.com/login",
+  "title": "登录",
+  "text": "请登录后查看",
+  "html": "<div>login</div>",
+  "loggedIn": false
+}

@@ -70,9 +70,9 @@ class B096FlowServiceTests(unittest.TestCase):
             profile_id=self.profile_id,
             selection="all",
             start_key="service-all-1",
-            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}, "qiancheng": {}},
+            confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}, "qiancheng": {}, "liepin": {}},
         )
-        self.assertEqual(calls, ["boss", "zhilian", "zhitong", "qiancheng"])
+        self.assertEqual(calls, ["boss", "zhilian", "zhitong", "qiancheng", "liepin"])
         boss = next(track for track in flow["tracks"] if track["platform"] == "boss")
         zhilian = next(track for track in flow["tracks"] if track["platform"] == "zhilian")
         zhitong = next(track for track in flow["tracks"] if track["platform"] == "zhitong")
@@ -303,7 +303,7 @@ class B096FlowServiceTests(unittest.TestCase):
 
     def test_all_flow_submits_platform_callbacks_concurrently(self):
         self.capacity = PlatformExecutionCapacity()
-        barrier = threading.Barrier(4)
+        barrier = threading.Barrier(5)
         entered = []
 
         def submit(platform, flow, track):
@@ -324,7 +324,7 @@ class B096FlowServiceTests(unittest.TestCase):
             confirmed_filters={"boss": {}, "zhilian": {}, "zhitong": {}},
         )
 
-        self.assertEqual(set(entered), {"boss", "zhilian", "zhitong", "qiancheng"})
+        self.assertEqual(set(entered), {"boss", "zhilian", "zhitong", "qiancheng", "liepin"})
         self.assertEqual(
             {track["status"] for track in flow["tracks"]}, {"running"},
         )

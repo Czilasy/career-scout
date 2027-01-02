@@ -43,7 +43,7 @@ class QianchengAppWiringTests(unittest.TestCase):
         self.assertEqual(capacity.submit("qiancheng", lambda: "ok").result(timeout=5), "ok")
         with self.assertRaises(ValueError):
             PlatformExecutionCapacity(("boss", "unknown"))
-        self.assertEqual(platform_keys(), ("boss", "zhilian", "zhitong", "qiancheng"))
+        self.assertEqual(platform_keys(), ("boss", "zhilian", "zhitong", "qiancheng", "liepin"))
 
     def test_latest_round_accepts_qiancheng_and_rejects_unknown(self):
         self.assertEqual(_normalize_platform("qiancheng"), "qiancheng")

@@ -165,6 +165,13 @@ class StoreMigrationsV1Mixin:
                 latest = conn.execute("SELECT MAX(version) AS v FROM schema_migrations").fetchone()
             if int(latest["v"] if latest is not None else 0) >= 41:
                 self._migration_042()
+        if current < 43:
+            # 043 rebuilds Flow/Track CHECK constraints to admit liepin.
+            # A database that did not reach 042 cannot have valid Flow tables.
+            with self._connection() as conn:
+                latest = conn.execute("SELECT MAX(version) AS v FROM schema_migrations").fetchone()
+            if int(latest["v"] if latest is not None else 0) >= 42:
+                self._migration_043()
         # Always reconcile: copy old default profile if not yet in candidate_profiles
         self._copy_legacy_default_profile()
 

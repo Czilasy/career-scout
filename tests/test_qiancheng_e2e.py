@@ -102,7 +102,7 @@ class QianchengUserShortPathE2ETests(unittest.TestCase):
         # 1. 用户在平台入口看到前程无忧
         platforms = self.client.get("/api/platforms").get_json()["platforms"]
         self.assertEqual([item["key"] for item in platforms],
-                         ["boss", "zhilian", "zhitong", "qiancheng"])
+                         ["boss", "zhilian", "zhitong", "qiancheng", "liepin"])
 
         # 2. 城市与筛选选项按当前平台返回
         options = self.client.get("/api/options?platform=qiancheng")

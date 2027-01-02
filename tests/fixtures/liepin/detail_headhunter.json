@@ -1,0 +1,34 @@
+{
+ "source": "登录态真机详情页 DOM（2027-01-02，脱敏）",
+ "verified_at": "2027-01-02",
+ "template": "headhunter",
+ "url": "https://www.liepin.com/a/83569753.shtml",
+ "selectors": {
+  "job_title": ".job-apply-container .job-title",
+  "salary": ".job-apply-container .salary",
+  "properties": ".job-apply-container .job-properties",
+  "jd": ".job-intro-container [data-selector=\"job-intro-content\"]",
+  "recruiter_container": ".recruiter-container",
+  "company_intro_container": ".company-intro-container",
+  "warning": ".job-detail-box / .job-detail-header-box / .job-salary 属于推荐岗位列表，不能作为当前岗位字段选择器"
+ },
+ "fields": {
+  "job_title": "Java工程师",
+  "salary": "10-15k",
+  "properties": "深圳  1-3年  学历不限  招1人  12月25日更新",
+  "jd_text": "岗位职责\n\n1、负责后端业务模块开发、接口编写，完成需求编码、单元测试；\n2、参与接口联调、bug 修复，保障服务稳定运行；\n3、配合产品、前端完成业务落地，参与代码评审；\n4、简单维护现有项目，优化小部分业务逻辑。\n\n## 任职要求\n\n1、本科及以上学历，计算机相关专业，1‑3 年 Java 后端开发经验；\n2、熟练 Java 基础，掌握 SpringBoot、Spring MVC；\n3、熟悉 MySQL，会基础 SQL 编写、简单优化；\n4、了解 Redis 基础使用；\n5、看懂简单接口文档，具备问题排查能力；\n6、良好沟通，能按时完成开发任务。",
+  "jd_len": 278
+ },
+ "dom_facts": {
+  "introPresent": true,
+  "recruiterPresent": true,
+  "companyIntroPresent": false,
+  "jsonLdJobPosting": {
+   "title": "Java工程师",
+   "descriptionLen": 278,
+   "employmentType": "",
+   "datePosted": "2026-12-25T09:01:30+08:00"
+  },
+  "hasLoginWall": false
+ }
+}

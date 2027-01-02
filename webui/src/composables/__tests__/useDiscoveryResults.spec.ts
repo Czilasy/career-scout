@@ -424,7 +424,7 @@ describe("useDiscoveryResults latest platform identity", () => {
     expect(state.pipelineResult.value?.jobs?.map((job) => job.platform)).toEqual(["boss", "zhilian"]);
     expect(state.pipelineResult.value?.total_scraped).toBe(2);
     expect(state.pipelineResult.value?.total_matched).toBe(1);
-    expect(state.resultRunIds.value).toEqual({ boss: "boss-result", zhilian: "", zhitong: "", qiancheng: "" });
+    expect(state.resultRunIds.value).toEqual({ boss: "boss-result", zhilian: "", zhitong: "", qiancheng: "", liepin: "" });
     expect(state.pipelineResult.value?.jobs?.[0]?._result_run_id).toBe("boss-result");
     expect(state.pipelineResult.value?.jobs?.[1]?._result_run_id).toBe("zhilian-scrape");
     expect(state.screenSnapshot.value?.status).toBe("failed");
@@ -446,7 +446,7 @@ describe("useDiscoveryResults latest platform identity", () => {
       },
     } as never);
 
-    expect(state.resultRunIds.value).toEqual({ boss: "history-run", zhilian: "", zhitong: "", qiancheng: "" });
+    expect(state.resultRunIds.value).toEqual({ boss: "history-run", zhilian: "", zhitong: "", qiancheng: "", liepin: "" });
     expect(state.pipelineResultRunId.value).toBe("history-run");
     expect(state.pipelineResult.value?.jobs?.[0]?._result_run_id).toBe("history-run");
   });
@@ -545,7 +545,7 @@ describe("useDiscoveryResults latest platform identity", () => {
     expect(state.pipelineResult.value?.jobs?.map((job) => job.title)).toEqual(["当前 BOSS 结果"]);
     // 迟到的流程响应可以整条丢掉，但它顺手写进 state 的结果来源必须一起作废：
     // 「重抓待确认」按 resultRunIds 定位 source_run_id，写脏了就会打到上一流程的轮次。
-    expect(state.resultRunIds.value).toEqual({ boss: "boss-new-result", zhilian: "", zhitong: "", qiancheng: "" });
+    expect(state.resultRunIds.value).toEqual({ boss: "boss-new-result", zhilian: "", zhitong: "", qiancheng: "", liepin: "" });
     // 新协议先读描述符：旧请求在描述符阶段就被更新的请求作废，不再发起旧 Flow 读取。
     expect(fetchFlowResults).not.toHaveBeenCalledWith("flow-all");
     expect(fetchFlowResults).toHaveBeenCalledWith("flow-boss");
@@ -799,7 +799,7 @@ describe("useDiscoveryResults latest platform identity", () => {
     await load;
 
     // 结果来源在切换前仍然新鲜 → 照常提交；迟到的计数写回必须作废。
-    expect(state.resultRunIds.value).toEqual({ boss: "counts-result", zhilian: "", zhitong: "", qiancheng: "" });
+    expect(state.resultRunIds.value).toEqual({ boss: "counts-result", zhilian: "", zhitong: "", qiancheng: "", liepin: "" });
     expect(state.screenSnapshot.value?.success_count).not.toBe(99);
     expect(state.screenSnapshot.value?.total).not.toBe(99);
   });
@@ -1660,7 +1660,7 @@ describe("useDiscoveryResults Flow export and result sources", () => {
   it("049 审查修复: 单平台筛选无对应结果 run_id 时不发导出请求（禁止退化为全局最新串平台 CSV）", async () => {
     const state = useDiscoveryState({ profileId: "platform-result-test" }, () => {});
     state.resultLoaded.value = true;
-    state.resultRunIds.value = { boss: "r-boss", zhilian: "", zhitong: "", qiancheng: "" };
+    state.resultRunIds.value = { boss: "r-boss", zhilian: "", zhitong: "", qiancheng: "", liepin: "" };
     state.pipelineResultRunId.value = "r-boss";
     state.resultPlatformFilter.value = "zhilian";
     state.pipelineResult.value = {
@@ -1775,7 +1775,7 @@ describe("useDiscoveryResults Flow export and result sources", () => {
 
     // The track has no result snapshot, so the platform-level result source stays
     // empty; the job itself carries the failed track's screen run for recrawl.
-    expect(state.resultRunIds.value).toEqual({ boss: "result-boss", zhilian: "", zhitong: "", qiancheng: "" });
+    expect(state.resultRunIds.value).toEqual({ boss: "result-boss", zhilian: "", zhitong: "", qiancheng: "", liepin: "" });
     expect(state.pipelineResult.value?.jobs?.find((job) => job.platform === "zhilian")?._result_run_id)
       .toBe("screen-zhilian");
   });
@@ -1922,7 +1922,7 @@ describe("useDiscoveryResults Flow export and result sources", () => {
     expect(state.groups.value.matched).toHaveLength(1);
     expect(state.groups.value.uncertain).toHaveLength(3);
     expect(state.recrawlableUncertainCount.value).toBe(1);
-    expect(state.uncertainByPlatform.value).toEqual({ boss: 1, zhilian: 0, zhitong: 0, qiancheng: 0 });
+    expect(state.uncertainByPlatform.value).toEqual({ boss: 1, zhilian: 0, zhitong: 0, qiancheng: 0, liepin: 0 });
     expect(stateWithMixed.mixedScrapedTracks?.value).toEqual([{ platform: "zhilian", count: 2 }]);
 
     apiRequestMock.mockResolvedValue({
@@ -2070,7 +2070,7 @@ describe("useDiscoveryResults Flow export and result sources", () => {
     const landed = await results.returnToLatest();
     expect(landed).toBe("results");
     expect(state.historyMode.value).toBe(false);
-    expect(state.resultRunIds.value).toEqual({ boss: "rb-ok", zhilian: "rz-ok", zhitong: "", qiancheng: "" });
+    expect(state.resultRunIds.value).toEqual({ boss: "rb-ok", zhilian: "rz-ok", zhitong: "", qiancheng: "", liepin: "" });
     expect(state.recrawlableUncertainCount.value).toBe(1);
 
     let exportUrl = "";
@@ -2091,11 +2091,11 @@ describe("useDiscoveryResults Flow export and result sources", () => {
   it("clears the sibling result source when loading a single-platform latest result", async () => {
     apiRequestMock.mockResolvedValue(result("zhilian", "z-latest"));
     const state = useDiscoveryState({ profileId: "platform-result-test" }, () => {});
-    state.resultRunIds.value = { boss: "stale-boss", zhilian: "stale-zhilian", zhitong: "", qiancheng: "" };
+    state.resultRunIds.value = { boss: "stale-boss", zhilian: "stale-zhilian", zhitong: "", qiancheng: "", liepin: "" };
     const results = createResults(state, makeDeps(), ref(null));
     await results.loadLatestResult();
 
-    expect(state.resultRunIds.value).toEqual({ boss: "", zhilian: "z-latest", zhitong: "", qiancheng: "" });
+    expect(state.resultRunIds.value).toEqual({ boss: "", zhilian: "z-latest", zhitong: "", qiancheng: "", liepin: "" });
   });
 
   describe("enterHistoryFlow 聚合历史打开", () => {
@@ -2167,7 +2167,7 @@ describe("useDiscoveryResults Flow export and result sources", () => {
       expect(state.groups.value.uncertain).toHaveLength(1);
       expect(state.groups.value.dropped).toHaveLength(3);
       expect(state.groups.value.matched.map((j) => j.platform).sort()).toEqual(["boss", "zhilian", "zhilian"]);
-      expect(state.resultRunIds.value).toEqual({ boss: "rb-boss", zhilian: "rz-zl", zhitong: "", qiancheng: "" });
+      expect(state.resultRunIds.value).toEqual({ boss: "rb-boss", zhilian: "rz-zl", zhitong: "", qiancheng: "", liepin: "" });
       expect(state.roundStatusPayload.value?.capsule.platform).toBe("all");
 
       // 聚合历史内的平台筛选默认「全部」，本地筛选仍可用且能切回全部

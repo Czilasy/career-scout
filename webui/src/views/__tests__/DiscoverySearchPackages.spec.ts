@@ -344,7 +344,7 @@ describe("DiscoveryView 常用搜索配置包", () => {
     await flushPromises();
     await flushPromises();
 
-    expect(launches).toHaveLength(4);
+    expect(launches).toHaveLength(5);
     expect(Object.fromEntries(launches.map((body) => [body.platform, body.auto_screen_fields]))).toEqual({
       boss: { stage: ["boss-stage"], industry: ["boss-industry"] },
       zhilian: {
@@ -357,6 +357,9 @@ describe("DiscoveryView 常用搜索配置包", () => {
       },
       qiancheng: {
         company_type: [],
+      },
+      liepin: {
+        finance_stage: [], publish_time: [],
       },
     });
     wrapper.unmount();

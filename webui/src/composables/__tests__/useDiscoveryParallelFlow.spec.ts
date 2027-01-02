@@ -1335,9 +1335,9 @@ describe("useDiscoveryParallelFlow", () => {
     await state.start("all");
 
     const launches = calls.filter((call) => call.url === "/api/execute-search");
-    expect(launches).toHaveLength(4);
+    expect(launches).toHaveLength(5);
     expect(launches.map((call) => (call.options?.json as Record<string, unknown>).platform))
-      .toEqual(expect.arrayContaining(["boss", "zhilian"]));
+      .toEqual(expect.arrayContaining(["boss", "zhilian", "liepin"]));
     expect(launches[0].options?.json).toMatchObject({ flow_id: "flow-2", profile_id: "profile-1" });
   });
 
@@ -1371,12 +1371,13 @@ describe("useDiscoveryParallelFlow", () => {
     );
 
     // 对话框还没提交，两轨的 planned_pages 已经落到各自槽位（合计 24 页）。
-    expect(calls.filter((url) => url === "/api/search-scope/preview")).toHaveLength(4);
+    expect(calls.filter((url) => url === "/api/search-scope/preview")).toHaveLength(5);
     expect(previews).toEqual([
       { platform: "boss", pages: 12 },
       { platform: "zhilian", pages: 12 },
       { platform: "zhitong", pages: 12 },
       { platform: "qiancheng", pages: 12 },
+      { platform: "liepin", pages: 12 },
     ]);
     expect(calls).not.toContain("/api/flows");
   });
@@ -1414,12 +1415,12 @@ describe("useDiscoveryParallelFlow", () => {
     await state.start("all");
     state.clearPolling();
 
-    expect(calls.filter((call) => call.url === "/api/search-scope/preview")).toHaveLength(4);
+    expect(calls.filter((call) => call.url === "/api/search-scope/preview")).toHaveLength(5);
     // 全选仍走旧载荷：不传 platforms，由后端按启用平台建轨道。
     const create = calls.find((call) => call.url === "/api/flows");
     expect((create?.options?.json as Record<string, unknown>).platforms).toBeUndefined();
     const launches = calls.filter((call) => call.url === "/api/execute-search");
-    expect(launches).toHaveLength(4);
+    expect(launches).toHaveLength(5);
     for (const launch of launches) {
       const body = launch.options?.json as Record<string, unknown>;
       expect(body.scope_digest).toBe(`digest-${String(body.platform)}`);
@@ -1536,9 +1537,9 @@ describe("useDiscoveryParallelFlow", () => {
     await state.start("all");
     state.clearPolling();
 
-    expect(previews).toHaveLength(4);
+    expect(previews).toHaveLength(5);
     expect(Object.fromEntries(previews.map((item) => [item.platform, item.pages])))
-      .toEqual({ boss: 20, zhilian: 20, zhitong: 20, qiancheng: 20 });
+      .toEqual({ boss: 20, zhilian: 20, zhitong: 20, qiancheng: 20, liepin: 20 });
   });
 
   it("freezes the same platform values into both execute-search requests", async () => {
@@ -1584,7 +1585,7 @@ describe("useDiscoveryParallelFlow", () => {
     await state.start("all", undefined, { snapshot: frozen });
 
     const launches = calls.filter((call) => call.url === "/api/execute-search");
-    expect(launches).toHaveLength(4);
+    expect(launches).toHaveLength(5);
     expect(Object.fromEntries(launches.map((call) => {
       const body = call.options?.json as Record<string, unknown>;
       return [body.platform, body.auto_screen_fields];
@@ -1596,6 +1597,7 @@ describe("useDiscoveryParallelFlow", () => {
         update_in: [], urgent_only: [], sort_by: [],
       },
       qiancheng: { company_type: [] },
+      liepin: { finance_stage: [], publish_time: [] },
     });
     state.clearPolling();
   });
@@ -1634,14 +1636,14 @@ describe("useDiscoveryParallelFlow", () => {
     await state.start("all");
 
     const previews = calls.filter((call) => call.url === "/api/search-scope/preview");
-    expect(previews).toHaveLength(4);
+    expect(previews).toHaveLength(5);
     for (const preview of previews) {
       const body = preview.options?.json as Record<string, unknown>;
       expect(body.scope_kind).toBe("nationwide");
       expect(body.cities).toEqual([]);
     }
     const launches = calls.filter((call) => call.url === "/api/execute-search");
-    expect(launches).toHaveLength(4);
+    expect(launches).toHaveLength(5);
     for (const launch of launches) {
       const body = launch.options?.json as Record<string, unknown>;
       expect(body.scope_digest).toBe(`digest-${String(body.platform)}`);
@@ -1697,9 +1699,9 @@ describe("useDiscoveryParallelFlow", () => {
     await state.start("all");
 
     const launches = calls.filter((call) => call.url === "/api/execute-search");
-    expect(launches).toHaveLength(4);
+    expect(launches).toHaveLength(5);
     expect(launches.map((call) => (call.options?.json as Record<string, unknown>).cross_platform_dedupe))
-      .toEqual([false, false, false, false]);
+      .toEqual([false, false, false, false, false]);
     window.localStorage.removeItem("cross_platform_dedupe_enabled");
     state.clearPolling();
   });

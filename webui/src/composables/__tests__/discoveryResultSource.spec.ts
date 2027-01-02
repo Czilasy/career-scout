@@ -25,7 +25,7 @@ describe("discoveryResultSource", () => {
     const slots = emptyResultRunSlots();
     Object.assign(slots, { boss: "b1", zhilian: "z1", zhitong: "t1" });
     setResultRunId(slots, "boss", " b2 ", { clearOthers: true });
-    expect(slots).toEqual({ boss: "b2", zhilian: "", zhitong: "", qiancheng: "" });
+    expect(slots).toEqual({ boss: "b2", zhilian: "", zhitong: "", qiancheng: "", liepin: "" });
     expect(hasExportableResultRun(slots, "boss")).toBe(true);
     expect(hasExportableResultRun(slots, "zhilian")).toBe(false);
   });

@@ -217,10 +217,10 @@ class TrunkPlatformRatchetTests(unittest.TestCase):
             self.assertEqual(trunk_ratchet_violations(), [])
         self.assertEqual(before_counts, after_counts)
         self.assertEqual(before_tokens, after_tokens)
-        self.assertEqual(after_tokens, ("boss", "zhilian", "zhitong", "qiancheng"))
+        self.assertEqual(after_tokens, ("boss", "zhilian", "zhitong", "qiancheng", "liepin"))
 
     def test_trunk_ratchet_baseline_is_frozen_not_registry_derived(self):
         self.assertEqual(
             tuple(baselines.TRUNK_PLATFORM_TOKENS),
-            ("boss", "zhilian", "zhitong", "qiancheng"),
+            ("boss", "zhilian", "zhitong", "qiancheng", "liepin"),
         )

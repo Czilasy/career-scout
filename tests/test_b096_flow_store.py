@@ -49,6 +49,7 @@ class B096FlowStoreTests(unittest.TestCase):
                 "zhilian": {"keywords": ["python", "sql"]},
                 "zhitong": {"keywords": ["python"]},
                 "qiancheng": {"keywords": ["python"]},
+                "liepin": {"keywords": ["python"]},
             },
         )
 
@@ -56,7 +57,7 @@ class B096FlowStoreTests(unittest.TestCase):
         self.assertEqual(flow["profile_id"], self.profile_one)
         self.assertEqual(
             {track["platform"] for track in flow["tracks"]},
-            {"boss", "zhilian", "zhitong", "qiancheng"},
+            {"boss", "zhilian", "zhitong", "qiancheng", "liepin"},
         )
         with self.store._connection() as conn:
             self.assertEqual(
@@ -67,7 +68,7 @@ class B096FlowStoreTests(unittest.TestCase):
                     "SELECT COUNT(*) FROM flow_tracks WHERE flow_id = ?",
                     (flow["id"],),
                 ).fetchone()[0],
-                4,
+                5,
             )
 
         self._finish_flow(flow)
@@ -857,6 +858,7 @@ class B096FlowEnvelopeStatusTests(unittest.TestCase):
         self._finish_track(flow, "boss")
         self._finish_track(flow, "zhitong")
         self._finish_track(flow, "qiancheng")
+        self._finish_track(flow, "liepin")
         restarted = self._interrupt_track_through_restart(flow, "zhilian")
 
         current = restarted.get_current_flow(self.profile_id)
@@ -885,6 +887,7 @@ class B096FlowEnvelopeStatusTests(unittest.TestCase):
         flow = self._flow("envelope-running")
         self._finish_track(flow, "zhitong")
         self._finish_track(flow, "qiancheng")
+        self._finish_track(flow, "liepin")
         self.store.update_flow_track(
             flow["id"], "boss",
             profile_id=self.profile_id, status="running", stage="scrape",

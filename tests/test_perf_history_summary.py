@@ -112,8 +112,9 @@ class PerfHistorySummaryTests(unittest.TestCase):
         body = slim.get_json()["results"]
         self.assertNotIn("jobs", body)
         tracks = body["tracks"]
-        self.assertEqual(len(tracks), 4)
+        self.assertEqual(len(tracks), 5)
         by_platform = {track["platform"]: track for track in tracks}
+        self.assertIn("liepin", by_platform)
         self.assertTrue(by_platform["boss"]["jobs"])
         self.assertTrue(by_platform["zhilian"]["jobs"])
 

@@ -16,7 +16,7 @@ function makeDeps() {
   const activeStep = ref("screen");
   const refs = {
     draftPlatform: ref<Platform>("boss"),
-    filterValues: ref<Record<Platform, Record<string, string[]>>>({ boss: {}, zhilian: {}, zhitong: {}, qiancheng: {} }),
+    filterValues: ref<Record<Platform, Record<string, string[]>>>({ boss: {}, zhilian: {}, zhitong: {}, qiancheng: {}, liepin: {} }),
     keywords: ref<Array<{ word: string; recommended: boolean }>>([]),
     selectedKeywords: ref<string[]>([]),
     cityText: ref(""),
@@ -265,7 +265,7 @@ describe("useScreenRoundFlow", () => {
     flow.registerRoundContext("boss", roundContext());
     flow.registerRoundContext("zhilian", roundContext({ platform: "zhilian", screen_run_id: "screen-z" }));
     await flow.continueScreen();
-    expect(flow.continueGuide.value).toEqual({ boss: true, zhilian: true, zhitong: false, qiancheng: false });
+    expect(flow.continueGuide.value).toEqual({ boss: true, zhilian: true, zhitong: false, qiancheng: false, liepin: false });
     expect(api.continueAiScreen).not.toHaveBeenCalled();
   });
 
@@ -285,7 +285,7 @@ describe("useScreenRoundFlow", () => {
     const { refs, api } = makeDeps();
     const flow = useScreenRoundFlow({ refs, api });
     flow.registerRoundContext("boss", roundContext());
-    flow.continueGuide.value = { boss: true, zhilian: false, zhitong: false, qiancheng: false };
+    flow.continueGuide.value = { boss: true, zhilian: false, zhitong: false, qiancheng: false, liepin: false };
     flow.clearRoundContext();
     expect(flow.roundContexts.value).toEqual({});
     expect(flow.continueGuide.value).toBeNull();

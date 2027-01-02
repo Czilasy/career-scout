@@ -67,8 +67,9 @@ class QianchengMigrationTests(unittest.TestCase):
     def test_version_and_backup_gate(self):
         self.assertEqual(QIANCHENG_MIGRATION_VERSION, 42)
         self.assertTrue(should_backup_before_migration(41))
-        self.assertFalse(should_backup_before_migration(42))
-        self.assertEqual(migration_backup_target_version(41), 42)
+        self.assertTrue(should_backup_before_migration(42))
+        self.assertFalse(should_backup_before_migration(43))
+        self.assertEqual(migration_backup_target_version(41), 43)
         self.assertEqual(migration_backup_target_version(27), 28)
 
     def test_rebuild_preserves_old_rows_and_accepts_all_platforms(self):

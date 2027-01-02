@@ -58,7 +58,7 @@ class KnownPlatformKeysTests(unittest.TestCase):
     """KNOWN_PLATFORM_KEYS 固定为 (boss, zhilian, zhitong, qiancheng)；默认平台为 boss。"""
 
     def test_known_keys_exact(self):
-        self.assertEqual(KNOWN_PLATFORM_KEYS, ("boss", "zhilian", "zhitong", "qiancheng"))
+        self.assertEqual(KNOWN_PLATFORM_KEYS, ("boss", "zhilian", "zhitong", "qiancheng", "liepin"))
 
     def test_default_platform_is_boss(self):
         self.assertEqual(DEFAULT_PLATFORM, "boss")

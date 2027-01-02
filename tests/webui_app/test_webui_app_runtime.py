@@ -307,7 +307,8 @@ class BrowserAccountApiTests(unittest.TestCase):
         data = self.client.get("/api/browser-accounts").get_json()
         custom = next(a for a in data["accounts"] if a["id"] not in ("a", "b"))
         self.client.post(f"/api/browser-accounts/{custom['id']}/activate")
-        deleted = self.client.delete(f"/api/browser-accounts/{custom['id']}")
+        with mock.patch("scripts.boss.browser.is_cdp_ready", return_value=False):
+            deleted = self.client.delete(f"/api/browser-accounts/{custom['id']}")
         self.assertEqual(deleted.status_code, 200, deleted.get_json())
         data = self.client.get("/api/browser-accounts").get_json()
         self.assertEqual(data["active_account"], "a")
@@ -317,7 +318,8 @@ class BrowserAccountApiTests(unittest.TestCase):
         data = self.client.get("/api/browser-accounts").get_json()
         b = next(a for a in data["accounts"] if a["id"] == "b")
         self.assertFalse(b["builtin"])
-        deleted = self.client.delete("/api/browser-accounts/b")
+        with mock.patch("scripts.boss.browser.is_cdp_ready", return_value=False):
+            deleted = self.client.delete("/api/browser-accounts/b")
         self.assertEqual(deleted.status_code, 200, deleted.get_json())
         data = self.client.get("/api/browser-accounts").get_json()
         self.assertNotIn("b", [a["id"] for a in data["accounts"]])
@@ -508,7 +510,8 @@ class BrowserAccountApiTests(unittest.TestCase):
 
     def test_paused_delete_allowed(self):
         self._seed_paused_run(account="b")
-        deleted = self.client.delete("/api/browser-accounts/b")
+        with mock.patch("scripts.boss.browser.is_cdp_ready", return_value=False):
+            deleted = self.client.delete("/api/browser-accounts/b")
         self.assertEqual(deleted.status_code, 200, deleted.get_json())
         data = self.client.get("/api/browser-accounts").get_json()
         self.assertNotIn("b", [a["id"] for a in data["accounts"]])
@@ -581,9 +584,10 @@ class BrowserAccountApiTests(unittest.TestCase):
         resp = self.client.post("/api/browser-accounts", json={"name": "账号 C"})
         account = resp.get_json()["account"]
         profile_dir = account["profile_dir"]
-        with mock.patch("scripts.boss.browser.is_cdp_ready", side_effect=[True, False, False]), \
+        with mock.patch("scripts.boss.browser.is_cdp_ready", side_effect=lambda port: port == 9222), \
                 mock.patch("scripts.boss.browser.chrome_user_data_dirs_for_cdp_port",
-                           side_effect=lambda port: [profile_dir] if port == 9222 else []):
+                           side_effect=lambda port: [profile_dir] if port == 9222 else []), \
+                mock.patch("webui.pipeline_exec.close_debug_chrome", return_value=False):
             deleted = self.client.delete(f"/api/browser-accounts/{account['id']}")
         self.assertEqual(deleted.status_code, 409, deleted.get_json())
         self.assertEqual(deleted.get_json()["error"], "browser_in_use")

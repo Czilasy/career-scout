@@ -42,7 +42,7 @@ class ZhitongDedupeMatrixTest(unittest.TestCase):
             prefix="cs-zhitong-dedupe-", ignore_cleanup_errors=True,
         )
         self.store = TaskStore(pathlib.Path(self.temp.name) / "webui.db")
-        self.assertEqual(self.store.schema_version(), 42)
+        self.assertEqual(self.store.schema_version(), 43)
         self.same = {
             "boss": _job("boss", "boss-same"),
             "zhilian": _job("zhilian", "zhilian-same"),

@@ -396,6 +396,7 @@ describe("B096 V2 unified filter mapping", () => {
       zhilian: { salary: ["409"] },
       zhitong: {},
       qiancheng: {},
+      liepin: {},
     });
     expect(snapshot.exclusiveValues).toEqual({
       boss: { stage: ["804"] },
@@ -405,6 +406,7 @@ describe("B096 V2 unified filter mapping", () => {
         update_in: [], urgent_only: [], sort_by: [],
       },
       qiancheng: { company_type: [] },
+      liepin: { finance_stage: [], publish_time: [] },
     });
   });
 });

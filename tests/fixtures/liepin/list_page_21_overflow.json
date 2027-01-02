@@ -1,0 +1,112 @@
+{
+  "flag": 1,
+  "data": {
+    "data": {
+      "jobCardList": [
+        {
+          "comp": {
+            "compId": 20000000,
+            "compScale": "100-499人",
+            "compStage": "不需要融资",
+            "compLogo": "",
+            "compName": "示例公司01",
+            "compIndustry": "互联网",
+            "link": "https://www.liepin.com/company/20000000/"
+          },
+          "dataParams": {},
+          "job": {
+            "labels": [],
+            "g": "7wv8pxueqym00htalp2qkyixm7xmkq2z",
+            "topJob": true,
+            "refreshTime": "20261231120000",
+            "dq": "广州-白云区",
+            "salary": "10-15k",
+            "title": "示例岗位01",
+            "jobKind": "2",
+            "jobId": "90021000",
+            "j": "q1qtgnblrv2jo8azgummajznyhieapm8",
+            "pcOuterLink": "https://www.liepin.com/job/1990021000.shtml",
+            "h5OuterLink": "https://www.liepin.com/job/1990021000.shtml",
+            "link": "https://www.liepin.com/job/1990021000.shtml",
+            "requireWorkYears": "4-7年",
+            "requireEduLevel": "本科",
+            "advViewFlag": true,
+            "dataPromId": "d_sfrom=search_prime&d_ckId=null&d_curPage=0&d_pageSize=40&d_headId=null&d_posi=0&skId=6yp77j7e93ee8l70fql2n393i7sbw6ga&fkId=6yp77j7e93ee8l70fql2n393i7sbw6ga&ckId=6yp77j7e93ee8l70fql2n393i7sbw6ga&sfrom=search_job_pc&curPage=0&pageSize=40&index=0"
+          },
+          "recruiter": {
+            "chatted": false,
+            "recruiterName": "招聘者01",
+            "recruiterTitle": "招聘经理",
+            "imId": "im-0001",
+            "imShowText": "",
+            "imStatus": false,
+            "inDay": false,
+            "imUserType": "2",
+            "recruiterId": "recruiter-0001",
+            "recruiterPhoto": ""
+          },
+          "dataInfo": {}
+        },
+        {
+          "comp": {
+            "compId": 20000001,
+            "compScale": "10000人以上",
+            "compLogo": "",
+            "compName": "示例公司02",
+            "compIndustry": "新能源汽车",
+            "link": "https://www.liepin.com/company/20000001/"
+          },
+          "dataParams": {},
+          "job": {
+            "labels": [],
+            "g": "srtd2kzl87yyeo6cj9pf3xx9gavjusco",
+            "topJob": true,
+            "refreshTime": "20261231120000",
+            "dq": "北京-朝阳区",
+            "salary": "30-40k",
+            "title": "示例岗位02",
+            "jobKind": "2",
+            "jobId": "90021001",
+            "j": "j5r4oqyza5wrfyvsbuzsj7h3ayovqzfu",
+            "pcOuterLink": "https://www.liepin.com/job/1990021001.shtml",
+            "h5OuterLink": "https://www.liepin.com/job/1990021001.shtml",
+            "link": "https://www.liepin.com/job/1990021001.shtml",
+            "requireWorkYears": "3-5年",
+            "requireEduLevel": "本科",
+            "advViewFlag": true,
+            "dataPromId": "d_sfrom=search_prime&d_ckId=null&d_curPage=0&d_pageSize=40&d_headId=null&d_posi=1&skId=6yp77j7e93ee8l70fql2n393i7sbw6ga&fkId=6yp77j7e93ee8l70fql2n393i7sbw6ga&ckId=6yp77j7e93ee8l70fql2n393i7sbw6ga&sfrom=search_job_pc&curPage=0&pageSize=40&index=1"
+          },
+          "recruiter": {
+            "chatted": false,
+            "recruiterName": "招聘者02",
+            "recruiterTitle": "招聘经理",
+            "imId": "im-0002",
+            "imShowText": "",
+            "imStatus": false,
+            "inDay": false,
+            "imUserType": "2",
+            "recruiterId": "recruiter-0002",
+            "recruiterPhoto": ""
+          },
+          "dataInfo": {}
+        }
+      ],
+      "jobSubscribeInfo": [],
+      "compList": []
+    },
+    "passThroughData": {
+      "ckId": "ctx-0000000000000000000000000000000",
+      "scene": "input",
+      "skId": "ctx-0000000000000000000000000000000",
+      "fkId": "ctx-0000000000000000000000000000000",
+      "sfrom": "search_job_pc"
+    },
+    "pagination": {
+      "currentPage": 21,
+      "pageSize": 40,
+      "hasNext": false,
+      "totalPage": 21,
+      "totalCounts": 807
+    }
+  }
+}

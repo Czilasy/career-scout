@@ -127,8 +127,8 @@ class QianchengBoundaryTests(unittest.TestCase):
         from webui import platform_specs
 
         with mock.patch.object(platform_specs, "PLATFORM_SPECS", ()):
-            self.assertEqual(tuple(NEW_PLATFORM_TOKENS), ("zhitong", "qiancheng", "智通", "前程"))
-        self.assertEqual(tuple(baselines.NEW_PLATFORM_TOKENS), ("zhitong", "qiancheng", "智通", "前程"))
+            self.assertEqual(tuple(NEW_PLATFORM_TOKENS), ("zhitong", "qiancheng", "智通", "前程", "liepin", "猎聘"))
+        self.assertEqual(tuple(baselines.NEW_PLATFORM_TOKENS), ("zhitong", "qiancheng", "智通", "前程", "liepin", "猎聘"))
 
     def test_qiancheng_city_codes_are_not_other_platform_codes(self):
         payload = json.loads(
