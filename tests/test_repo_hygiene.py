@@ -53,6 +53,16 @@ def _local_env_paths() -> list[str]:
     return paths
 
 
+def _project_commit_identity(raw: str) -> tuple[str, str]:
+    """跳过 GitHub 自动生成的提交（提交者为 noreply@github.com），返回最近一条项目提交的邮箱。"""
+    for row in raw.splitlines():
+        _author_name, author, _committer_name, committer = row.split("|", 3)
+        if committer == "noreply@github.com":
+            continue
+        return author, committer
+    raise AssertionError("未找到可校验的项目提交")
+
+
 class RepoHygieneTests(unittest.TestCase):
     def test_no_untracked_non_ignored_files(self):
         raw = _git("ls-files", "--others", "--exclude-standard", "-z")
@@ -226,9 +236,18 @@ class RepoHygieneTests(unittest.TestCase):
         self.assertEqual(bad, [])
 
     def test_commit_identity_email_is_gmail(self):
-        # 跳过 CI 合并请求与网页合并产生的自动合并提交（提交者为 GitHub 机器人），检查最近的项目提交。
-        ident = _git("log", "--no-merges", "-1", "--format=%ae|%ce").strip()
-        author, committer = ident.split("|", 1)
+        # 跳过 CI 合并请求与网页合并/squash 产生的自动提交（提交者为 GitHub 机器人），检查最近的项目提交。
+        raw = _git("log", "--no-merges", "-50", "--format=%an|%ae|%cn|%ce")
+        author, committer = _project_commit_identity(raw)
+        self.assertEqual(author, "czyooutzilas@gmail.com")
+        self.assertEqual(committer, "czyooutzilas@gmail.com")
+
+    def test_commit_identity_skips_github_auto_commit(self):
+        log = (
+            "Zilas|czyooutzilas@gmail.com|GitHub|noreply@github.com\n"
+            "Czilasy|czyooutzilas@gmail.com|Czilasy|czyooutzilas@gmail.com\n"
+        )
+        author, committer = _project_commit_identity(log)
         self.assertEqual(author, "czyooutzilas@gmail.com")
         self.assertEqual(committer, "czyooutzilas@gmail.com")
 
